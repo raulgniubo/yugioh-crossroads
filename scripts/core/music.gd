@@ -188,6 +188,25 @@ func _switch(track: String) -> void:
 	_begin_fade(old, nxt)
 
 
+## (0.88.0) Quiet, for a loading card: whatever plays fades out, and nothing is "current", so the
+## next play() starts its track afresh even if it is the same one.
+func hush(secs := 0.6) -> void:
+	_wanted = ""
+	_current = ""
+	if _players.is_empty():
+		return
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+	if _boost_tw != null and _boost_tw.is_valid():
+		_boost_tw.kill()
+	_fade = create_tween().set_parallel()
+	for pl in _players:
+		_fade.tween_property(pl, "volume_db", -80.0, secs)
+	_fade.chain().tween_callback(func():
+		for pl in _players:
+			pl.stop())
+
+
 func _exit_tree() -> void:
 	if _thread and _thread.is_started():
 		_thread.wait_to_finish()

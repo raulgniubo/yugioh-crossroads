@@ -35,6 +35,7 @@ func build(t: Dictionary, time_of_day: String) -> void:
 	_backdrop()
 	_edges()
 	_identity()
+	CityPolish.new_domino(self, PLAZA)      # (0.88.0: kerbs, inlaid paving, markings, bollards)
 	apply_tod(time_of_day)
 
 

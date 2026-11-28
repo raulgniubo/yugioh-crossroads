@@ -72,6 +72,23 @@ func _process(delta: float) -> void:
 		var real := (now_us - _frame_last) / 1000.0
 		_frame_last = now_us
 		_frame_n += 1
+		# What the graphics chip had to build this frame because it was drawing something for the
+		# first time (Forward+ only; these are the pauses nothing done on the CPU side explains).
+		var pc: Array = []
+		var grew := false
+		for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE,
+				RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS]:
+			pc.append(RenderingServer.get_rendering_info(k))
+		if _pipe_seen.size() == pc.size():
+			for i in pc.size():
+				if int(pc[i]) != int(_pipe_seen[i]):
+					grew = true
+		if grew or _pipe_seen.is_empty():
+			print("PIPES t=%.2f n=%d loading=%s  draw %d  spec %d  surface %d  mesh %d  canvas %d  (frame %.0f ms)" % [Time.get_ticks_msec() / 1000.0, _frame_n, loading, pc[0], pc[1], pc[2], pc[3], pc[4], real])
+		_pipe_seen = pc
+		if loading != _was_loading:
+			print("LOADING %s t=%.2f n=%d" % ["begins" if loading else "ends (the card goes)", Time.get_ticks_msec() / 1000.0, _frame_n])
+			_was_loading = loading
 		if real > float(OS.get_environment("FRAME_LOG_MS") if OS.get_environment("FRAME_LOG_MS") != "" else "60"):
 			print("SLOWFRAME %.0f ms  t=%.1f  n=%d busy=%s loading=%s  process %.1f ms physics %.1f ms  nodes %d  draws %d" % [real, Time.get_ticks_msec() / 1000.0, _frame_n, _busy, loading,
 					Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
@@ -88,6 +105,8 @@ var opening_shown := false     # the menu has been up once since the game starte
 var _probe := false
 var _frame_log := "--frame-log" in OS.get_cmdline_user_args()   # dev: say every slow frame
 var _frame_last := 0
+var _pipe_seen: Array = []
+var _was_loading := false
 var _frame_n := 0
 
 # How long the game takes to answer a click: from the press arriving to the end of the frame
@@ -947,6 +966,20 @@ func go(path: String) -> void:
 	get_viewport().disable_3d = false      # (a world that was left half-built must not leave this off)
 	if loading:
 		_show_card(path)
+		# (0.88.0) The card is quiet: the music of where you were fades out, and the music, the air
+		# and the people of the new place start when it is on screen (see when_shown), not minutes
+		# of loading earlier.
+		Music.hush()
+		Sfx.ambience("")
+		Sfx.weather("")
+		Sfx.loading_air(true)      # (its own quiet air: Raul, "la carga puede tener su sonido... pero no el del mundo")
+		_arrive_chime = true
+		# Whatever else the place starts while it is being built (a fountain, a duel in the
+		# street, footsteps) is not heard until it is shown.
+		for bus_name in ["SFX", "Voice"]:
+			var bi := AudioServer.get_bus_index(bus_name)
+			if bi >= 0:
+				AudioServer.set_bus_mute(bi, true)
 		# One frame so the card is on screen before the world starts building (that blocks).
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -971,11 +1004,25 @@ func go(path: String) -> void:
 		await get_tree().process_frame
 		if is_instance_valid(leaving):
 			await get_tree().process_frame
-	get_tree().change_scene_to_file(path)
+	# (0.88.0) Under the loading card the scene is read on another thread while the card keeps
+	# turning. Read here it stopped the card for most of a second (the world's script is 3,000 lines
+	# and brings a hundred others with it). Without a card, or if that fails, it is read the old way.
+	var packed: PackedScene = null
+	if loading and DisplayServer.get_name() != "headless" and ResourceLoader.load_threaded_request(path) == OK:
+		var t_load := Time.get_ticks_msec()
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() - t_load < 20000:
+			await get_tree().process_frame
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			packed = ResourceLoader.load_threaded_get(path) as PackedScene
+	if packed != null:
+		get_tree().change_scene_to_packed(packed)
+	else:
+		get_tree().change_scene_to_file(path)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if loading:
 		await _settle()
+	_shown()
 	# The new screen takes clicks straight away; the fade-in is only for the eye.
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
@@ -1014,6 +1061,33 @@ func apply_own_icon() -> void:
 
 ## True while a place is still getting ready behind the dark screen (see _settle).
 var loading := false
+
+
+## What must wait until the place is on screen: its music, its air, the first word of your partner.
+## Runs at once when nothing is loading.
+var _on_shown: Array[Callable] = []
+
+
+func when_shown(f: Callable) -> void:
+	if not loading and not building:
+		f.call()
+		return
+	_on_shown.append(f)
+
+
+var _arrive_chime := false
+
+func _shown() -> void:
+	Sfx.loading_air(false)
+	Settings._apply_audio()          # (the buses that were shut for the loading card open again)
+	if _arrive_chime:
+		_arrive_chime = false
+		Sfx.play("arrive", -9.0)
+	var todo := _on_shown
+	_on_shown = []
+	for f in todo:
+		if f.is_valid():
+			f.call()
 var _load_l: Label
 var _card: LoadCard
 
@@ -1039,7 +1113,15 @@ func _show_card(path: String) -> void:
 func _settle() -> void:
 	if DisplayServer.get_name() == "headless" and not _fake_load:
 		return
+	if _settling:
+		# (0.88.0: only one of these at a time. The first menu and a place opened straight after it
+		# each ran their own, and each one ended the other's wait when it finished.)
+		while _settling:
+			await get_tree().process_frame
+		return
+	_settling = true
 	loading = true
+	var built_at := -1
 	var t0 := Time.get_ticks_msec()
 	var last := t0
 	var recent: Array[float] = []
@@ -1057,14 +1139,31 @@ func _settle() -> void:
 		# (0.72.3) Never a half-built world: the place says when it is whole. And what it still has to
 		# prepare (the people's motions, the walkways of the main characters) is done behind the
 		# card too, where it can take 20 ms a frame without anyone feeling it.
-		if building and el < 90000:
+		if building and el < _build_cap:
+			built_at = -1          # (it may say so a frame or two after the card came up)
 			continue
+		# (0.88.0) From here the clock is counted from when the world was WHOLE. It used to be
+		# counted from when the card came up: a world that took longer than nine seconds to build
+		# (the Academy, Domino) had "waited long enough" the instant it was built, so the card went
+		# at once. Nothing had been drawn yet and the people's motions were still being fitted:
+		# all of that then happened in front of you, as jerks in the first seconds of walking.
+		if built_at < 0:
+			built_at = now
+			recent.clear()
+			if _frame_log:
+				print("SETTLE the world is built at %d ms after the card came up" % el)
+			continue
+		var since := now - built_at
 		var preparing: bool = not Avatars._warm_q.is_empty() or not get_tree().get_nodes_in_group("loading_job").is_empty()
-		if el > (16000 if preparing else 9000):
+		if _frame_log and since / 2000 != (since - int(recent[-1] if not recent.is_empty() else 0.0)) / 2000:
+			print("SETTLE %d ms after the build: motions waiting %d, jobs %s" % [since, Avatars._warm_q.size(), str(get_tree().get_nodes_in_group("loading_job").map(func(n): return n.get_script().resource_path.get_file() if n.get_script() else n.name))])
+		if since > (20000 if preparing else 8000):
+			if _frame_log:
+				print("SETTLE gave up waiting %d ms after the build (preparing=%s)" % [since, preparing])
 			break
 		if preparing:
 			continue
-		if el > 300 and recent.size() >= 12:
+		if since > 300 and recent.size() >= 12:
 			var lo := 1e9
 			var hi := 0.0
 			for f in recent:
@@ -1075,13 +1174,18 @@ func _settle() -> void:
 			# graphics are still being prepared in the first seconds, used to count as settled:
 			# the Academy then showed at 2 or 3 frames a second for a few seconds.)
 			if hi < maxf(34.0, lo * 2.2) and hi < 70.0:
+				if _frame_log:
+					print("SETTLE frames are even %d ms after the build (%.0f to %.0f ms)" % [since, lo, hi])
 				break
 	if _load_l:
 		_load_l.visible = false
 	loading = false
+	_settling = false
 
 
+var _settling := false
 var building := false      # a world is still being built (it says so itself): the loading card stays
+var _build_cap := int(OS.get_environment("BUILD_CAP_MS")) if OS.get_environment("BUILD_CAP_MS") != "" else 90000      # (dev: a software renderer builds for minutes)
 var _pulse_last := 0      # when the last picture was finished
 var _pulse_seen := 0      # when the last picture was begun (the ring turns by this)
 var _pulse_gap := 24

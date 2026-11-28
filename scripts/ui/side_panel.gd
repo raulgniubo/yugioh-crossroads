@@ -18,6 +18,7 @@ var backdrop: AcademyBackdrop
 
 
 func _init(title_text: String, width := 640.0, full_screen := false, pictures: Array = []) -> void:
+	add_to_group("side_panels")      # (0.88.0: the world asks every frame whether one is open: see RoamScene._panel_open_now)
 	_width = width
 	full = full_screen
 	if full:

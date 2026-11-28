@@ -50,6 +50,8 @@ func _ready() -> void:
 	_test_sound_087()
 	_test_satellite_087()
 	await _test_music_switch_087()
+	await _test_088()
+	_test_polish_088()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12273,3 +12275,191 @@ func _test_music_switch_087() -> void:
 	check(live.size() == 1 and (live[0] as AudioStreamPlayer).stream == Music._own_track("duel_wild"), "there and straight back again still ends on the right track")
 	Music.set_boost(0.0)
 	Music.play("menu")
+
+
+## (0.88.0) The loading card is quiet and nothing of the world starts behind it; nothing searches
+## the whole tree on every frame; a card's face is not copied before it is drawn; Lumen stands on
+## the field in 3D; several hundred more cards have a look of their own.
+func _test_088() -> void:
+	# Things asked for while a place loads wait until it is shown.
+	var got := [0]
+	Router.loading = true
+	Router.when_shown(func(): got[0] += 1)
+	check(got[0] == 0, "what a place wants to start waits while the loading card is up")
+	Router.loading = false
+	Router._shown()
+	check(got[0] == 1, "and starts when the place is shown")
+	Router.when_shown(func(): got[0] += 1)
+	check(got[0] == 2, "with no loading card it starts at once")
+	Music.play("menu")
+	await get_tree().create_timer(0.2).timeout
+	Music.hush(0.1)
+	await get_tree().create_timer(0.5).timeout
+	var playing := 0
+	for pl in Music._players:
+		if (pl as AudioStreamPlayer).playing:
+			playing += 1
+	check(playing == 0 and Music._wanted == "", "the music is quiet under the loading card (%d playing)" % playing)
+	Music.play("menu")
+	var pad: AudioStreamWAV = Sfx._loading_pad()
+	var pb: PackedFloat32Array = Sfx._samples(pad)
+	var peak := 0.0
+	for v in pb:
+		peak = maxf(peak, absf(v))
+	check(pad.loop_mode == AudioStreamWAV.LOOP_FORWARD and peak < 0.4 and absf(pb[0] - pb[pb.size() - 1]) < 0.02, "the loading card has a quiet air of its own that joins up with itself (peak %.2f)" % peak)
+	var router_src := FileAccess.get_file_as_string("res://scripts/core/router.gd")
+	check(router_src.contains("built_at = now") and router_src.contains("since > (20000 if preparing else 8000)"), "the card waits from when the world is whole, not from when the card came up")
+	check(router_src.contains("if _settling:"), "only one wait for a place runs at a time")
+	# No search of the whole tree on every frame.
+	var roam_src := FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd")
+	var at := roam_src.find("func _panel_open_now")
+	var body := roam_src.substr(at, roam_src.find("\nfunc ", at + 10) - at)
+	check(at > 0 and not body.contains("find_children") and body.contains("get_nodes_in_group(\"side_panels\")"), "asking whether a panel is open does not walk every node of the world")
+	var sp := SidePanel.new("t")
+	check(sp.is_in_group("side_panels"), "every side panel is in the group the world asks")
+	sp.free()
+	check(roam_src.contains("await _look_round()") and roam_src.find("await _look_round()") < roam_src.find("Router.building = false"), "the world is looked at in every direction behind the card, before it says it is built")
+	# The walkways grid is kept across updates of the game, and the camera's check looks near the spot only.
+	var star_src := FileAccess.get_file_as_string("res://scripts/roam/star_life.gd")
+	check(star_src.contains("GRID_REV") and not star_src.contains("ProjectSettings.get_setting(\"application/config/version\")"), "the walkways worked out for a place are kept when the game is updated")
+	check(FileAccess.get_file_as_string("res://scripts/story/story_camera.gd").contains("func _make_cells"), "the camera checks the things near a spot, not every thing in the world")
+	# A card's face: drawn for real frames before it is held or copied.
+	var vp: SubViewport = Cards._new_viewport()
+	check(vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "a face made here keeps drawing until it has been drawn for real (it asked for one drawing and a forced one could use it up: the gray cards)")
+	for i in 8:
+		await get_tree().process_frame
+	check(vp.render_target_update_mode != SubViewport.UPDATE_ALWAYS, "and then it stops drawing")
+	vp.queue_free()
+	var db_src := FileAccess.get_file_as_string("res://scripts/core/card_db.gd")
+	check(db_src.contains("Engine.get_process_frames() - int(b[2])"), "a face is copied after real frames, not after forced drawings")
+	# Lumen stands on the field as herself.
+	for lid in [99200001, 99200002, 99200003, 99200004, 99200005, 99200006, 99200007]:
+		check(MonsterHolo.LUMEN_3D.has(lid) and CardData.get_card(lid).get("kind", "") == "monster", "Lumen's monster %d stands on the field in 3D" % lid)
+	var holo := MonsterHolo.new()
+	add_child(holo)
+	var fake := _FakeLumen.new()
+	fake.data = CardData.get_card(99200003)
+	holo.setup(fake, null, Color.WHITE, 0.0)
+	check(holo._spirit != null and holo._spirit.form == 2 and holo._spirit.bright < 1.0 and holo.mesh == null, "Echo Comet on the field is the spirit in her Comet shape, not a picture")
+	holo.hit()
+	check(holo._recoil > 0.0, "she is knocked back when she is hit")
+	holo.shatter()
+	await get_tree().create_timer(0.9).timeout
+	check(not is_instance_valid(holo), "and she leaves the field on her own")
+	for f in [8, 9]:
+		var ls := LumenSpirit.new()
+		ls.form = f
+		add_child(ls)
+		check(ls._extras.size() >= 1 and ls.size > 0.8, "the Aurora and Nova shapes are built (form %d)" % f)
+		ls.queue_free()
+	# The new looks.
+	check(CardShows.TABLE.size() >= 300, "300 Spells and Traps or more have a look of their own in CardShows (%d)" % CardShows.TABLE.size())
+	var pieces := {"draw": 2, "revive": 2, "bury": 1, "search": 2, "call": 1, "fuse": 1, "equip": 3, "weaken": 3, "counter": 2, "strike": 6}
+	var seen := {}
+	var whole_db := CardData.NAME_TO_ID.has("dark magician")
+	var bad := 0
+	for nm in CardShows.TABLE:
+		var spec: Array = CardShows.TABLE[nm]
+		if spec.size() != 4 or not pieces.has(str(spec[0])) or int(spec[1]) < 0 or int(spec[1]) >= int(pieces[str(spec[0])]) or not Color.html_is_valid(str(spec[2])) or not Color.html_is_valid(str(spec[3])) or str(nm) != str(nm).to_lower():
+			bad += 1
+		elif whole_db and not CardData.NAME_TO_ID.has(str(nm)):
+			bad += 1
+		elif whole_db and str(CardData.get_card(int(CardData.NAME_TO_ID[str(nm)])).get("kind", "")) == "monster":
+			bad += 1
+		seen["%s%d" % [spec[0], spec[1]]] = true
+	check(bad == 0, "every card in CardShows is a Spell or Trap of the game with a piece and two colours (%d wrong)" % bad)
+	check(seen.size() == 23, "all twenty-three pieces are some card's (%d)" % seen.size())
+	check(StrikeFx.aims("Axe of Despair") and StrikeFx.aims("Soul Taker") and not StrikeFx.aims("Pot of Duality") and not StrikeFx.aims("Magic Jammer"), "a card that lands on one card is aimed, one that plays over the table is not")
+	check(StrikeFx.aims("Ring of Destruction") and not StrikeFx.aims("Mirror Force"), "the older set pieces keep their own way")
+	var shows_src := FileAccess.get_file_as_string("res://scripts/duel/card_shows.gd")
+	check(shows_src.count("_snd(") >= 30, "each piece has its sound")
+	check(SummonShow.SIGNATURE.size() >= 319, "319 monsters or more have an entrance of their own (%d)" % SummonShow.SIGNATURE.size())
+	for nm2 in ["Elemental HERO Absolute Zero", "Trishula, Dragon of the Ice Barrier", "Five-Headed Dragon", "Stardust Spark Dragon", "Number 61: Volcasaurus", "Judgment Dragon"]:
+		check(SummonShow.SIGNATURE.has(nm2) and SummonShow.attack_name({"name": nm2}) != "", "%s has its own arrival and its own attack" % nm2)
+
+
+## (0.88.0) The small things on the ground of New Domino and the Academy: every piece is a mesh
+## the right way round, nothing in it has a collision body, and the roads stay clear of anything tall.
+func _test_polish_088() -> void:
+	for kind in ["tile", "disc", "kerb", "manhole", "grate", "arrow", "bollard", "stone", "shell", "star", "log", "tuft", "weed", "block", "mast"]:
+		var probe := CityBuilder.new()
+		var me := CityPolish.mesh(kind, probe)
+		var arr := me.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var turned := 0
+		for i in range(0, verts.size() - 2, 3):
+			if (verts[i + 1] - verts[i]).cross(verts[i + 2] - verts[i]).dot(norms[i] + norms[i + 1] + norms[i + 2]) > 0.0001:
+				turned += 1
+		check(verts.size() >= 12 and turned == 0 and arr[Mesh.ARRAY_COLOR] != null, "the ground piece %s is a right-way-round mesh (%d corners, %d turned)" % [kind, verts.size(), turned])
+		probe.free()
+	var host := CityBuilder.new()
+	add_child(host)
+	CityPolish.new_domino(host, Vector3(0, 0, 4))
+	var kinds := {}
+	var pieces := 0
+	var on_road := 0
+	var bodies := 0
+	for ch in host.get_children():
+		if ch is StaticBody3D or ch is CollisionShape3D:
+			bodies += 1
+		if ch is MultiMeshInstance3D and ch.has_meta("polish"):
+			kinds[str(ch.get_meta("polish"))] = true
+			pieces += (ch as MultiMeshInstance3D).multimesh.instance_count
+			check((ch as MultiMeshInstance3D).visibility_range_end > 0.0 and (ch as MultiMeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "the %s pieces stop being drawn far away and throw no shadow" % ch.get_meta("polish"))
+	check(pieces >= 500 and kinds.size() >= 8 and bodies == 0, "New Domino's ground has its small things: %d pieces of %d kinds, none of them solid" % [pieces, kinds.size()])
+	check(kinds.has("kerb") and kinds.has("bollard") and kinds.has("arrow") and kinds.has("manhole") and kinds.has("block") and kinds.has("mast"), "kerbs, bollards, arrows, manholes, and the highway's girders and lamps")
+	host.queue_free()
+	var isle := CityBuilder.new()
+	add_child(isle)
+	CityPolish.academy(isle, 64.0, 76.0, [[0.0, 23.0, 5.0, 74.0], [-19.0, 6.0, 34.0, 4.0]], func(_x: float, _z: float) -> bool: return false)
+	var kinds2 := {}
+	var pieces2 := 0
+	for ch in isle.get_children():
+		if ch is MultiMeshInstance3D and ch.has_meta("polish"):
+			kinds2[str(ch.get_meta("polish"))] = true
+			pieces2 += (ch as MultiMeshInstance3D).multimesh.instance_count
+			var mm := (ch as MultiMeshInstance3D).multimesh
+			if str(ch.get_meta("polish")) in ["shell", "star", "log", "weed"]:
+				check(mm.instance_count > 0, "the shore has its %s" % ch.get_meta("polish"))
+	check(pieces2 >= 900 and kinds2.has("shell") and kinds2.has("stone") and kinds2.has("tuft") and kinds2.has("disc") and kinds2.has("log"), "the Academy's shore and lawn have their small things (%d pieces)" % pieces2)
+	isle.queue_free()
+	var photo_src := FileAccess.get_file_as_string("res://scripts/roam/map_photo.gd")
+	check(not photo_src.contains("SubViewport.UPDATE_ONCE"), "the map's picture is not taken on a single drawing a forced one could use up")
+	check(FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd").contains("await MapPhoto.take("), "the map's picture is finished before the world is looked round")
+	# The saves: nothing written to disk on the main thread every few seconds.
+	var saves_src := FileAccess.get_file_as_string("res://scripts/core/saves.gd")
+	check(saves_src.contains("static func push_live_later") and FileAccess.get_file_as_string("res://scripts/core/settings.gd").contains("keep.timeout.connect(Saves.push_live_later)"), "the copy of the save into the game folder runs off the main thread")
+	Saves._place_last = ""
+	Saves.note_place("roam", {"district": "domino", "x": 1.0, "z": 2.0, "yaw": 0.0})
+	var first := Saves._place_last
+	Saves.note_place("roam", {"district": "domino", "x": 1.1, "z": 2.1, "yaw": 0.0})
+	check(first != "" and Saves._place_last == first, "standing still does not write where you are again")
+	Saves.note_place("roam", {"district": "domino", "x": 6.0, "z": 2.0, "yaw": 0.0})
+	check(Saves._place_last != first and absf(float(Saves.place().get("x", 0.0)) - 6.0) < 0.01, "walking does, and it reads back")
+	# The people watching a duel.
+	var arena := DuelArena.new()
+	var fan: ArrayMesh = arena._fan_mesh()
+	var parts := {}
+	var tris := 0
+	for k in fan.get_surface_count():
+		parts[int((fan.surface_get_material(k) as ShaderMaterial).get_shader_parameter("part"))] = true
+		var fa := fan.surface_get_arrays(k)
+		tris += (fa[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3 if fa[Mesh.ARRAY_INDEX] != null else (fa[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+	check(parts.has(0) and parts.has(1) and parts.has(2) and parts.has(3) and parts.has(4) and parts.has(5), "somebody watching a duel has a body, a head, arms, a glow stick, legs and hair")
+	check(tris > 200 and tris <= 460, "and costs what the old figure did (%d triangles, the old one 420)" % tris)
+	var stand: ArrayMesh = arena._stand_mesh()
+	var legs := 0
+	for k in stand.get_surface_count():
+		if int((stand.surface_get_material(k) as ShaderMaterial).get_shader_parameter("part")) == 4:
+			legs += 1
+	check(legs == 1, "somebody standing has one pair of legs, their own (%d)" % legs)
+	check(DuelArena.CROWD_SH.contains("clap") and DuelArena.CROWD_SH.contains("turn") and DuelArena.CROWD_SH.contains("lean") and DuelArena.CROWD_SH.contains("br = "), "they breathe, look about, lean and clap")
+	arena.free()
+
+
+class _FakeLumen:
+	var data := {}
+	var id := 99200003
+	var uid := 1
+

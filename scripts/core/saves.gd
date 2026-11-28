@@ -240,7 +240,36 @@ static func pull_live() -> void:
 
 
 ## Keep the folder's copy up to date: every save file that changed since it was last copied.
+## (0.88.0) The copy into the game folder runs off the main thread while you play. It used to run
+## on it every five seconds: some sixty questions to the disk, one or two files copied and a stamp
+## written, each one a chance for the system (or an antivirus looking at every file that is
+## closed) to hold the game still for a moment. One at a time: if the last one is still going,
+## this round is skipped. Leaving the game, saving to a slot or loading one waits for it.
+static var _bg_task := -1
+
+static func push_live_later() -> void:
+	if not portable():
+		return
+	if _bg_task != -1:
+		if not WorkerThreadPool.is_task_completed(_bg_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_bg_task)
+		_bg_task = -1
+	_bg_task = WorkerThreadPool.add_task(_push_live_now)
+
+
+static func settle_background() -> void:
+	if _bg_task != -1:
+		WorkerThreadPool.wait_for_task_completion(_bg_task)
+		_bg_task = -1
+
+
 static func push_live() -> void:
+	settle_background()
+	_push_live_now()
+
+
+static func _push_live_now() -> void:
 	if not portable():
 		return
 	_push_shared()
@@ -277,6 +306,8 @@ static func _copy_all(from: String, to: String) -> int:
 
 ## Write the game as it is now into a slot ("slot1".."slot3", "autosave").
 static func save_to(slot: String) -> bool:
+	settle_place()
+	settle_background()
 	_flush()
 	var n := _copy_all(u(""), slot_dir(slot))
 	var meta := ConfigFile.new()
@@ -316,6 +347,8 @@ static var _auto_at := -100000
 ## cut) a moment later still continues from that step: at the next start the folder's copy is the
 ## one that is played.
 static func push_file(f: String) -> void:
+	settle_place()
+	settle_background()
 	if not portable():
 		return
 	var to := live_dir()
@@ -347,16 +380,44 @@ static func delete_slot(slot: String) -> void:
 
 ## Where you are right now (written as you play, and kept with every save): the story chapter,
 ## or the world and the spot in it. "Go back to where you were" reads it.
+## (0.88.0) Written only when you have moved (standing still wrote the same file every five
+## seconds), and off the main thread.
+static var _place_last := ""
+static var _place_task := -1
+
 static func note_place(mode: String, data: Dictionary) -> void:
+	var sig := mode
+	for k in data:
+		var v = data[k]
+		sig += "|%s=%s" % [k, str(snappedf(float(v), 0.75 if str(k) != "yaw" else 0.5)) if typeof(v) in [TYPE_FLOAT, TYPE_INT] else str(v)]
+	if sig == _place_last:
+		return
+	if _place_task != -1:
+		if not WorkerThreadPool.is_task_completed(_place_task):
+			return      # (the last one is still being written: the next round has it)
+		WorkerThreadPool.wait_for_task_completion(_place_task)
+		_place_task = -1
+	_place_last = sig
 	var cfg := ConfigFile.new()
 	cfg.set_value("place", "mode", mode)
 	for k in data:
 		cfg.set_value("place", str(k), data[k])
 	cfg.set_value("place", "when", Time.get_datetime_string_from_system(false, true))
-	cfg.save(u("place.cfg"))
+	var path := u("place.cfg")
+	if DisplayServer.get_name() == "headless":
+		cfg.save(path)      # (tests read it back at once)
+		return
+	_place_task = WorkerThreadPool.add_task(func(): cfg.save(path))
+
+
+static func settle_place() -> void:
+	if _place_task != -1:
+		WorkerThreadPool.wait_for_task_completion(_place_task)
+		_place_task = -1
 
 
 static func place() -> Dictionary:
+	settle_place()
 	var cfg := ConfigFile.new()
 	if cfg.load(u("place.cfg")) != OK:
 		return {}
@@ -383,6 +444,8 @@ static func session_start() -> void:
 
 
 static func session_end() -> void:
+	settle_place()
+	settle_background()
 	if FileAccess.file_exists(RUNNING):
 		DirAccess.remove_absolute(RUNNING)
 
@@ -483,6 +546,8 @@ static func _flush() -> void:
 ## Load a slot, start a new game, or leave admin mode: note it down and restart. The swap
 ## itself happens at the very start of the next run, before anything has read a save file.
 static func restart_with(order: String) -> void:
+	settle_place()
+	settle_background()
 	_flush()
 	var f := FileAccess.open(PENDING, FileAccess.WRITE)
 	if f:

@@ -186,6 +186,8 @@ func _build_more() -> void:
 	r.seed = 77
 	var add := {}
 	add["coin"] = _tone([1318.5, 1760.0, 2093.0], 0.35, 0.002, 0.3, 0.0, 0.05)
+	add["loading_pad"] = _loading_pad()
+	add["arrive"] = _tone([659.3, 987.8, 1318.5], 0.7, 0.03, 0.16, 0.0, 0.02)
 	add["step"] = _noise(0.07, 0.3, 900.0, 200.0)
 	add["blip"] = _tone([520.0], 0.05, 0.002, 0.22, 0.1, 0.0)
 	add["whoosh"] = _noise(0.4, 0.4, 400.0, 5000.0)
@@ -517,6 +519,75 @@ func _ambience(dur: float, kind: String, r: RandomNumberGenerator) -> AudioStrea
 	w.loop_begin = 0
 	w.loop_end = buf.size()
 	return w
+
+
+## (0.88.0) What the loading card sounds like: its own quiet air (not the world's, which used to
+## start behind the card), made here. Three soft notes that swell and fall one after another, and a
+## breath of air under them. Six seconds, and it joins up with itself: every wave in it fits a whole
+## number of times.
+func _loading_pad() -> AudioStreamWAV:
+	var dur := 6.0
+	var n := int(dur * RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var r := RandomNumberGenerator.new()
+	r.seed = 606
+	var notes := [[220.0, 0.0], [329.5, 0.33], [440.0, 0.66], [554.5, 0.5], [110.0, 0.2]]
+	var low := 0.0
+	var low2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var v := 0.0
+		for k in notes.size():
+			var f: float = notes[k][0]
+			var swell := 0.5 + 0.5 * sin(TAU * (t / dur + float(notes[k][1])))
+			v += sin(TAU * f * t) * (0.035 + 0.05 * swell * swell) * (0.6 if k >= 3 else 1.0)
+		low = lerpf(low, r.randf_range(-1.0, 1.0), 0.05)
+		low2 = lerpf(low2, low, 0.05)
+		v += low2 * 0.5 * (0.6 + 0.4 * sin(TAU * t / dur * 2.0))
+		buf[i] = v
+	# The noise does not join up by itself: the last tenth of a second leans into the first.
+	var lap := int(0.12 * RATE)
+	for i in lap:
+		var k2 := float(i) / lap
+		buf[n - lap + i] = lerpf(buf[n - lap + i], buf[i], k2 * k2)
+	var w := _to_wav(buf)
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = buf.size()
+	return w
+
+
+var _load_air: AudioStreamPlayer
+var _load_tw: Tween
+
+## The loading card's air, on (it comes in over a second) or off (it goes in half of one).
+func loading_air(on: bool) -> void:
+	if DisplayServer.get_name() == "headless" and OS.get_environment("LOADING_HEADLESS") == "":
+		return
+	if _load_air == null:
+		if not on:
+			return
+		_load_air = AudioStreamPlayer.new()
+		_load_air.bus = "Music"      # (the effects are shut while a place loads: this follows the music's slider)
+		_load_air.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_load_air)
+	if on == (_load_air.playing and _load_air.get_meta("on", false)):
+		return
+	_load_air.set_meta("on", on)
+	if _load_tw != null and _load_tw.is_valid():
+		_load_tw.kill()
+	_load_tw = create_tween()
+	if on:
+		if not _sounds.has("loading_pad"):
+			return      # (still being made, in the first second of the game)
+		_load_air.stream = _sounds["loading_pad"]
+		_load_air.volume_db = -50.0
+		_load_air.play()
+		_load_tw.tween_property(_load_air, "volume_db", -15.0, 1.0)
+	else:
+		_load_tw.tween_property(_load_air, "volume_db", -60.0, 0.5)
+		_load_tw.tween_callback(_load_air.stop)
 
 
 ## Background sound for where you are: "city", "sea", "wind", "hum", "crowd", "shop" or "" for none.

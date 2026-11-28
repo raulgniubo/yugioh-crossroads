@@ -24,6 +24,9 @@ var form := 0
 ## pass BEHIND her. In front they crossed her face, and on her cards it read as a rectangle
 ## stuck over her eye.
 var picture := false
+## (0.88.0) How bright she is made (1 = as in the world). On the duel table the lights and the glow
+## are much stronger than in a street, and at 1 she was a white blot: the table asks for less.
+var bright := 1.0
 var _tip: ShaderMaterial
 var _extras: Array = []           # [node, home position, sway]: the parts a form adds, drifting a little
 var head_height := 0.2           # for the story camera
@@ -58,6 +61,7 @@ uniform vec4 rim : source_color = vec4(0.5, 0.91, 1.0, 1.0);
 uniform vec4 shade : source_color = vec4(0.62, 0.8, 1.0, 1.0);
 uniform float glow = 0.55;
 uniform float tear = 0.0;
+uniform float own_light = 0.0;      // 1: lit by herself only (the duel table's lamps made her a white blot)
 varying float low;
 void vertex() {
 	// A torn picture: bands of her slide sideways for a moment.
@@ -68,8 +72,10 @@ void vertex() {
 void fragment() {
 	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 	vec3 col = mix(base.rgb, shade.rgb, low * 0.75);
-	ALBEDO = mix(col, rim.rgb, f * 0.8);
-	EMISSION = (col * 0.16 + rim.rgb * f * 0.9) * glow * (1.0 + tear * 2.0);
+	vec3 lit = mix(col, rim.rgb, f * 0.8);
+	vec3 soft = mix(col, shade.rgb, 0.22) * (0.74 - low * 0.2);
+	ALBEDO = lit * (1.0 - own_light);
+	EMISSION = (col * 0.16 + rim.rgb * f * 0.9) * glow * (1.0 + tear * 2.0) + mix(soft, rim.rgb, f * 0.7) * own_light;
 	ROUGHNESS = 0.95;
 }
 """
@@ -88,7 +94,8 @@ func _m(col: Color, rim := GLOW, glow := 0.55) -> ShaderMaterial:
 	m.shader = _shader()
 	m.set_shader_parameter("base", col)
 	m.set_shader_parameter("rim", rim)
-	m.set_shader_parameter("glow", glow * 0.7)
+	m.set_shader_parameter("glow", glow * 0.7 * bright)
+	m.set_shader_parameter("own_light", 1.0 if bright < 1.0 else 0.0)
 	return m
 
 
@@ -107,7 +114,9 @@ func _flat(col: Color, energy := 0.0) -> StandardMaterial3D:
 	if energy > 0.0:
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = energy
+		m.emission_energy_multiplier = energy * bright
+	if bright < 1.0:
+		m.albedo_color = col.darkened((1.0 - bright) * 0.35)
 	return m
 
 
@@ -248,7 +257,7 @@ func _recolor(base: Color, rim: Color, shade: Color, glow: float, tip: Color) ->
 	_mat.set_shader_parameter("base", base)
 	_mat.set_shader_parameter("rim", rim)
 	_mat.set_shader_parameter("shade", shade)
-	_mat.set_shader_parameter("glow", glow)
+	_mat.set_shader_parameter("glow", glow * bright)
 	_tip.set_shader_parameter("base", tip)
 	_tip.set_shader_parameter("rim", Color.WHITE)
 	_light.light_color = rim
@@ -359,6 +368,49 @@ func _evolve() -> void:
 			bonds = 5
 			_build_ring()
 			size *= 1.3
+		8:
+			# (0.88.0, for the duel field) Echo Aurora: the first light after the longest night.
+			# Green going to violet, three veils of light that turn round her, and a long tail.
+			_recolor(Color("f0fff8"), Color("4dffb0"), Color("b9a6ff"), 0.85, Color("a8ffd8"))
+			var veil_cols := [[Color("c8ffe6"), Color("4dffb0")], [Color("d8d0ff"), Color("9a6bff")], [Color("c8f4ff"), Color("5fd0ff")]]
+			for k in 3:
+				var hoop := Node3D.new()
+				hoop.position.y = 0.2 + k * 0.07
+				hoop.rotation = Vector3(0.5 - k * 0.42, k * 1.1, 0.35 - k * 0.3)
+				_core.add_child(hoop)
+				_part(_torus(0.33 + k * 0.045, 0.012), _m(veil_cols[k][0], veil_cols[k][1], 1.7), Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 2.6, 1.0), 0.0, hoop)
+				_extras.append([hoop, hoop.position, -1.0 - k * 0.35])
+			var wisp := _m(Color("d6fff0"), Color("9a6bff"), 1.5)
+			for k in 8:
+				var f3 := k / 7.0
+				var bead3 := _ball(lerpf(0.05, 0.01, f3), Vector3(sin(f3 * 4.0) * 0.06, 0.02 - f3 * 0.34, -0.1 - f3 * 0.2), wisp, Vector3.ONE, null, 10)
+				_tail.append([bead3, bead3.position])
+			for h in _hands:
+				(h[0] as MeshInstance3D).material_override = _m(Color("d8fff0"), Color("4dffb0"), 1.2)
+			size *= 1.22
+		9:
+			# (0.88.0, for the duel field) Echo Nova: every road, one light. White and gold with a
+			# blue edge, a star of eight rays behind her, a halo, and two lights going round her.
+			_recolor(Color("fffdf2"), Color("ffe08a"), Color("9cc4ff"), 1.0, Color("fff2c0"))
+			var ray := _m(Color("fff6d0"), Color("5a9eff"), 1.7)
+			for k in 8:
+				var a3 := TAU * k / 8.0
+				var long := 0.62 if k % 2 == 0 else 0.4
+				_part(_blade(long), ray, Vector3(cos(a3) * long * 0.42, 0.3 + sin(a3) * long * 0.42, -0.17), Vector3(0, 0, a3 - PI * 0.5), Vector3(0.13, 1.0, 0.05), 0.006)
+			var gold2 := _flat(Color("ffd866"), 2.8)
+			_part(_torus(0.17, 0.012), gold2, Vector3(0, 0.74, -0.08), Vector3(0.22, 0, 0), Vector3.ONE, 0.012)
+			var orbit2 := Node3D.new()
+			orbit2.position.y = 0.24
+			orbit2.rotation = Vector3(0.3, 0, -0.25)
+			_core.add_child(orbit2)
+			_part(_torus(0.4, 0.005), _flat(Color("9cc4ff"), 2.2), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, 0.0, orbit2)
+			for a4: float in [0.0, TAU / 3.0, TAU * 2.0 / 3.0]:
+				_ball(0.03, Vector3(cos(a4) * 0.4, 0, sin(a4) * 0.4), _flat(Color("fff6c8"), 3.0), Vector3.ONE, orbit2, 10)
+			_extras.append([orbit2, orbit2.position, -1.4])
+			_gem.scale = Vector3.ONE * 1.4
+			bonds = 5
+			_build_ring()
+			size *= 1.38
 	if form > 0:
 		_light.light_energy = 0.8
 
@@ -530,7 +582,7 @@ func _process(delta: float) -> void:
 	if _glitch > 0.0:
 		_glitch -= delta
 	_mat.set_shader_parameter("tear", 1.0 if _glitch > 0.0 else 0.0)
-	_light.light_energy = (0.55 + sin(_t * 3.1) * 0.08) * (1.8 if _glitch > 0.0 else 1.0)
+	_light.light_energy = (0.55 + sin(_t * 3.1) * 0.08) * (1.8 if _glitch > 0.0 else 1.0) * bright
 
 
 # ------------------------------------------------------------------ her picture

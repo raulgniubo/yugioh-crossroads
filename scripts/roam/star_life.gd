@@ -10,6 +10,7 @@ extends Node
 ## story has them.
 
 static var SAVE := Saves.u("stars.cfg")
+const GRID_REV := "g2"      # how a cell is tested for walls (bump it when that changes)
 const WALK := 1.35
 
 ## Where each one is through the day: [from this minute, where, facing, what they do there].
@@ -499,7 +500,10 @@ func _build_grid() -> void:
 	# session, kept on disk between sessions (thrown away when the world's solid things change), and
 	# what does have to be worked out is done by the clock: a lot per frame while the loading card is
 	# still up, two milliseconds a frame once you are playing. Nobody sets off before it is ready.
-	var sig := "%s|%s|%d" % [str(ProjectSettings.get_setting("application/config/version", "")), _district, _solid_count()]
+	# (0.88.0) Not the game's version any more: every update threw the walkways of every world away,
+	# and the first visit to each after an update worked them all out again. The count of solid
+	# things already says when a world has changed; GRID_REV is for a change in how cells are tested.
+	var sig := "%s|%s|%d" % [GRID_REV, _district, _solid_count()]
 	var kept: Dictionary = _grid_mem.get(_district, {})
 	if str(kept.get("sig", "")) != sig:
 		kept = _grid_from_disk(sig)

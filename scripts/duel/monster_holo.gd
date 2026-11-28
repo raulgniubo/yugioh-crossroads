@@ -302,10 +302,133 @@ static func height_for(data: Dictionary) -> float:
 	return 0.94 + clampf(lvl - 1.0, 0.0, 11.0) / 11.0 * 0.42 + clampf((atk - 1000.0) / 3000.0, 0.0, 1.0) * 0.26
 
 
+## (0.88.0) Lumen's own monsters stand on the field as she is: not a picture over the card but the
+## spirit herself, in the shape of that card (Raul: "como tenemos los 3d ya... podemos poner el
+## monstruo como tal 3d para los lumens"). card id -> the form LumenSpirit builds.
+const LUMEN_3D := {99200001: 0, 99200002: 1, 99200003: 2, 99200004: 3, 99200005: 4, 99200006: 8, 99200007: 9}
+var _spirit: LumenSpirit
+var _pivot: Node3D            # she hangs from this: it faces the camera, leans, darts, shrinks
+var _recoil := 0.0
+var _idle_in := 4.0
+var _struck := false          # (the spin of an attack is thrown once per attack)
+var _mood_for := 0.0
+var _away := 0.0              # 0 here .. 1 gone (leaving the field)
+
+
+static func is_spirit(card_id: int) -> bool:
+	return LUMEN_3D.has(card_id) and int(Settings.gfx.get("detail", 2)) >= 1
+
+
+func _setup_spirit(color: Color) -> void:
+	var sig: Array = SummonShow.SIGNATURE.get(str(inst.data.get("name", "")), [])
+	var color2 := color.lightened(0.45)
+	if sig.size() >= 3:
+		color = Color(str(sig[0]))
+		color2 = Color(str(sig[1]))
+	is_ace = true
+	height = height_for(inst.data)
+	_pivot = Node3D.new()
+	add_child(_pivot)
+	_spirit = LumenSpirit.new()
+	_spirit.form = int(LUMEN_3D[int(inst.id)])
+	_spirit.size = height * 0.92
+	_spirit.bright = 0.3
+	_spirit.bonds = 5 if _spirit.form > 0 else StoryProgress.bonds()
+	_pivot.add_child(_spirit)
+	_pivot.scale = Vector3.ONE * 0.01
+	# The pool of light she floats over. (Not the wide circle of a signature monster: with two or
+	# three of her forms side by side the circles ran into each other and the row was all rings.)
+	if _pool_sh == null:
+		_pool_sh = Shader.new()
+		_pool_sh.code = POOL
+	_ring = MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.25, 1.25)
+	_ring.mesh = pm
+	var rm := ShaderMaterial.new()
+	rm.shader = _pool_sh
+	rm.set_shader_parameter("tint", color)
+	rm.set_shader_parameter("tint2", color2)
+	rm.set_shader_parameter("alpha", 0.0)
+	rm.set_shader_parameter("ace", 0.0)
+	rm.set_shader_parameter("star", 0.0)
+	rm.set_shader_parameter("pool", 0.95 / 1.25)
+	rm.set_shader_parameter("seed", randf() * 20.0)
+	_ring.material_override = rm
+	_ring.position.y = 0.03
+	add_child(_ring)
+	if is_instance_valid(card):
+		_rest_y = card.global_position.y
+		global_position = card.global_position
+
+
+func _process_spirit(delta: float) -> void:
+	if _delay > 0.0:
+		_delay -= delta
+		if _delay <= 0.0:
+			# She arrives: out of a point of light, turning once, with a little jump at the end.
+			_spirit.spin()
+			_spirit.glitch(0.18)
+			var b := get_parent()
+			if b != null and b.has_method("_ring_fx"):
+				b._ring_fx(global_position + Vector3(0, 0.05, 0), Color("ffffff"), 0.9, 0.0, 0.9)
+		return
+	var was := _appear
+	_appear = minf(1.0, _appear + delta / maxf(0.05, Settings.t(0.5)))
+	if was < 1.0 and _appear >= 1.0:
+		_spirit.hop()
+	_flash = maxf(0.0, _flash - delta * 3.5)
+	_recoil = maxf(0.0, _recoil - delta * 3.2)
+	_dim = lerpf(_dim, _want_dim, clampf(delta * 8.0, 0.0, 1.0))
+	var cam := get_viewport().get_camera_3d()
+	if is_instance_valid(card):
+		var cp := card.global_position
+		var lifted := clampf((cp.y - _rest_y - 0.12) / 0.4, 0.0, 1.0)
+		_power = lerpf(_power, lifted, clampf(delta * 14.0, 0.0, 1.0))
+		global_position = Vector3(cp.x, _rest_y, cp.z)
+	# An attack: she turns once as she goes in, bright and glad.
+	if _power > 0.5 and not _struck:
+		_struck = true
+		_spirit.spin()
+		_spirit.mood = "happy"
+		_mood_for = 1.2
+	elif _power < 0.1:
+		_struck = false
+	if _mood_for > 0.0:
+		_mood_for -= delta
+		if _mood_for <= 0.0:
+			_spirit.mood = "calm"
+	# Now and then, on her own: a little jump, or a look round.
+	_idle_in -= delta
+	if _idle_in <= 0.0 and _away <= 0.0:
+		_idle_in = randf_range(5.0, 9.0)
+		if _dim < 0.5 and _power < 0.1:
+			if randf() < 0.6:
+				_spirit.hop()
+			else:
+				_spirit.spin()
+	# She faces the people watching (the camera), leaning back so her face shows from up there.
+	var yaw := 0.0
+	if cam != null:
+		var to := cam.global_position - global_position
+		yaw = atan2(to.x, to.z)
+	var ease_in := 1.0 - pow(1.0 - _appear, 3.0)
+	var over := 1.0 + sin(_appear * PI) * 0.18          # (a little too big on the way in, then her size)
+	var k := ease_in * over * (1.0 - _dim * 0.16) * (1.0 + _power * 0.14) * (1.0 - _away)
+	_pivot.scale = Vector3.ONE * maxf(k, 0.01)
+	_pivot.rotation = Vector3(-0.52 + _power * 0.3 - _recoil * 0.35, yaw + (0.5 if _dim > 0.5 else 0.0) * _dim, sin(_recoil * 22.0) * _recoil * 0.25)
+	var fwd := Vector3(0, 0, -1.0 if global_position.z > 0.0 else 1.0)
+	_pivot.position = Vector3(0, 0.2 + _power * 0.22 - _dim * 0.1 + _away * 0.8, 0) + fwd * (_power * 0.4 - _recoil * 0.22)
+	(_ring.material_override as ShaderMaterial).set_shader_parameter("alpha", 0.55 * _appear * (1.0 - _dim * 0.5) * (1.0 - _away))
+
+
 func setup(for_inst, on_card: Node3D, color: Color, delay := 0.0, ace := false) -> void:
 	inst = for_inst
 	card = on_card
 	_delay = delay
+	if is_spirit(int(inst.id)):
+		_setup_spirit(color)
+		return
 	if _sh == null:
 		_sh = Shader.new()
 		_sh.code = CODE
@@ -400,6 +523,8 @@ func setup(for_inst, on_card: Node3D, color: Color, delay := 0.0, ace := false) 
 
 
 func set_shade(v: float) -> void:
+	if _spirit != null:
+		return
 	if _mat:
 		_mat.set_shader_parameter("shade", v)
 	for am in _layers:
@@ -412,6 +537,12 @@ func set_defense(on: bool) -> void:
 
 func hit() -> void:
 	_flash = 1.0
+	if _spirit != null:
+		# Her picture tears for a moment and she is knocked back.
+		_spirit.glitch(0.3)
+		_spirit.mood = "scared"
+		_mood_for = 0.8
+		_recoil = 1.0
 
 
 ## Break apart and remove itself.
@@ -420,6 +551,22 @@ func shatter() -> void:
 		return
 	_gone = true
 	_flash = 0.6
+	if _spirit != null:
+		# She tears, turns, and goes up into a point of light.
+		_gone = false          # (her own _process keeps running while she leaves)
+		if _away > 0.0:
+			return
+		_away = 0.001
+		_spirit.glitch(0.5)
+		_spirit.spin()
+		var b := get_parent()
+		var tws := create_tween()
+		tws.tween_property(self, "_away", 1.0, Settings.t(0.45)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+		tws.tween_callback(func():
+			if b != null and b.has_method("_ring_fx"):
+				b._ring_fx(global_position + Vector3(0, 0.9, 0), Color("ffffff"), 0.5, 0.0, 0.3)
+			queue_free())
+		return
 	var tw := create_tween()
 	tw.tween_method(func(v: float):
 		_mat.set_shader_parameter("shatter", v)
@@ -430,6 +577,9 @@ func shatter() -> void:
 
 
 func _process(delta: float) -> void:
+	if _spirit != null:
+		_process_spirit(delta)
+		return
 	if _gone:
 		return
 	if _delay > 0.0:

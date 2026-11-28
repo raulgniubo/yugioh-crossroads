@@ -58,7 +58,7 @@ var _thumb_cache := {}
 var _made_faces := {}      # id -> a face drawn here for one of the game's own cards (kept for good)
 var _made_lru := {}        # id -> a face drawn here for a card with no picture on disk (the recent ones)
 const MADE_KEEP := 140
-var _baking: Array = []    # [viewport, texture, frames waited] still being drawn
+var _baking: Array = []    # [viewport, texture, the frame it was made on] still being drawn
 
 
 ## After a frame is drawn: copy the faces drawn by now into their pictures and free their viewports.
@@ -66,14 +66,16 @@ func _bake_step() -> void:
 	var left: Array = []
 	for b in _baking:
 		var vp: SubViewport = b[0]
-		b[2] = int(b[2]) + 1
 		if not is_instance_valid(vp):
 			continue
-		var img: Image = vp.get_texture().get_image() if int(b[2]) >= 2 else null
-		if img != null and not img.is_empty():
+		# (0.88.0: counted in real frames. It used to count drawings, and two drawings forced from the
+		# middle of a long piece of work copied a face that had not been laid out yet: a gray picture.)
+		var waited := Engine.get_process_frames() - int(b[2])
+		var img: Image = vp.get_texture().get_image() if waited >= 2 else null
+		if img != null and not img.is_empty() and (waited >= 12 or _drawn(vp)):
 			(b[1] as ImageTexture).set_image(img)
 			vp.queue_free()
-		elif int(b[2]) < 30:
+		elif waited < 40:
 			left.append(b)
 		else:
 			vp.queue_free()
@@ -93,7 +95,9 @@ func _bake_face(id: int) -> Texture2D:
 	if vp == null:
 		return vt
 	var tex := ImageTexture.create_from_image(Image.create(CARD_SIZE.x, CARD_SIZE.y, false, Image.FORMAT_RGBA8))
-	_baking.append([vp, tex, 0])
+	vp.set_meta("moving", true)      # (it is freed once its picture is copied: nothing to hold)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_baking.append([vp, tex, Engine.get_process_frames()])
 	if not RenderingServer.frame_post_draw.is_connected(_bake_step):
 		RenderingServer.frame_post_draw.connect(_bake_step)
 	return tex
@@ -637,10 +641,46 @@ func _new_viewport() -> SubViewport:
 	var vp := SubViewport.new()
 	vp.size = CARD_SIZE
 	vp.transparent_bg = false
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	# (0.88.0) It used to ask for one drawing and stop. A drawing forced from the middle of a long piece
+	# of work (the busy ring, the loading card: Router.pulse) came before the card's parts had been laid
+	# out, used up that one drawing on an empty viewport, and the card stayed a gray tile for good: the
+	# Speed Spells and the Echo cards in the deck editor on a slower computer. Now it draws for a few
+	# real frames, and then checks that something was drawn before it stops.
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.disable_3d = true
 	add_child(vp)
+	_draw_then_hold(vp, 0)
 	return vp
+
+
+const DRAW_FRAMES := 3
+
+## A face that does not move: let it draw for a few real frames, see that it is not one flat color,
+## and only then stop drawing it. (A face that moves for a moment is marked "moving" and stops itself.)
+func _draw_then_hold(vp: SubViewport, tries: int) -> void:
+	for i in DRAW_FRAMES:
+		await get_tree().process_frame
+	if not is_instance_valid(vp) or vp.has_meta("moving"):
+		return
+	if tries < 4 and DisplayServer.get_name() != "headless" and not _drawn(vp):
+		_draw_then_hold(vp, tries + 1)
+		return
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE      # (once more, and it stops by itself)
+
+
+## Has this viewport a picture on it? (Nothing drawn = every point the same color.)
+static func _drawn(vp: SubViewport) -> bool:
+	var img := vp.get_texture().get_image()
+	if img == null or img.is_empty():
+		return false
+	var w := img.get_width()
+	var h := img.get_height()
+	var first := img.get_pixel(w / 2, h / 2)
+	for k in 24:
+		var c := img.get_pixel(int(w * (0.08 + 0.84 * fmod(k * 0.381, 1.0))), int(h * (0.05 + 0.9 * (k + 0.5) / 24.0)))
+		if absf(c.r - first.r) + absf(c.g - first.g) + absf(c.b - first.b) > 0.03:
+			return true
+	return false
 
 
 func _rect(parent: Control, pos: Vector2, size: Vector2, color: Color, radius := 0) -> Panel:
@@ -732,6 +772,7 @@ func _make_placeholder_face(id: int) -> Texture2D:
 		art_box.clip_contents = true
 		_lumen_art(art_box, form, id)
 		# Draw for a moment (her picture needs a few frames to exist), then hold still.
+		vp.set_meta("moving", true)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		LumenSpirit.wake(2.5)
 		get_tree().create_timer(2.0).timeout.connect(_hold_when_still.bind(vp, 0))
@@ -860,12 +901,14 @@ func _make_original_face(id: int) -> Texture2D:
 	if form >= 0:
 		_lumen_art(art_box, form, id)
 		# Draw for a moment (her picture needs a few frames to exist), then hold still.
+		vp.set_meta("moving", true)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		LumenSpirit.wake(2.5)
 		get_tree().create_timer(2.0).timeout.connect(_hold_when_still.bind(vp, 0))
 	elif EchoArt.has(id):
 		# (0.81.0) The Echo cards: drawn in EchoArt. Lumen is on some of them, and needs a moment.
 		if EchoArt.build(art_box, id, self):
+			vp.set_meta("moving", true)
 			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 			LumenSpirit.wake(2.5)
 			get_tree().create_timer(2.0).timeout.connect(_hold_when_still.bind(vp, 0))

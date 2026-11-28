@@ -280,6 +280,9 @@ static func card(board: Node3D, card_name: String, p: int, ctx := {}) -> bool:
 	if n.contains("dark magic attack"):
 		_dark_magic_attack(board, p)
 		return true
+	# (0.88.0) The next few hundred well-known cards: each its own colours and one of CardShows' pieces.
+	if CardShows.has(n):
+		return CardShows.play(board, n, p, ctx)
 	for w in ["hinotama", "ookazi", "tremendous fire", "just desserts", "meteor of destruction", "final flame", "sparks", "raimei", "poison of the old man"]:
 		if n == w or (w.length() > 6 and n.contains(w)):
 			_burn(board, p)
@@ -452,7 +455,7 @@ static func aims(card_name: String) -> bool:
 			"effect veiler", "shrink", "raigeki break", "phoenix wing wind blast", "offerings to the doomed"]:
 		if n.contains(w):
 			return true
-	return false
+	return CardShows.aims(n)
 
 
 ## The look of a famous Spell or Trap on the very card it was aimed at. `p` is who played it.
@@ -460,6 +463,9 @@ static func card_on(board: Node3D, card_name: String, p: int, at: Vector3) -> vo
 	var n := card_name.to_lower()
 	var floor_at := Vector3(at.x, 0.03, at.z)
 	_own_sound(card_name)
+	if CardShows.aims(n):
+		CardShows.play_on(board, n, p, at)
+		return
 	if n.contains("ring of destruction"):
 		# The ring closes round it, its charges light one by one, and it goes off.
 		var red := Color("ff4a2a")

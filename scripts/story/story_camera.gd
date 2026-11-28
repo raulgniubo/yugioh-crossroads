@@ -154,15 +154,43 @@ func blocked_at(feet: Vector3) -> String:
 	var hits: Array = scene.get_world_3d().direct_space_state.intersect_shape(q, 2)
 	if not hits.is_empty():
 		return "(solid: %s)" % str(hits[0]["collider"])
-	for b in _all:
+	# (0.88.0) Only the props that can reach this spot are looked at. It used to be every piece of
+	# the world for every spot asked about: in the Academy (some twelve thousand pieces) working
+	# out where people may walk took minutes, and it went on long after you had arrived.
+	if not _cells_made:
+		_make_cells()
+	for i in _cells.get(Vector2i(int(floor(chest.x / CELL)), int(floor(chest.z / CELL))), _NONE):
+		var b: Array = _all[i]
+		var bb: AABB = b[1]
+		if bb.grow(-0.05).has_point((b[0] as Transform3D) * chest):
+			return "(inside a prop near %s)" % str((b[2] as Vector3).snapped(Vector3(0.1, 0.1, 0.1)))
+	return ""
+
+
+const CELL := 4.0
+const _NONE: Array = []
+var _cells := {}             # Vector2i (a square of CELL metres) -> the small props whose reach touches it
+var _cells_made := false
+
+
+func _make_cells() -> void:
+	_cells_made = true
+	_cells = {}
+	for i in _all.size():
+		var b: Array = _all[i]
 		if not bool(b[4]):
 			continue
 		var bb: AABB = b[1]
 		if minf(bb.size.x, minf(bb.size.y, bb.size.z)) <= 0.1:
 			continue
-		if bb.grow(-0.05).has_point((b[0] as Transform3D) * chest):
-			return "(inside a prop near %s)" % str((b[2] as Vector3).snapped(Vector3(0.1, 0.1, 0.1)))
-	return ""
+		var c: Vector3 = b[2]
+		var r: float = b[3]
+		for cx in range(int(floor((c.x - r) / CELL)), int(floor((c.x + r) / CELL)) + 1):
+			for cz in range(int(floor((c.z - r) / CELL)), int(floor((c.z + r) / CELL)) + 1):
+				var key := Vector2i(cx, cz)
+				if not _cells.has(key):
+					_cells[key] = []
+				(_cells[key] as Array).append(i)
 
 
 # ------------------------------------------------------------------ scoring

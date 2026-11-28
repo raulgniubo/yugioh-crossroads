@@ -1110,6 +1110,8 @@ render_mode cull_back;
 uniform int part = 0;            // 0 body, 1 head, 2 arms, 3 glow stick, 4 legs (somebody standing)
 uniform float cheer = 0.0;       // 0 a quiet moment .. 1 the whole house on its feet (set by the duel)
 uniform float lift = 0.0;        // how far up the body starts: 0 sitting in a seat, leg length standing
+uniform float shoe = 0.07;       // (legs) below this height it is the shoe
+uniform float sitting = 0.0;     // (legs) 1: the legs of somebody in a seat, thighs forward
 varying vec3 lp;
 varying float h;
 float hash(float p) { return fract(sin(p * 78.233) * 43758.5453); }
@@ -1126,17 +1128,53 @@ void vertex() {
 	float mine = smoothstep(hash(id + 9.0) * 0.85, hash(id + 9.0) * 0.85 + 0.15, cheer);
 	float jump = abs(sin(TIME * (3.0 + hash(id + 1.0) * 2.5 + mine * 2.0) + ph)) * (0.03 + 0.16 * max(excite * excite * 0.6, wave) + 0.2 * mine);
 	lp = VERTEX - vec3(0.0, lift, 0.0);
+	// (0.88.0) Nobody is frozen: they breathe, look about, lean in when it gets good, and the ones
+	// who are not on their feet clap.
+	if (part == 0) {
+		float br = 1.0 + 0.03 * sin(TIME * 1.7 + ph);
+		VERTEX.z *= mix(1.0, br, smoothstep(0.15, 0.5, lp.y));
+	}
+	if (part == 1 || part == 5) {
+		// The head turns to follow the game, each at their own pace, and nods a little.
+		float turn = sin(TIME * 0.45 + ph * 1.7) * 0.42 * (1.0 - mine);
+		float nod = sin(TIME * 0.8 + ph) * 0.07 + mine * 0.12;
+		vec3 hv = VERTEX - vec3(0.0, 0.66 + lift, 0.0);
+		if (part == 5) {
+			// Hair: short (tucked into the head), a bob, or long down the back.
+			float kind = fract(h * 17.0);
+			vec3 hc = vec3(0.0, 0.17, -0.025);
+			if (kind < 0.4) { hv = hc + (hv - hc) * 0.88; }
+			else if (kind > 0.72) { hv.y -= max(0.0, -(hv.z + 0.02)) * step(hv.y, 0.2) * 2.2; }
+		}
+		float c2 = cos(turn); float s2 = sin(turn);
+		hv = vec3(hv.x * c2 + hv.z * s2, hv.y, -hv.x * s2 + hv.z * c2);
+		float c3 = cos(nod); float s3 = sin(nod);
+		hv = vec3(hv.x, hv.y * c3 - hv.z * s3, hv.y * s3 + hv.z * c3);
+		VERTEX = hv + vec3(0.0, 0.66 + lift, 0.0);
+	}
 	if (part == 2 || part == 3) {
 		float up = max(max(wave, smoothstep(0.7, 0.95, excite)), mine);
 		if (part == 3 && h < 0.72) { VERTEX *= 0.0; }
+		// Clapping: the hands come forward, meet and part, fast.
+		float clap = step(0.5, hash(id + 4.0)) * smoothstep(0.3, 0.55, excite) * (1.0 - up);
 		vec3 pv = VERTEX - vec3(0.0, 0.62 + lift, 0.0);
-		float a = up * (2.5 + 0.3 * sin(TIME * 7.0 + ph));
+		float a = -(up * (2.5 + 0.3 * sin(TIME * 7.0 + ph)) + clap * 0.55);      // (up through the front, toward the field)
 		float c = cos(a); float s = sin(a);
 		pv = vec3(pv.x, pv.y * c - pv.z * s, pv.y * s + pv.z * c);
+		pv.x *= mix(1.0, 0.3 + 0.5 * abs(sin(TIME * 8.0 + ph)), clap * smoothstep(0.1, 0.4, -pv.y + pv.z));
 		VERTEX = pv + vec3(0.0, 0.62 + lift, 0.0);
 	}
-	// Somebody on their feet bounces from the knees: the feet stay on the ground.
-	if (part == 4) { jump *= clamp(VERTEX.y / max(lift, 0.01), 0.0, 1.0); }
+	if (part != 4) {
+		// The whole body leans: back in the seat in a quiet moment, forward when something happens.
+		float lean = sin(TIME * 0.35 + ph * 2.3) * 0.05 + (excite * excite * 0.1 + mine * 0.08) * (1.0 - step(0.01, lift));
+		vec3 bv = VERTEX - vec3(0.0, lift, 0.0);
+		float c4 = cos(lean); float s4 = sin(lean);
+		bv = vec3(bv.x, bv.y * c4 - bv.z * s4, bv.y * s4 + bv.z * c4);
+		VERTEX = bv + vec3(0.0, lift, 0.0);
+	}
+	// Somebody on their feet bounces from the knees: the feet stay on the ground. Somebody in a
+	// seat comes up off it from the knees too: the thigh lifts at the hip, the shin stays.
+	if (part == 4) { jump *= sitting > 0.5 ? clamp(1.0 - VERTEX.z / 0.38, 0.0, 1.0) * step(0.0, VERTEX.y) : clamp(VERTEX.y / max(lift, 0.01), 0.0, 1.0); }
 	VERTEX.y += jump;
 	VERTEX.x += sin(TIME * 1.3 + ph) * 0.03;
 }
@@ -1148,7 +1186,17 @@ void fragment() {
 		float cap = smoothstep(0.76, 0.8, lp.y - lp.z * 0.35);
 		col = mix(skin, hair, cap);
 	} else if (part == 2) {
-		col = mix(col, mix(vec3(0.96, 0.8, 0.66), vec3(0.42, 0.28, 0.2), h * h), step(lp.y, 0.34) * step(0.5, fract(h * 11.0)));
+		// Short sleeves for half of them; the hand is always skin.
+		float bare = max(step(lp.y, 0.34) * step(0.5, fract(h * 11.0)), step(length(lp - vec3(sign(lp.x) * 0.245, 0.1, 0.22)), 0.075));
+		col = mix(col, mix(vec3(0.96, 0.8, 0.66), vec3(0.42, 0.28, 0.2), h * h), bare);
+	} else if (part == 5) {
+		col = mix(vec3(0.08, 0.06, 0.05), mix(vec3(0.55, 0.35, 0.12), vec3(0.85, 0.75, 0.4), fract(h * 7.0)), step(0.45, fract(h * 3.0)));
+	} else if (part == 0) {
+		// Not everybody in one plain color: a jacket open over a lighter shirt, or a band across the chest.
+		float look = fract(h * 19.0);
+		if (look < 0.28) { col = mix(col, col * 0.45 + vec3(0.5), step(abs(lp.x), 0.07) * step(0.0, lp.z)); }
+		else if (look < 0.5) { col = mix(col, vec3(0.93), step(abs(lp.y - 0.42), 0.045)); }
+		else if (look < 0.62) { col *= mix(1.0, 0.55, step(lp.y, 0.3)); }
 	}
 	// Somebody dressed in the dark is a shape in the dark, head to foot (the shadow field).
 	float shade = 1.0 - step(0.5, COLOR.a);      // marked by a color with no alpha
@@ -1157,7 +1205,7 @@ void fragment() {
 		// Trousers: dark blue, grey, khaki or black, and a shoe at the bottom.
 		float t = fract(h * 13.0);
 		col = t < 0.3 ? vec3(0.12, 0.16, 0.28) : (t < 0.55 ? vec3(0.2, 0.2, 0.22) : (t < 0.8 ? vec3(0.42, 0.36, 0.26) : vec3(0.06, 0.06, 0.07)));
-		col = mix(vec3(0.05), col, step(0.07, lp.y + lift));
+		col = mix(vec3(0.05), col, step(shoe, lp.y + lift));
 	}
 	ALBEDO = col;
 	ROUGHNESS = 0.85;
@@ -1194,35 +1242,18 @@ var _crowd_at: Array = []         # [where a group stands, how many]: for the ca
 
 
 ## One fan: body, head, two arms and a glow stick, each its own surface so the shader can tell
-## them apart. Low-poly on purpose; there are a thousand of them.
+## them apart. (0.88.0) A person now, not a skittle: shoulders wider than the waist and a flat
+## chest, a neck, hair with some body to it, arms bent at the elbow with hands that rest forward
+## on the lap, and, in a seat, legs: thighs forward and shins down. About 500 triangles each, and
+## the shader moves all of it. The lowest "people" setting keeps the old figure (half the triangles).
 func _fan_mesh() -> ArrayMesh:
 	if _crowd_mesh:
 		return _crowd_mesh
 	var sh := Shader.new()
 	sh.code = CROWD_SH
 	var am := ArrayMesh.new()
-	var parts: Array = []
-	var body := CapsuleMesh.new()
-	body.radius = 0.2
-	body.height = 0.66
-	body.radial_segments = 8
-	body.rings = 2
-	parts.append([[body, Transform3D(Basis.IDENTITY, Vector3(0, 0.33, 0))]])
-	var head := SphereMesh.new()
-	head.radius = 0.15
-	head.height = 0.3
-	head.radial_segments = 10
-	head.rings = 5
-	parts.append([[head, Transform3D(Basis.IDENTITY, Vector3(0, 0.78, 0))]])
-	var arm := CapsuleMesh.new()
-	arm.radius = 0.06
-	arm.height = 0.42
-	arm.radial_segments = 6
-	arm.rings = 1
-	parts.append([[arm, Transform3D(Basis.IDENTITY, Vector3(-0.26, 0.42, 0))], [arm, Transform3D(Basis.IDENTITY, Vector3(0.26, 0.42, 0))]])
-	var stick := BoxMesh.new()
-	stick.size = Vector3(0.045, 0.34, 0.045)
-	parts.append([[stick, Transform3D(Basis.IDENTITY, Vector3(0.26, 0.06, 0))]])
+	var parts: Array = _fan_parts()
+	var kinds: Array = [0, 1, 2, 3, 5] if parts.size() == 5 else [0, 1, 2, 3]
 	for k in parts.size():
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1231,12 +1262,139 @@ func _fan_mesh() -> ArrayMesh:
 		st.commit(am)
 		var m := ShaderMaterial.new()
 		m.shader = sh
-		m.set_shader_parameter("part", k)
+		m.set_shader_parameter("part", int(kinds[k]))
 		am.surface_set_material(k, m)
+	if parts.size() == 5:
+		# Legs for the seat: thighs forward from the hip, shins down from the knee.
+		# (Plain tubes, five sides: there are two thousand of these people in the Dome, and the
+		# whole figure has to cost what the old skittle did, about 330 triangles.)
+		var thigh := CylinderMesh.new()
+		thigh.top_radius = 0.075
+		thigh.bottom_radius = 0.09
+		thigh.height = 0.44
+		thigh.radial_segments = 5
+		thigh.rings = 0
+		thigh.cap_bottom = false
+		var shin := CylinderMesh.new()
+		shin.top_radius = 0.075
+		shin.bottom_radius = 0.06
+		shin.height = 0.44
+		shin.radial_segments = 5
+		shin.rings = 0
+		shin.cap_top = false
+		var lt := SurfaceTool.new()
+		lt.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for lx: float in [-0.1, 0.1]:
+			lt.append_from(thigh, 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, 0.09, 0.19)))
+			lt.append_from(shin, 0, Transform3D(Basis.IDENTITY, Vector3(lx, -0.11, 0.38)))
+		lt.commit(am)
+		var lm := ShaderMaterial.new()
+		lm.shader = sh
+		lm.set_shader_parameter("part", 4)
+		lm.set_shader_parameter("shoe", -0.24)
+		lm.set_shader_parameter("sitting", 1.0)
+		am.surface_set_material(am.get_surface_count() - 1, lm)
 	_crowd_mesh = am
 	for k in am.get_surface_count():
 		_cheer_mats.append(am.surface_get_material(k))
 	return am
+
+
+## The pieces of somebody from the hips up, one list per surface: body, head, arms, glow stick
+## and (the new figure) hair.
+func _fan_parts() -> Array:
+	var parts: Array = []
+	if int(Settings.gfx.get("people", 2)) <= 0 or OS.get_environment("OLD_FANS") != "":      # (dev: OLD_FANS=1 for a before / after picture)
+		var body0 := CapsuleMesh.new()
+		body0.radius = 0.2
+		body0.height = 0.66
+		body0.radial_segments = 8
+		body0.rings = 2
+		parts.append([[body0, Transform3D(Basis.IDENTITY, Vector3(0, 0.33, 0))]])
+		var head0 := SphereMesh.new()
+		head0.radius = 0.15
+		head0.height = 0.3
+		head0.radial_segments = 10
+		head0.rings = 5
+		parts.append([[head0, Transform3D(Basis.IDENTITY, Vector3(0, 0.78, 0))]])
+		var arm0 := CapsuleMesh.new()
+		arm0.radius = 0.06
+		arm0.height = 0.42
+		arm0.radial_segments = 6
+		arm0.rings = 1
+		parts.append([[arm0, Transform3D(Basis.IDENTITY, Vector3(-0.26, 0.42, 0))], [arm0, Transform3D(Basis.IDENTITY, Vector3(0.26, 0.42, 0))]])
+		var stick0 := BoxMesh.new()
+		stick0.size = Vector3(0.045, 0.34, 0.045)
+		parts.append([[stick0, Transform3D(Basis.IDENTITY, Vector3(0.26, 0.06, 0))]])
+		return parts
+	var flat := Basis.from_scale(Vector3(1.0, 1.0, 0.6))
+	# Body: wide at the shoulders, narrower at the waist, flat front to back, rounded on top.
+	var chest := CylinderMesh.new()
+	chest.top_radius = 0.215
+	chest.bottom_radius = 0.165
+	chest.height = 0.5
+	chest.radial_segments = 8
+	chest.rings = 0
+	chest.cap_top = false
+	var dome := SphereMesh.new()
+	dome.radius = 0.215
+	dome.height = 0.2
+	dome.radial_segments = 8
+	dome.rings = 2
+	parts.append([[chest, Transform3D(flat, Vector3(0, 0.31, 0))], [dome, Transform3D(flat, Vector3(0, 0.555, 0))]])
+	# Head on a neck.
+	var head := SphereMesh.new()
+	head.radius = 0.14
+	head.height = 0.31
+	head.radial_segments = 8
+	head.rings = 4
+	var neck := CylinderMesh.new()
+	neck.top_radius = 0.055
+	neck.bottom_radius = 0.065
+	neck.height = 0.12
+	neck.radial_segments = 5
+	neck.rings = 0
+	neck.cap_top = false
+	neck.cap_bottom = false
+	parts.append([[head, Transform3D(Basis.IDENTITY, Vector3(0, 0.8, 0.01))], [neck, Transform3D(Basis.IDENTITY, Vector3(0, 0.65, 0))]])
+	# Arms: down from the shoulder, bent at the elbow, the hands forward over the lap.
+	var upper := CylinderMesh.new()
+	upper.top_radius = 0.062
+	upper.bottom_radius = 0.05
+	upper.height = 0.32
+	upper.radial_segments = 5
+	upper.rings = 0
+	upper.cap_bottom = false
+	var fore := CylinderMesh.new()
+	fore.top_radius = 0.05
+	fore.bottom_radius = 0.042
+	fore.height = 0.3
+	fore.radial_segments = 5
+	fore.rings = 0
+	fore.cap_top = false
+	fore.cap_bottom = false
+	var hand := SphereMesh.new()
+	hand.radius = 0.055
+	hand.height = 0.11
+	hand.radial_segments = 5
+	hand.rings = 2
+	var arms: Array = []
+	for sx: float in [-1.0, 1.0]:
+		arms.append([upper, Transform3D(Basis(Vector3.FORWARD, sx * 0.1), Vector3(sx * 0.255, 0.43, 0))])
+		arms.append([fore, Transform3D(Basis(Vector3.RIGHT, -0.95), Vector3(sx * 0.25, 0.2, 0.11))])
+		arms.append([hand, Transform3D(Basis.IDENTITY, Vector3(sx * 0.245, 0.1, 0.22))])
+	parts.append(arms)
+	var stick := BoxMesh.new()
+	stick.size = Vector3(0.04, 0.3, 0.04)
+	parts.append([[stick, Transform3D(Basis.IDENTITY, Vector3(0.245, 0.24, 0.24))]])
+	# Hair: a little wider than the head and set back, so the face shows under it.
+	var hair := SphereMesh.new()
+	hair.radius = 0.155
+	hair.height = 0.31
+	hair.radial_segments = 8
+	hair.rings = 4
+	parts.append([[hair, Transform3D(Basis.IDENTITY, Vector3(0, 0.83, -0.025))]])
+	return parts
 
 
 ## Somebody standing: the same fan with legs under them, a good head taller than one in a seat.
@@ -1252,15 +1410,18 @@ func _stand_mesh() -> ArrayMesh:
 	var am := ArrayMesh.new()
 	var up := Transform3D(Basis.IDENTITY, Vector3(0, LEGS, 0))
 	for k in seated.get_surface_count():
+		var kind := int((seated.surface_get_material(k) as ShaderMaterial).get_shader_parameter("part"))
+		if kind == 4:
+			continue      # (the legs of a seat: somebody standing has their own, below)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.append_from(seated, k, up)
 		st.commit(am)
 		var m := ShaderMaterial.new()
 		m.shader = sh
-		m.set_shader_parameter("part", k)
+		m.set_shader_parameter("part", kind)
 		m.set_shader_parameter("lift", LEGS)
-		am.surface_set_material(k, m)
+		am.surface_set_material(am.get_surface_count() - 1, m)
 		_cheer_mats.append(m)
 	var leg := CapsuleMesh.new()
 	leg.radius = 0.095

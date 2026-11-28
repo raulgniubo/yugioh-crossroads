@@ -2068,3 +2068,71 @@ Raul approved the doc "Plan de sonido" and lifted the credit cap. How it all wor
   recordings of the running game were checked, not how it sounds or whether a music track fits its place.
   Not run on Windows or Mac. No real frame-rate number for Satellite. The other worlds' rain and night loops were
   not recorded in a session. Turbo duel mix not recorded.
+
+## 0.88.0 (Nov 28, 2026): the hitching found, a quiet loading card, Lumen in 3D, 514 more card looks, a new crowd
+
+Raul's list, one build: the jerking in the first seconds of a world ("aunque vaya a 100 FPS"), music and Lumen
+starting behind the loading card, gray Lumen cards on his brother's PC, Lumen's monsters in 3D on the field,
+100 to 200 more famous cards with their own animation, better people watching duels, New Domino and the Academy
+polished.
+
+- **The hitching. Five causes, all measured headless (`/tmp/walkperf.sh`, `--frame-log`, `LOADING_HEADLESS=1`):**
+  1. `RoamScene._panel_open_now` searched the WHOLE tree for SidePanels (`find_children`) on every frame: 12 ms a
+     frame in the Academy (12,400 nodes), 6 in Domino, for as long as you were in a world. Now a group
+     (`side_panels`, joined in `SidePanel._init`). Academy walk, same 14 legs: 297 frames over 25 ms -> 4.
+     **Never search the tree per frame; if you add a per-frame question, time it in the Academy.**
+  2. `Router._settle` counted its limits from when the card came up, so a world that takes longer than 9 s to
+     build (Academy, Domino) dropped the card the instant it was built. Limits now count from the end of the build.
+  3. StarLife's walkway grid in the Academy: 43 s of work done in 2 ms slices while you walked, thrown away at
+     every update (the version was in its cache signature). `StoryCamera.blocked_at` now looks only at the props in
+     the spot's 4 m cell (294 ms for the whole grid) and the signature is `GRID_REV|district|solids`.
+  4. Every 5 s on the main thread the shipped game (with its "Crossroads Data" folder) asked the disk some sixty
+     questions, copied `place.cfg` and wrote a stamp (`Saves.push_live`), after `note_place` had rewritten
+     `place.cfg` whether you had moved or not. Now `push_live_later` on the WorkerThreadPool (one at a time), and
+     `note_place` / `Campus.note` only when you have moved. `settle_background()` / `settle_place()` wait for them
+     before a slot save, a restart and on the way out. **Not measurable here** (no Windows, no antivirus): this
+     one is reasoning, not a number.
+  5. First drawings: `RoamScene._look_round()` turns a temporary camera every way (and into each room) behind
+     the card so pipelines compile there. On lavapipe (Forward+, Satellite): 67 draw-time pipeline compiles
+     behind the card, 0 after it.
+  All five worlds after: 1 to 9 frames over 25 ms in a whole walk (Academy 1, Satellite 1, Heartland 3, New
+  Domino 5, Domino 9), isolated, none attributable to script time in the log.
+  Dev: `--frame-log` now prints `PHYS ...` with where a slow physics step went, `PIPES`, `LOADING begins/ends`,
+  `SETTLE`, `LOOKROUND`. `/tmp/allworlds.sh <tag>` walks all five (run it ALONE: a rendered job at the same time
+  ruins the numbers; that cost me a wrong reading once).
+- **Loading card**: silent of the world. `Router.go` hushes music (`Music.hush`), air and weather and mutes the
+  SFX and Voice buses; `Router.when_shown(f)` is where a place starts its music, air and Lumen's first line; the
+  card has its own quiet air (`Sfx._loading_pad`, made by code, on the Music bus, -15 dB) and a soft "arrive"
+  chime. The next scene is read with `ResourceLoader.load_threaded_request` while the card turns. One `_settle`
+  at a time (`_settling`).
+- **Gray cards** (reproduced: `/tmp/mtool/gray.gd`, GRAY_MODE=pulse): a face drawn on a viewport asked for
+  UPDATE_ONCE; a drawing forced by `Router.pulse` (busy ring, loading card) before the face's Controls were laid
+  out used that one drawing on an empty viewport. `CardDB._new_viewport` now draws for 3 real frames, checks the
+  picture is not one flat colour (`_drawn`), then stops; `_bake_step` counts real frames. **The same bug was in
+  MapPhoto** (black minimap when the look-round forced a draw): fixed the same way, and the photo is awaited.
+  **Rule: never UPDATE_ONCE for something made in the same frame as a possible forced draw.**
+- **Lumen in 3D on the field**: `MonsterHolo.LUMEN_3D` (her seven monsters). `_setup_spirit` hangs a
+  `LumenSpirit` from a pivot instead of the picture planes: arrives turning out of a point of light, hops or turns
+  now and then, turns once and darts forward when her card lifts to attack, tears and recoils when hit, goes up
+  and out when she leaves. `LumenSpirit.bright` (0.3 on the table) + shader uniform `own_light`: lit by herself,
+  or the table's lamps make her a white blot. Forms 8 (Aurora) and 9 (Nova) are new shapes; 5 to 7 stay the card
+  pictures of three Spells (CardDB.LUMEN_FORMS). The lowest "detail" setting keeps the picture. Demo:
+  `--fxdemo=lumen3d`.
+- **CardShows** (`scripts/duel/card_shows.gd`): 338 Spells / Traps -> [piece, style, colour A, colour B], 23
+  pieces (draw, revive, bury, search, call, fuse, equip, weaken, counter, strike). Aimed pieces play a first beat
+  where the card is played and land on the target through `StrikeFx.card_on`. Hooked at the end of
+  `StrikeFx.card` (the older one-by-one set pieces win). **SummonShow.SIGNATURE: +176 monsters** (319) with
+  entrance, line (Spanish in es_strings) and attack name. Reels: `FX_CARD="A|B|C" /tmp/fxdemo.sh st_card 12 2.1 0.8`.
+- **Crowd**: `DuelArena._fan_parts()`: shoulders, flat chest, neck, hair (part 5: short / bob / long by
+  instance), arms bent with hands on the lap, legs in the seat. 424 triangles (old 420), 508 standing (old 564).
+  The shader: breathing, head turning and nodding, leaning, clapping; arms go up through the front. "people" 0
+  keeps the old figure (`OLD_FANS=1` forces it for a before / after picture). `/tmp/crowdshot.sh <tag>`.
+- **CityPolish** (`scripts/roam/city_polish.gd`): the same idea as SatScrap for clean places, nothing solid.
+  New Domino: kerbs, inlaid bands, slabs of other tones, rings round the plaza, arrows, stop lines, manholes,
+  grates, bollards; the highway ring got girders, cross beams, pillar heads, parapets and lamps. The Academy:
+  shells, pebbles, starfish, driftwood, weed on the tide line, beach grass, patches in the lawn, edging stones.
+- **NOT checked**: nothing was run on Windows or on a real GPU: every timing is headless or software-rendered.
+  Nobody has heard the loading air or the chime. The CardShows pieces were looked at one frame each (two reels),
+  not card by card, and not inside a real duel with a real target. Lumen 3D was looked at in the demo, not in a
+  played duel, and not in Defense Position. Domino and Heartland were measured, not redecorated. The threaded scene
+  load and the background save copy were not exercised on Windows.

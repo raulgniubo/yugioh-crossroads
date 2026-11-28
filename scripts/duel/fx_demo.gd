@@ -113,6 +113,33 @@ static func _play(scene, board, st, name: String) -> void:
 			await scene.get_tree().create_timer(1.2).timeout
 		# (0.84.1) A big monster arrives between monsters that already stand there (theirs behind it,
 		# yours either side): its picture must be the one in front.
+		# (0.88.0) Lumen in 3D on the field: her seven monsters stand there (five of yours, two of
+		# theirs), then one attacks, one is hit and one leaves.
+		"lumen3d":
+			var lcards: Array = []
+			var k3 := 0
+			for lid in [99200001, 99200002, 99200003, 99200004, 99200005, 99200006, 99200007]:
+				var side := ME if k3 < 5 else AI
+				var zone := k3 if k3 < 5 else (1 + (k3 - 5) * 2)
+				var lm = _mk_id(st, lid, side)
+				st.players[side].field[zone] = lm
+				var lc: Card3D = board._new_card(lm)
+				lc.transform = Transform3D(board.table_basis(side, true, true), board.monster_zone_pos(side, zone) + Vector3(0, 0.02, 0))
+				lcards.append([lm, lc])
+				k3 += 1
+			board.sync_holos(st)
+			print("LUMEN3D")
+			await scene.get_tree().create_timer(2.2).timeout
+			var up: Card3D = lcards[2][1]
+			var tw3 := up.create_tween()
+			tw3.tween_property(up, "position:y", up.position.y + 0.6, 0.25)
+			tw3.tween_interval(0.5)
+			tw3.tween_property(up, "position:y", up.position.y, 0.25)
+			board.holo_for(lcards[5][0]).hit()
+			await scene.get_tree().create_timer(1.2).timeout
+			st.players[ME].field[4] = null
+			board.sync_holos(st)
+			await scene.get_tree().create_timer(1.5).timeout
 		"holo_front":
 			for spec in [[AI, 1], [AI, 2], [AI, 3], [ME, 1], [ME, 3]]:
 				var hm = _mk(st, "Dark Magician", spec[0])

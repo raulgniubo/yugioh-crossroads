@@ -133,8 +133,10 @@ func _ready() -> void:
 		var res := Tournament.resolve("turbo", gp_won)
 		print("GP back won=", gp_won, " stage=", Tournament.st("turbo")["stage"], " next=", Tournament.my_match("turbo").get("name", "-"))
 		_gp_panel.call_deferred(res)
-	Music.play("turbo")
-	Sfx.ambience("engine", -14.0)
+	Router.when_shown(func():
+		if is_inside_tree():
+			Music.play("turbo")
+			Sfx.ambience("engine", -14.0))
 	Pad.walk_mode = true
 	Pad.hint("RT  throttle     LT  brake     X  race events     Back  garage")
 	if "--ride-test" in OS.get_cmdline_user_args():

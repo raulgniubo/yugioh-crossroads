@@ -423,12 +423,13 @@ func _ready() -> void:
 		var keep := Timer.new()
 		keep.wait_time = 5.0
 		keep.autostart = true
-		keep.timeout.connect(Saves.push_live)
+		keep.timeout.connect(Saves.push_live_later)      # (0.88.0: off the main thread; the one on the way out still waits)
 		add_child(keep)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		Saves.settle_place()
 		Saves.push_live()
 		Saves.session_end()
 

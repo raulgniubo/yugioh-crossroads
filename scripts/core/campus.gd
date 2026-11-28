@@ -244,7 +244,14 @@ static func island(at = null) -> void:
 
 
 ## Where you stand (written as you walk, so "continue" puts you back there).
+static var _noted := Vector3(1e9, 0, 0)
+
 static func note(pos: Vector3, yaw: float) -> void:
+	# (0.88.0: only when you have moved. Standing still read and wrote the file every eight seconds.)
+	var now := Vector3(pos.x, yaw, pos.z)
+	if now.distance_to(_noted) < 0.75:
+		return
+	_noted = now
 	put_many({"x": pos.x, "z": pos.z, "yaw": yaw})
 
 

@@ -183,7 +183,11 @@ static func take(scene: Node, district: String, d: Dictionary) -> void:
 	for i in 2:
 		var vp := SubViewport.new()
 		vp.size = px
-		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		# (0.88.0: drawn until a real frame has gone by, not "once". A drawing forced from the
+		# middle of the loading work could use the one drawing up before the sheet that paints
+		# the picture had been laid out, and the map came out black: the same thing that left
+		# cards as gray tiles.)
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED
 		vp.msaa_3d = Viewport.MSAA_4X if i == 0 else Viewport.MSAA_DISABLED
 		vp.positional_shadow_atlas_size = 0
@@ -220,16 +224,19 @@ static func take(scene: Node, district: String, d: Dictionary) -> void:
 			cam.add_child(quad)
 		scene.add_child(vp)
 		shots.append(vp)
+	await scene.get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	if not is_instance_valid(scene):
 		_busy = false
 		return
+	for vp0 in shots:
+		(vp0 as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_restore(ranges, hidden)
 	# Paint shadows and wall edges into the picture.
 	var bake := SubViewport.new()
 	bake.size = px
 	bake.disable_3d = true
-	bake.render_target_update_mode = SubViewport.UPDATE_ONCE
+	bake.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var rect := ColorRect.new()
 	rect.size = Vector2(px)
 	var bm := ShaderMaterial.new()
@@ -249,6 +256,8 @@ static func take(scene: Node, district: String, d: Dictionary) -> void:
 	rect.material = bm
 	bake.add_child(rect)
 	scene.add_child(bake)
+	await scene.get_tree().process_frame
+	await scene.get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	if not is_instance_valid(scene):
 		_busy = false

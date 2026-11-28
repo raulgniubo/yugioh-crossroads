@@ -173,12 +173,15 @@ func _home() -> Vector3:
 
 func _queue(lines: Array, delay: float) -> void:
 	var line := str(lines[randi() % lines.size()])
-	get_tree().create_timer(delay).timeout.connect(func(): say(line))
+	# (0.88.0) Counted from when the place is on screen: she was greeting you under the loading card.
+	Router.when_shown(func():
+		if is_inside_tree():
+			get_tree().create_timer(delay).timeout.connect(func(): say(line)))
 
 
 ## She says something: a small box at the bottom left with her face on it.
 func say(line: String, hold := 0.0) -> void:
-	if not is_instance_valid(_bubble):
+	if not is_instance_valid(_bubble) or Router.loading:
 		return
 	_bubble.say(line, hold)
 	Voices.say("lumen", line)      # (the lines with a file; the ones built on the spot stay a bubble)

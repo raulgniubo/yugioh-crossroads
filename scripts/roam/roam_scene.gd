@@ -141,8 +141,12 @@ func _ready() -> void:
 			mp.area = str(district.get("area", ""))
 			if district.has("map"):
 				mp.layout = district["map"]
-	Music.play_place(str(Router.roam.get("district", "domino")), {"": "city", "academy": "academy"}.get(str(district.get("builder", "")), str(district.get("theme", "city"))))
-	Sfx.world_air(str(Router.roam.get("district", "domino")), str(district.get("builder", "")), str(district.get("theme", "")), str(city.tod) if city else "day")
+	# (0.88.0) The music and the air of the place start when you can see it, not while it loads.
+	Router.when_shown(func():
+		if not is_inside_tree() or _inside != "":
+			return
+		Music.play_place(str(Router.roam.get("district", "domino")), {"": "city", "academy": "academy"}.get(str(district.get("builder", "")), str(district.get("theme", "city"))))
+		Sfx.world_air(str(Router.roam.get("district", "domino")), str(district.get("builder", "")), str(district.get("theme", "")), str(city.tod) if city else "day"))
 	Pad.walk_mode = true
 	Pad.both_sticks = false
 	Pad.hint("")   # (the strip at the bottom shows the controller buttons)
@@ -214,7 +218,9 @@ func _ready() -> void:
 			(mi as GeometryInstance3D).visibility_range_end = 0.0
 	# The map is a picture of this world from above, taken now while the screen is still dark.
 	if not _skip("map"):
-		MapPhoto.take(self, str(Router.roam.get("district", "domino")), district)
+		# (0.88.0: waited for. It ran alongside the look round the world that follows, and the two
+		# drew over each other's single frame.)
+		await MapPhoto.take(self, str(Router.roam.get("district", "domino")), district)
 	_debug()
 	# Sent here to buy something (Decks & cards: Go to this shop): the guide lights the way to the counter.
 	if str(Router.roam.get("guide", "")) == "shop":
@@ -226,6 +232,7 @@ func _ready() -> void:
 	if _hid_3d:
 		get_viewport().disable_3d = false
 		_hid_3d = false
+		await _look_round()
 	set_physics_process(true)
 	set_process_unhandled_input(true)
 	Router.building = false
@@ -822,7 +829,20 @@ func _process(delta: float) -> void:
 		_figure.visible = _cam.global_position.distance_to(shown + Vector3(0, 1.3, 0)) > 0.75
 
 
+var _pt := 0      # (dev, --frame-log: where a slow physics step went)
+var _pt_parts: Array = []
+
+func _pmark(what: String) -> void:
+	if Router._frame_log:
+		var now := Time.get_ticks_usec()
+		_pt_parts.append("%s %.1f" % [what, (now - _pt) / 1000.0])
+		_pt = now
+
+
 func _physics_process(delta: float) -> void:
+	var p_begin := Time.get_ticks_usec()
+	_pt = p_begin
+	_pt_parts.clear()
 	_mouse_look_step()
 	_door_marks_step(delta)
 	# Standing on the low paving (sidewalks are drawn a few cm up, the floor you walk on is the
@@ -832,9 +852,13 @@ func _physics_process(delta: float) -> void:
 		_figure.position.y = lerpf(_figure.position.y, lift, clampf(delta * 14.0, 0.0, 1.0))
 	elif _figure and _figure.position.y != 0.0:
 		_figure.position.y = 0.0
+	_pmark("lift")
 	_follow_clock(delta)
+	_pmark("clock")
 	_cover_hud()
+	_pmark("hud")
 	_tags_step(delta)
+	_pmark("tags")
 	# Walking around with nobody talking: no portrait on screen needs to move, so the live
 	# ones hold their frame (each was a small 3D view redrawn every other frame for nothing).
 	Avatars.quiet = not _talking and not _overlay_open and _pause == null and not (_dlg and _dlg.visible) \
@@ -892,8 +916,11 @@ func _physics_process(delta: float) -> void:
 		# On a bench: the body stays put (the bench is solid, and it would push you off it).
 		_player.velocity = Vector3.ZERO
 	else:
+		_pmark("input")
 		_player.move_and_slide()
+		_pmark("slide")
 		_unstick(delta, input.length() > 0.4)
+		_pmark("unstick")
 	_phys_now = _player.global_position
 	var flat := Vector2(_player.velocity.x, _player.velocity.z)
 	_figure.set_speed(flat.length() if not _air else 0.0)
@@ -912,10 +939,17 @@ func _physics_process(delta: float) -> void:
 	_light_t -= delta
 	if _light_t <= 0.0:
 		_light_t = 0.35
+		_pmark("figure")
 		_cull_lights()
+		_pmark("lights")
 	_move_walkers(delta)
+	_pmark("walkers")
 	_move_wanderers(delta)
+	_pmark("wanderers")
 	_update_near()
+	_pmark("near")
+	if Router._frame_log and Time.get_ticks_usec() - p_begin > 6000:
+		print("PHYS %.1f ms  t=%.1f  %s" % [(Time.get_ticks_usec() - p_begin) / 1000.0, Time.get_ticks_msec() / 1000.0, "  ".join(_pt_parts)])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1000,6 +1034,68 @@ func _build_npcs() -> void:
 	for d in district.get("shop_npcs", []):
 		_add_npc(d, ShopInterior.AT)
 		await _breath()
+
+
+## (0.88.0) Behind the loading card, the finished world is looked at once in every direction, with
+## nothing left out for being far away and the sun's shadows reaching all of it. The graphics chip
+## builds what it needs for a thing the first time that thing is drawn; before this it met most of
+## the world for the first time while you were walking through it, which is the jerking of the first
+## seconds in a place (worst in the big ones). Rooms get a look inside as well. A few frames each
+## way, so the card's ring keeps turning.
+func _look_round() -> void:
+	if DisplayServer.get_name() == "headless" or not Router.loading or "--no-look-round" in OS.get_cmdline_user_args():
+		return
+	var t0 := Time.get_ticks_msec()
+	var kept: Array = []
+	for g in find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.visibility_range_end > 0.0 or gi.visibility_range_begin > 0.0:
+			kept.append([gi, gi.visibility_range_begin, gi.visibility_range_end])
+			gi.visibility_range_begin = 0.0
+			gi.visibility_range_end = 0.0
+	var sun: DirectionalLight3D = city.sun if city != null and "sun" in city else null
+	var reach := sun.directional_shadow_max_distance if sun != null else 0.0
+	if sun != null:
+		sun.directional_shadow_max_distance = 260.0
+	var eye := Camera3D.new()
+	eye.fov = 100.0
+	eye.far = 1200.0
+	add_child(eye)
+	var back := get_viewport().get_camera_3d()
+	eye.make_current()
+	var views: Array = []          # [from, yaw, pitch]
+	var here := _player.global_position if _player else Vector3.ZERO
+	for i in 6:
+		views.append([here + Vector3(0, 2.0, 0), TAU * i / 6.0, 0.0])
+	views.append([here + Vector3(0, 2.0, 0), 0.0, 1.3])
+	views.append([here + Vector3(0, 40.0, 0), 0.0, -1.35])
+	for i in 4:
+		views.append([here + Vector3(0, 28.0, 0), TAU * i / 4.0 + 0.4, -0.45])
+	for rk in _rooms:
+		var at: Vector3 = (_rooms[rk] as Dictionary).get("at", Vector3.ZERO)
+		views.append([at + Vector3(0, 1.7, 0.5), 0.0, -0.1])
+		views.append([at + Vector3(0, 1.7, -0.5), PI, -0.1])
+	var n := 0
+	for v in views:
+		if not is_inside_tree() or Time.get_ticks_msec() - t0 > 12000:
+			break
+		eye.global_position = v[0]
+		eye.rotation = Vector3(float(v[2]), float(v[1]), 0.0)
+		Router.pulse()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		n += 1
+	if is_instance_valid(back):
+		back.make_current()
+	eye.queue_free()
+	if sun != null and is_instance_valid(sun):
+		sun.directional_shadow_max_distance = reach
+	for k in kept:
+		if is_instance_valid(k[0]):
+			(k[0] as GeometryInstance3D).visibility_range_begin = float(k[1])
+			(k[0] as GeometryInstance3D).visibility_range_end = float(k[2])
+	if "--frame-log" in OS.get_cmdline_user_args():
+		print("LOOKROUND %d views in %d ms, %d things had a range" % [n, Time.get_ticks_msec() - t0, kept.size()])
 
 
 var _slice_t := 0
@@ -1178,7 +1274,10 @@ func panel_open() -> bool:
 func _panel_open_now() -> bool:
 	if _overlay_open or _pause != null or _talking or (_map_full != null and _map_full.visible):
 		return true
-	for c in get_tree().root.find_children("*", "SidePanel", true, false):
+	# (0.88.0) The panels are in a group. This used to search the whole tree for them, every node of
+	# the world, on every frame: 12 ms a frame in the Academy (12,000 nodes), 6 in Domino, for
+	# as long as you were there. That alone was a hitch on every frame that carried a physics step.
+	for c in get_tree().get_nodes_in_group("side_panels"):
 		if (c as Control).is_visible_in_tree():
 			return true
 	return false
@@ -1245,7 +1344,7 @@ func _wheel_for_ui() -> bool:
 	if h != null and h.is_visible_in_tree():
 		return true
 	# A panel that covers the screen (the agenda, the mission board, a menu) is open.
-	for c in get_tree().root.find_children("*", "SidePanel", true, false):
+	for c in get_tree().get_nodes_in_group("side_panels"):
 		if (c as Control).is_visible_in_tree():
 			return true
 	return false
@@ -1583,6 +1682,18 @@ func travel_card(key: String) -> void:
 	await card.play()
 
 
+## The music and the air for where you stand now: a room's own, or the world's.
+func _place_sound(changed := true) -> void:
+	if _inside != "":
+		if changed:
+			Music.play("shop")
+			Sfx.ambience("shop")
+		if _rooms.has(_inside):
+			Music.play(str(_rooms[_inside]["music"]))
+	elif changed:
+		_outdoor_sound()
+
+
 func _outdoor_sound() -> void:
 	Music.play_place(str(Router.roam.get("district", "domino")), {"": "city", "academy": "academy"}.get(str(district.get("builder", "")), str(district.get("theme", "city"))))
 	Sfx.world_air(str(Router.roam.get("district", "domino")), str(district.get("builder", "")), str(district.get("theme", "")), str(city.tod) if city else "day")
@@ -1640,16 +1751,14 @@ func _set_inside(where: String) -> void:
 		var o2: Dictionary = leave_to(top, "out")
 		_outside_pos = o2["pos"]
 		_outside_yaw = float(o2["yaw"])
-	if where != _inside:
-		Sfx.play("door", -4.0)
-		if where != "":
-			Music.play("shop")
-			Sfx.ambience("shop")
-		else:
-			_outdoor_sound()
+	var changed := where != _inside
 	_inside = where
-	if _rooms.has(where):
-		Music.play(str(_rooms[where]["music"]))
+	if changed:
+		Sfx.play("door", -4.0)
+	# (0.88.0) The sound of where you are, once you can see it (you may arrive inside a room).
+	Router.when_shown(func():
+		if is_inside_tree() and _inside == where:
+			_place_sound(changed))
 	# A soft fill light that travels with the camera, so you are never a silhouette indoors.
 	_update_fill()
 	_arm.spring_length = 3.6 if where != "" else 6.0
