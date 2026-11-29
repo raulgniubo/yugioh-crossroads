@@ -17,7 +17,8 @@ one() {  # target-name compiler-prefix extra-flags
 		o=build/$T/$(basename $f .cpp).o
 		[ -f $o ] || echo "$CXX $FLAGS -O2 -std=c++17 -fno-rtti -DOCGCORE_EXPORT_FUNCTIONS -Ilua/src -Ilua -c $f -o $o"
 	done >> build/$T/cmds.txt
-	xargs -P 2 -I{} sh -c "{}" < build/$T/cmds.txt
+	# (one command per line, two at a time; -0 because macOS's xargs -I has a short line limit)
+	tr '\n' '\0' < build/$T/cmds.txt | xargs -0 -n 1 -P 2 sh -c
 	$CXX $FLAGS -O2 -std=c++17 -I. -Ilua/src -c bridge.cpp -o build/$T/zz_bridge.o
 }
 for what in "$@"; do
