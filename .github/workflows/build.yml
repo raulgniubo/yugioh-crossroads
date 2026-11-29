@@ -1,10 +1,8 @@
 name: Build
 
-# Mac builds on every push to main.
-# Windows only builds when you ask: Actions tab > Build > Run workflow > pick "windows" or "both".
+# Only when you ask: Actions tab > Build > Run workflow. (0.96.0: it no longer runs on every push to
+# main. The real builds are made with tools/dev/make_release.sh; this one never had the cards.)
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       platform:

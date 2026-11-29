@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the engine bridge. Usage: native/build.sh [linux] [macos] [windows]
+# Builds the engine bridge. Usage: native/build.sh [linux] [macos] [windows] [android] [ios]
 # Needs g++ for linux and `pip install ziglang` for the macOS and Windows cross-builds.
 set -e
 cd "$(dirname "$0")"
@@ -37,6 +37,25 @@ for what in "$@"; do
 		one x86_64-windows-gnu "python3 -m ziglang c++ -target x86_64-windows-gnu"
 		python3 -m ziglang c++ -target x86_64-windows-gnu -shared -s -o $OUT/ocgbridge.windows.x86_64.dll build/x86_64-windows-gnu/*.o
 		rm -f $OUT/*.lib $OUT/*.pdb
+		;;
+	android)
+		# (0.96.0) Android, 64-bit ARM: needs the NDK (ANDROID_NDK_ROOT). Built in the cloud
+		# (.github/workflows/mobile-native.yml): the NDK cannot be downloaded where the game is made.
+		NDK=${ANDROID_NDK_ROOT:?set ANDROID_NDK_ROOT}
+		ACXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
+		one android-arm64 "$ACXX" -fPIC -fvisibility=hidden
+		$ACXX -shared -s -o $OUT/libocgbridge.android.arm64.so build/android-arm64/*.o -static-libstdc++ \
+			-Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--no-undefined -lm -llog
+		;;
+	ios)
+		# (0.96.0) iPhone and iPad: a small dynamic library in an xcframework. Needs Xcode (built in the cloud).
+		SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+		ICXX="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK"
+		one ios-arm64 "$ICXX" -fPIC -fvisibility=hidden
+		$ICXX -dynamiclib -o build/libocgbridge.ios.dylib build/ios-arm64/*.o -install_name @rpath/libocgbridge.ios.dylib
+		strip -x build/libocgbridge.ios.dylib
+		rm -rf $OUT/ocgbridge.ios.xcframework
+		xcodebuild -create-xcframework -library build/libocgbridge.ios.dylib -output $OUT/ocgbridge.ios.xcframework
 		;;
 	esac
 done

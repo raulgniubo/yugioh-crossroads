@@ -1,0 +1,73 @@
+name: Mobile native
+
+# (0.96.0) The duel engine for Android and iOS. Runs when the branch "mobile-native" is pushed:
+#   git push -f origin HEAD:mobile-native
+# Each job pushes what it built, and its log, to a branch of its own ("native-android", "native-ios"),
+# because the Actions pages cannot be read from where the game is made. Take the files from there:
+#   git fetch origin native-android native-ios
+#   git checkout origin/native-android -- libocgbridge.android.arm64.so   (into bin/)
+on:
+  push:
+    branches: [mobile-native]
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            native
+            bin
+      - name: Build
+        run: |
+          set -o pipefail
+          export ANDROID_NDK_ROOT=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}
+          echo "NDK: $ANDROID_NDK_ROOT"
+          bash native/build.sh android 2>&1 | tee build-android.log
+          file bin/libocgbridge.android.arm64.so | tee -a build-android.log
+          $ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d -s --dyn-syms bin/libocgbridge.android.arm64.so | grep -E "NEEDED|ocg_bridge_init" | tee -a build-android.log
+      - name: Publish
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cd /tmp/out
+          cp $GITHUB_WORKSPACE/bin/libocgbridge.android.arm64.so . 2>/dev/null || true
+          cp $GITHUB_WORKSPACE/build-android.log . 2>/dev/null || echo "no log" > build-android.log
+          echo "${GITHUB_SHA} ${{ job.status }}" > from.txt
+          git init -q && git checkout -q -b native-android
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com add -A
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com commit -qm "android engine from ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" native-android
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            native
+            bin
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -version | tee build-ios.log
+          bash native/build.sh ios 2>&1 | tee -a build-ios.log
+          ls -R bin/ocgbridge.ios.xcframework | tee -a build-ios.log
+          nm -gU native/build/libocgbridge.ios.dylib | grep ocg_bridge_init | tee -a build-ios.log
+          otool -L native/build/libocgbridge.ios.dylib | tee -a build-ios.log
+      - name: Publish
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cd /tmp/out
+          cp -R $GITHUB_WORKSPACE/bin/ocgbridge.ios.xcframework . 2>/dev/null || true
+          cp $GITHUB_WORKSPACE/build-ios.log . 2>/dev/null || echo "no log" > build-ios.log
+          echo "${GITHUB_SHA} ${{ job.status }}" > from.txt
+          git init -q && git checkout -q -b native-ios
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com add -A
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com commit -qm "ios engine from ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" native-ios
