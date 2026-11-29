@@ -1,0 +1,473 @@
+class_name TouchPad
+extends CanvasLayer
+## (0.96.0) Playing with your fingers on a phone or a tablet.
+##
+## The game already plays fully with a keyboard and a controller; this layer only turns fingers
+## into what those send, so every screen keeps its own rules:
+##   - in the worlds: a stick where the left thumb lands (pushed to the edge it runs), dragging on
+##     the right turns the camera, two fingers there zoom, and buttons that press the keys the
+##     game knows (Enter to talk or jump, M map, G travel, J quests, B decks, L Lumen, Esc menu);
+##   - on the Turbo highway: steering on the left, the pedals and the slide and turbo on the right
+##     (the throttle is held for you unless you ask otherwise);
+##   - in a story scene: a Skip button;
+##   - everywhere: a tap is a click (Godot's own touch-as-mouse), and holding a finger still for
+##     a moment is a right click (the duel's phase menu) and shows the help text of what is under it.
+## Only made on a phone or a tablet (Router). It hides the moment a real controller is used.
+
+const STICK_R := 120.0         # how far the stick reaches, in the UI's units
+const HOLD_SECS := 0.45        # a finger held this long without moving is a long press
+const HOLD_SLOP := 14.0
+const RUN_AT := 0.93
+
+var mode := ""                 # "walk", "ride", "cut" or ""
+
+var _stick_finger := -1
+var _stick_base := Vector2.ZERO
+var _stick_at := Vector2.ZERO
+var _look: Dictionary = {}     # finger -> last position (right side of the screen, in the worlds)
+var _pinch := 0.0
+var _buttons: Array = []       # {rect, key, hold, label, glyph, modes, down, finger, show}
+var _mouse_claimed := false
+var _long := {}                # finger -> {at, t, fired}
+var _keys_down := {}           # keycode -> true (held by this layer)
+var _draw: Control
+var _tip: Label
+var _tip_t := 0.0
+var _kb_shift := 0.0
+var _slow := 0.0               # seconds in a row below the frame rate the level is for
+var _stepped_down := false
+
+
+## Fingers are what is being used (a phone or a tablet, no controller in use).
+static func touching() -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root.get_node_or_null("/root/Router/TouchPad") == null:
+		return false
+	return not Pad.connected
+
+
+func _init() -> void:
+	name = "TouchPad"
+	layer = 64
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _ready() -> void:
+	_draw = Control.new()
+	_draw.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draw.draw.connect(_paint)
+	add_child(_draw)
+	_tip = Label.new()
+	_tip.visible = false
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.add_theme_font_size_override("font_size", 22)
+	_tip.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_tip.add_theme_constant_override("outline_size", 8)
+	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip.custom_minimum_size = Vector2(520, 0)
+	add_child(_tip)
+	_make_buttons()
+
+
+func _make_buttons() -> void:
+	# Places are in the UI's units on a 1920x1080 screen (the UI stretches to any shape); a
+	# negative x counts from the right edge, a negative y from the bottom.
+	var b := func(at: Vector2, r: float, key: Key, label: String, modes: Array, hold := false, glyph := ""):
+		_buttons.append({"at": at, "r": r, "key": key, "hold": hold, "label": label, "glyph": glyph,
+			"modes": modes, "down": false, "finger": -1, "show": true})
+	# The worlds (the world's own buttons along the top already open the map, worlds, card shop,
+	# quests and decks: only what has no button there)
+	b.call(Vector2(-200, -200), 96.0, KEY_ENTER, "Talk / Jump", ["walk"], false, "")
+	b.call(Vector2(-380, -110), 50.0, KEY_ESCAPE, "Menu", ["walk"], false, "≡")
+	b.call(Vector2(-110, -390), 50.0, KEY_L, "Lumen", ["walk"], false, "✦")
+	# The highway
+	b.call(Vector2(-150, -170), 84.0, KEY_W, "Throttle", ["ride"], true, "▲")
+	b.call(Vector2(-330, -110), 70.0, KEY_S, "Brake", ["ride"], true, "▼")
+	b.call(Vector2(-300, -300), 66.0, KEY_SPACE, "Slide", ["ride"], true, "⟲")
+	b.call(Vector2(-130, -380), 62.0, KEY_SHIFT, "Turbo", ["ride"], true, "»")
+	b.call(Vector2(-470, -250), 58.0, KEY_E, "Duel", ["ride"], false, "⚔")
+	b.call(Vector2(-560, -110), 44.0, KEY_R, "Events", ["ride"], false, "☰")
+	b.call(Vector2(-660, -110), 44.0, KEY_T, "Garage", ["ride"], false, "⚙")
+	b.call(Vector2(-760, -110), 44.0, KEY_ESCAPE, "Menu", ["ride"], false, "≡")
+	# A story scene
+	b.call(Vector2(-110, 110), 52.0, KEY_TAB, "Skip", ["cut"], false, "»»")
+
+
+# ------------------------------------------------------------------ which screen we are on
+
+func _mode_now() -> String:
+	if Pad.connected:
+		return ""           # a real controller is in use: it does everything
+	var sc := get_tree().current_scene
+	if sc == null:
+		return ""
+	if "story" in sc and sc.story != null and "_cut" in sc.story and bool(sc.story._cut):
+		return "cut"
+	if not Pad.walk_mode or Pad.overlay:
+		return ""
+	if sc.get_script() != null and str(sc.get_script().resource_path).ends_with("turbo_ride.gd"):
+		return "ride"
+	if "_talking" in sc and bool(sc._talking):
+		return ""
+	return "walk"
+
+
+func _process(delta: float) -> void:
+	var m := _mode_now()
+	if m != mode:
+		_set_mode(m)
+	for bt in _buttons:
+		bt["show"] = mode in bt["modes"] and _wanted(bt)
+	if mode == "ride":
+		# Held for you, unless you brake (Settings: off to hold it yourself).
+		var brake := _keys_down.has(KEY_S)
+		var want := Settings.auto_throttle and not brake
+		var finger_on := false
+		for bt in _buttons:
+			if bt["key"] == KEY_W and bt["down"]:
+				finger_on = true
+		_key(KEY_W, want or finger_on)
+	# Long presses
+	for f in _long.keys():
+		var lp: Dictionary = _long[f]
+		lp["t"] = float(lp["t"]) + delta
+		if not bool(lp["fired"]) and float(lp["t"]) >= HOLD_SECS:
+			lp["fired"] = true
+			_long_press(lp["at"])
+	if _tip.visible:
+		_tip_t -= delta
+		if _tip_t <= 0.0:
+			_tip.visible = false
+	_keyboard_room()
+	_watch_speed(delta)
+	_draw.queue_redraw()
+
+
+## A device that cannot keep up on its level (in the worlds or on the highway, for 20 seconds in a
+## row well under the frame rate it is set for) goes one level down, once, and says so.
+func _watch_speed(delta: float) -> void:
+	if not Device.real_mobile() or _stepped_down or mode not in ["walk", "ride"] or Settings.mobile_level <= 0:
+		_slow = 0.0
+		return
+	var want := float(Settings.MOBILE_FPS[Settings.mobile_level])
+	_slow = _slow + delta if Engine.get_frames_per_second() < want * 0.7 else maxf(0.0, _slow - delta * 2.0)
+	if _slow >= 20.0:
+		_stepped_down = true
+		Settings.set_mobile_level(Settings.mobile_level - 1)
+		Settings.save_settings()
+		Router.toast(Loc.t("This device was struggling: graphics set to %s. You can change it in Settings.") % Loc.t(Settings.gfx_preset_name()), 7.0)
+
+
+func _wanted(bt: Dictionary) -> bool:
+	match int(bt["key"]):
+		KEY_G, KEY_J:
+			return not Campus.on
+	return true
+
+
+func _set_mode(m: String) -> void:
+	# Whatever this layer was holding is let go when the screen changes.
+	for k in _keys_down.keys():
+		_key(k, false)
+	for bt in _buttons:
+		bt["down"] = false
+		bt["finger"] = -1
+	_stick_finger = -1
+	_look.clear()
+	_set_stick(Vector2.ZERO)
+	mode = m
+
+
+# ------------------------------------------------------------------ fingers
+
+func _input(event: InputEvent) -> void:
+	# The click Godot makes from the first finger comes before the finger itself: claimed here
+	# when it lands on the stick or a button, so it never reaches what is under them.
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_mouse_claimed = mode != "" and (_button_at(event.position) >= 0 or _in_stick_zone(event.position))
+		if _mouse_claimed:
+			get_viewport().set_input_as_handled()
+			if not event.pressed:
+				_mouse_claimed = false
+		return
+	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and _mouse_claimed:
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		_touch(event)
+	elif event is InputEventScreenDrag:
+		_drag(event)
+
+
+func _touch(e: InputEventScreenTouch) -> void:
+	var p := _ui(e.position)
+	if e.pressed:
+		_long[e.index] = {"at": e.position, "t": 0.0, "fired": false}
+		if mode == "":
+			return
+		var bi := _button_at(e.position)
+		if bi >= 0:
+			var bt: Dictionary = _buttons[bi]
+			bt["down"] = true
+			bt["finger"] = e.index
+			_long.erase(e.index)
+			if bt["hold"]:
+				_key(bt["key"], true)
+			else:
+				_tap(bt["key"])
+			get_viewport().set_input_as_handled()
+			return
+		if _in_stick_zone(e.position) and _stick_finger < 0:
+			_stick_finger = e.index
+			_stick_base = p
+			_stick_at = p
+			_long.erase(e.index)
+			get_viewport().set_input_as_handled()
+			return
+		if mode == "walk":
+			_look[e.index] = p
+			if _look.size() == 2:
+				_pinch = _pinch_now()
+		return
+	# Up
+	var lp: Dictionary = _long.get(e.index, {})
+	_long.erase(e.index)
+	if not lp.is_empty() and bool(lp["fired"]):
+		# The finger that made a long press must not also click when it comes up.
+		pass
+	for bt in _buttons:
+		if bt["finger"] == e.index:
+			bt["down"] = false
+			bt["finger"] = -1
+			if bt["hold"]:
+				_key(bt["key"], false)
+			get_viewport().set_input_as_handled()
+	if e.index == _stick_finger:
+		_stick_finger = -1
+		_set_stick(Vector2.ZERO)
+		get_viewport().set_input_as_handled()
+	_look.erase(e.index)
+
+
+func _drag(e: InputEventScreenDrag) -> void:
+	var p := _ui(e.position)
+	if _long.has(e.index) and (e.position - (_long[e.index]["at"] as Vector2)).length() > HOLD_SLOP:
+		_long.erase(e.index)
+	if e.index == _stick_finger:
+		_stick_at = p
+		var v := (_stick_at - _stick_base) / STICK_R
+		if v.length() > 1.0:
+			# The stick follows a thumb that slides past its edge.
+			_stick_base = _stick_at - v.normalized() * STICK_R
+			v = v.normalized()
+		_set_stick(v)
+		get_viewport().set_input_as_handled()
+		return
+	if _look.has(e.index):
+		if _look.size() >= 2:
+			_look[e.index] = p
+			var d := _pinch_now()
+			var step := d - _pinch
+			if absf(step) > 26.0:
+				_wheel(step > 0.0, e.position)
+				_pinch = d
+			return
+		var rel := p - (_look[e.index] as Vector2)
+		_look[e.index] = p
+		Pad.add_look(rel)
+
+
+func _pinch_now() -> float:
+	var pts: Array = _look.values()
+	return (pts[0] as Vector2).distance_to(pts[1] as Vector2) if pts.size() >= 2 else 0.0
+
+
+func _set_stick(v: Vector2) -> void:
+	Pad.touch_axes[JOY_AXIS_LEFT_X] = v.x
+	Pad.touch_axes[JOY_AXIS_LEFT_Y] = v.y if mode == "walk" else 0.0
+	if mode == "walk":
+		_key(KEY_SHIFT, v.length() >= RUN_AT)
+
+
+# ------------------------------------------------------------------ what a finger sends
+
+func _key(k: Key, down: bool) -> void:
+	if down == _keys_down.has(k):
+		return
+	if down:
+		_keys_down[k] = true
+	else:
+		_keys_down.erase(k)
+	var ev := InputEventKey.new()
+	ev.keycode = k
+	ev.physical_keycode = k
+	ev.pressed = down
+	Input.parse_input_event(ev)
+
+
+func _tap(k: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = down
+		Input.parse_input_event(ev)
+
+
+func _wheel(out: bool, at: Vector2) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_WHEEL_UP if out else MOUSE_BUTTON_WHEEL_DOWN
+		ev.pressed = down
+		ev.position = at
+		ev.global_position = at
+		Input.parse_input_event(ev)
+
+
+## A finger held still: a right click where it is (the duel's phase menu, a back-out), and the
+## help text of what is under it, which a mouse would show by resting on it.
+func _long_press(at: Vector2) -> void:
+	var under := get_viewport().gui_get_hovered_control()
+	var tip := ""
+	var c := under
+	while c != null and tip == "":
+		tip = c.tooltip_text
+		c = c.get_parent() as Control
+	if tip != "":
+		_tip.text = Loc.t(tip)
+		_tip.reset_size()
+		var p := _ui(at)
+		var vis := get_viewport().get_visible_rect().size
+		_tip.position = Vector2(clampf(p.x - 260.0, 16.0, vis.x - 540.0), clampf(p.y - 140.0, 16.0, vis.y - 120.0))
+		_tip.visible = true
+		_tip_t = 3.0
+		return
+	if mode != "":
+		return
+	# The click the finger started is taken back first (released away from anything)...
+	var off := InputEventMouseButton.new()
+	off.button_index = MOUSE_BUTTON_LEFT
+	off.pressed = false
+	off.position = Vector2(-50, -50)
+	off.global_position = off.position
+	get_viewport().push_input(off)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = down
+		ev.position = at
+		ev.global_position = at
+		Input.parse_input_event(ev)
+
+
+# ------------------------------------------------------------------ where things are
+
+## Where an event happened, in the UI's units. (The root viewport already hands events over in
+## the stretched UI's units: kept as one place in case that ever changes.)
+func _ui(p: Vector2) -> Vector2:
+	return p
+
+
+## The UI's units per screen pixel (for what the system reports in pixels: the keyboard's height).
+func _k() -> float:
+	var s := get_tree().root.get_final_transform().get_scale().y
+	return 1.0 / maxf(0.001, s)
+
+
+func _scale() -> float:
+	return 1.0      # (a phone's whole UI is already a third bigger: SafeArea.fit_phone)
+
+
+func _button_center(bt: Dictionary) -> Vector2:
+	var vis := get_viewport().get_visible_rect().size
+	var ins := SafeArea.insets()
+	var a: Vector2 = bt["at"] * _scale()
+	var x := a.x if a.x >= 0.0 else vis.x + a.x - ins.z
+	var y := a.y + ins.y if a.y >= 0.0 else vis.y + a.y - ins.w
+	if a.x >= 0.0:
+		x += ins.x
+	return Vector2(x, y)
+
+
+func _button_at(screen: Vector2) -> int:
+	var p := _ui(screen)
+	for i in _buttons.size():
+		var bt: Dictionary = _buttons[i]
+		if not bt["show"]:
+			continue
+		if p.distance_to(_button_center(bt)) <= float(bt["r"]) * _scale() + 10.0:
+			return i
+	return -1
+
+
+func _in_stick_zone(screen: Vector2) -> bool:
+	if mode not in ["walk", "ride"]:
+		return false
+	var p := _ui(screen)
+	var vis := get_viewport().get_visible_rect().size
+	return p.x < vis.x * 0.42 and p.y > vis.y * 0.28
+
+
+# ------------------------------------------------------------------ the keyboard of the device
+
+## When the device's keyboard comes up over a text box low on the screen, everything moves up
+## until the box can be seen (and back down when it goes).
+func _keyboard_room() -> void:
+	var want := 0.0
+	var kb := DisplayServer.virtual_keyboard_get_height()
+	if kb > 0:
+		var f := get_viewport().gui_get_focus_owner()
+		if f is LineEdit or f is TextEdit:
+			var k := _k()
+			var bottom := (f as Control).get_global_rect().end.y
+			var top_of_kb := get_viewport().get_visible_rect().size.y - kb * k
+			want = maxf(0.0, bottom - top_of_kb + 24.0)
+	if absf(want - _kb_shift) < 1.0:
+		return
+	var d := want - _kb_shift
+	_kb_shift = want
+	for cl in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if cl != self:
+			(cl as CanvasLayer).offset.y -= d
+	var ct := get_viewport().canvas_transform
+	ct.origin.y -= d
+	get_viewport().canvas_transform = ct
+
+
+# ------------------------------------------------------------------ drawing
+
+func _paint() -> void:
+	if mode == "":
+		return
+	var font := ThemeDB.fallback_font
+	var s := _scale()
+	for bt in _buttons:
+		if not bt["show"]:
+			continue
+		var c := _button_center(bt)
+		var r: float = float(bt["r"]) * s
+		var big: bool = r > 70.0
+		_draw.draw_circle(c, r, Color(0.02, 0.04, 0.09, 0.62 if bt["down"] else 0.42))
+		_draw.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.75 if bt["down"] else 0.38), 3.0, true)
+		var g: String = bt["glyph"]
+		if g == "":
+			_draw.draw_circle(c, r * 0.36, Color(1, 1, 1, 0.85 if bt["down"] else 0.6))
+		else:
+			var gs := int((40.0 if big else 30.0) * s)
+			var gw := font.get_string_size(g, HORIZONTAL_ALIGNMENT_CENTER, -1, gs).x
+			_draw.draw_string(font, c + Vector2(-gw / 2.0, gs * 0.35), g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(1, 1, 1, 0.9))
+		if true:
+			var t := Loc.t(str(bt["label"]))
+			var ts := int(18 * s)
+			var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, -1, ts).x
+			_draw.draw_string_outline(font, c + Vector2(-tw / 2.0, r + 24.0 * s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, 6, Color(0, 0, 0, 0.8))
+			_draw.draw_string(font, c + Vector2(-tw / 2.0, r + 24.0 * s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, ts, Color(1, 1, 1, 0.85))
+	if mode in ["walk", "ride"]:
+		var vis := get_viewport().get_visible_rect().size
+		var base := _stick_base if _stick_finger >= 0 else Vector2(250.0 * s + SafeArea.insets().x, vis.y - 230.0 * s - SafeArea.insets().w)
+		var at := _stick_at if _stick_finger >= 0 else base
+		_draw.draw_circle(base, STICK_R * s, Color(0.02, 0.04, 0.09, 0.32))
+		_draw.draw_arc(base, STICK_R * s, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0, true)
+		_draw.draw_circle(at, 46.0 * s, Color(1, 1, 1, 0.42 if _stick_finger >= 0 else 0.22))

@@ -793,6 +793,10 @@ func _notification(what: int) -> void:
 func _relabel_help() -> void:
 	if not is_instance_valid(_help):
 		return
+	var bar := _help.get_parent() as Control
+	if bar is PanelContainer:
+		# (0.96.0) Fingers: the buttons on screen say what they do; no key list.
+		bar.visible = not TouchPad.touching()
 	if Pad.connected:
 		if Campus.on:
 			_help.text = Loc.t("Left stick  move     %s  run     Right stick  look     %s  talk / enter     %s  map     %s  card shop     %s  menu") % [
@@ -914,7 +918,7 @@ func _physics_process(delta: float) -> void:
 			input.x -= 1
 		if Input.is_key_pressed(KEY_D) or Input.is_action_pressed("ui_right"):
 			input.x += 1
-		var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+		var stick := Vector2(Pad.axis(JOY_AXIS_LEFT_X), Pad.axis(JOY_AXIS_LEFT_Y))      # (0.96.0: or the touch stick)
 		if stick.length() > 0.2:
 			input = stick
 		var look := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
@@ -925,6 +929,10 @@ func _physics_process(delta: float) -> void:
 			_pitch = clampf(_pitch - look_y * (-1.0 if Settings.pad_invert else 1.0) * delta * 1.4 * Settings.pad_cam, -1.1, 0.15)
 		if Input.is_key_pressed(KEY_Q):
 			_yaw += delta * 2.0
+		var swipe := Pad.take_look()      # (0.96.0) a finger dragged on the right of a touch screen
+		if swipe != Vector2.ZERO:
+			_yaw -= swipe.x * 0.009 * Settings.mouse_sens
+			_pitch = clampf(_pitch - swipe.y * 0.006 * Settings.mouse_sens * (-1.0 if Settings.mouse_invert else 1.0), -1.1, 0.15)
 	input = input.limit_length(1.0)
 	if life and life.seated:
 		if input.length() > 0.3:

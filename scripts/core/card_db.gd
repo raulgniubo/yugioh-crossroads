@@ -557,6 +557,15 @@ func _make_sleeve(id: int) -> Texture2D:
 	return vp.get_texture()
 
 
+## (0.96.0) A phone or a tablet is short of memory: the card pictures kept for later are let go
+## (the ones on screen stay, they are in use; the rest load again when asked).
+func trim() -> void:
+	_face_cache.clear()
+	_full_cache.clear()
+	_thumb_cache.clear()
+	_art_cache.clear()
+
+
 func clear_cache() -> void:
 	_face_cache.clear()
 	_full_cache.clear()

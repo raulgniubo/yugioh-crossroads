@@ -60,6 +60,7 @@ func _ready() -> void:
 	await _test_094()
 	await _test_095()
 	await _test_096()
+	await _test_096_touch()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -13282,6 +13283,7 @@ func _test_096() -> void:
 	check(Device.phone() and not Device.tablet(), "--as-mobile=phone acts like a phone")
 	Engine.set_meta("dev_pretend", "")
 	check(not Device.mobile(), "and the computer is back")
+	check(Device.widen_fov(44.0) == 44.0, "a computer's duel camera keeps its angle")
 	Settings.mobile_level = keep_level
 	Settings.gfx = keep_gfx
 	Settings.gfx_preset = keep_preset
@@ -13331,3 +13333,114 @@ class _EscCatcher:
 	func _input(e: InputEvent) -> void:
 		if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 			seen[0] += 1
+
+
+## 0.96.0: fingers. The touch layer is tried here by hand (it is only made on a device).
+func _test_096_touch() -> void:
+	var router: Node = get_node("/root/Router")
+	var tp := TouchPad.new()
+	router.add_child(tp)
+	await get_tree().process_frame
+	tp.set_process(false)      # (the screen under the test is no world: the mode is set by hand)
+	check(TouchPad.touching() == not Pad.connected, "fingers count as in use when the layer is there")
+	# ---- the stick in a world
+	tp._set_mode("walk")
+	for bt in tp._buttons:
+		bt["show"] = tp.mode in bt["modes"]
+	var vis := tp.get_viewport().get_visible_rect().size
+	var press := func(i: int, at: Vector2, down: bool):
+		var t := InputEventScreenTouch.new()
+		t.index = i
+		t.position = at
+		t.pressed = down
+		tp._input(t)
+	var drag := func(i: int, at: Vector2, rel: Vector2):
+		var d := InputEventScreenDrag.new()
+		d.index = i
+		d.position = at
+		d.relative = rel
+		tp._input(d)
+	var base := Vector2(300, vis.y - 300)
+	press.call(0, base, true)
+	check(tp._stick_finger == 0, "a thumb on the lower left takes the stick")
+	drag.call(0, base + Vector2(0, -60), Vector2(0, -60))
+	check(Pad.axis(JOY_AXIS_LEFT_Y) < -0.4 and absf(Pad.axis(JOY_AXIS_LEFT_X)) < 0.05, "pushed up, it walks forward (%.2f)" % Pad.axis(JOY_AXIS_LEFT_Y))
+	check(not Input.is_key_pressed(KEY_SHIFT), "half way: walking, not running")
+	drag.call(0, base + Vector2(0, -300), Vector2(0, -240))
+	check(Pad.axis(JOY_AXIS_LEFT_Y) <= -0.99, "to the edge: full")
+	await get_tree().process_frame
+	check(Input.is_key_pressed(KEY_SHIFT), "and running")
+	press.call(0, base + Vector2(0, -300), false)
+	await get_tree().process_frame
+	check(Pad.axis(JOY_AXIS_LEFT_Y) == Input.get_joy_axis(0, JOY_AXIS_LEFT_Y) and not Input.is_key_pressed(KEY_SHIFT), "let go: it stops")
+	# ---- the camera on the right
+	Pad.take_look()
+	press.call(1, Vector2(vis.x * 0.6, vis.y * 0.5), true)
+	drag.call(1, Vector2(vis.x * 0.6 + 80, vis.y * 0.5), Vector2(80, 0))
+	check(Pad.take_look().x > 70.0, "a finger dragged on the right turns the camera")
+	press.call(1, Vector2(vis.x * 0.6 + 80, vis.y * 0.5), false)
+	# ---- a button presses a key the world knows
+	var seen := {}
+	var catcher := _KeyCatcher.new()
+	catcher.seen = seen
+	add_child(catcher)
+	var lum_i := -1
+	for i in tp._buttons.size():
+		if tp._buttons[i]["key"] == KEY_L:
+			lum_i = i
+	var at: Vector2 = tp._button_center(tp._buttons[lum_i])
+	check(tp._button_at(at) == lum_i, "the Lumen button is where it is drawn")
+	press.call(2, at, true)
+	press.call(2, at, false)
+	for i in 3:
+		await get_tree().process_frame
+	check(seen.has(KEY_L), "Lumen presses L")
+	# no two buttons of one screen on top of each other
+	for m in ["walk", "ride", "cut"]:
+		for i in tp._buttons.size():
+			for j in range(i + 1, tp._buttons.size()):
+				var a: Dictionary = tp._buttons[i]
+				var c: Dictionary = tp._buttons[j]
+				if m in a["modes"] and m in c["modes"]:
+					var gap := tp._button_center(a).distance_to(tp._button_center(c))
+					check(gap > float(a["r"]) + float(c["r"]), "%s: %s and %s do not overlap (%.0f)" % [m, a["label"], c["label"], gap])
+	# ---- the highway: held pedals
+	tp._set_mode("ride")
+	for bt in tp._buttons:
+		bt["show"] = tp.mode in bt["modes"]
+	var brake_i := -1
+	for i in tp._buttons.size():
+		if tp._buttons[i]["key"] == KEY_S:
+			brake_i = i
+	var bat: Vector2 = tp._button_center(tp._buttons[brake_i])
+	press.call(3, bat, true)
+	await get_tree().process_frame
+	check(Input.is_key_pressed(KEY_S), "Brake is held while the finger is on it")
+	press.call(3, bat, false)
+	await get_tree().process_frame
+	check(not Input.is_key_pressed(KEY_S), "and let go with it")
+	press.call(4, Vector2(260, vis.y - 260), true)
+	drag.call(4, Vector2(260 + 90, vis.y - 260 - 90), Vector2(90, -90))
+	check(Pad.touch_axes.get(JOY_AXIS_LEFT_X, 0.0) > 0.5 and Pad.touch_axes.get(JOY_AXIS_LEFT_Y, 0.0) == 0.0, "on the highway the stick only steers")
+	press.call(4, Vector2(350, vis.y - 350), false)
+	# ---- leaving a screen lets go of everything
+	tp._key(KEY_SPACE, true)
+	tp._set_mode("")
+	await get_tree().process_frame
+	check(not Input.is_key_pressed(KEY_SPACE) and tp._keys_down.is_empty(), "a new screen lets go of every held key")
+	# ---- words: key names go when fingers are used
+	check(Pad.keys("E   Talk to Yugi") == ("Talk to Yugi" if TouchPad.touching() else "E   Talk to Yugi"), "prompts lose their key names on a touch screen")
+	check(Pad._no_keys("Press G to travel") == "Tap to travel", "\"Press G\" becomes \"Tap\"")
+	catcher.queue_free()
+	tp.queue_free()
+	await get_tree().process_frame
+	check(Pad.keys("E   Talk to Yugi") == "E   Talk to Yugi" or Pad.connected, "without the layer the prompt is as it was")
+	Pad.touch_axes.clear()
+
+
+class _KeyCatcher:
+	extends Node
+	var seen: Dictionary = {}
+	func _input(e: InputEvent) -> void:
+		if e is InputEventKey and e.pressed:
+			seen[e.keycode] = true

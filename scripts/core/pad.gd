@@ -33,6 +33,28 @@ var _armed := 0.0             # the pad moved the pointer recently: A clicks whe
 var _down := false
 var _hint: Label
 var _layer: CanvasLayer
+## (0.96.0) Fingers (TouchPad): the touch stick by axis, and how far a finger dragged the camera.
+var touch_axes := {}
+var _look_acc := Vector2.ZERO
+
+
+## A stick's axis, from the first controller or the touch stick, whichever is pushed further.
+## With no touch stick it is exactly Input.get_joy_axis(0, a).
+func axis(a: int) -> float:
+	var v := Input.get_joy_axis(0, a)
+	var t := float(touch_axes.get(a, 0.0))
+	return t if absf(t) > absf(v) else v
+
+
+func add_look(v: Vector2) -> void:
+	_look_acc += v
+
+
+## How far fingers dragged the camera since the last ask (in the UI's units).
+func take_look() -> Vector2:
+	var v := _look_acc
+	_look_acc = Vector2.ZERO
+	return v
 
 
 func _ready() -> void:
@@ -142,6 +164,9 @@ func held(virtual: int) -> bool:
 ## Keyboard prompts ("E   Talk to Yugi", "Press G to travel") with the controller's buttons
 ## instead, when a controller is connected.
 func keys(text: String, over := {}) -> String:
+	if not connected and TouchPad.touching():
+		# (0.96.0) Fingers: no key names, the buttons on screen say what they do.
+		return _no_keys(text)
 	if not connected:
 		return text
 	var table: Dictionary = KEY_TO_PAD.merged(over, true)
@@ -279,3 +304,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().push_input(e, true)
 		_pushing = false
 		get_viewport().set_input_as_handled()
+
+
+## "E   Talk to Yugi" -> "Talk to Yugi"; "Press G to travel" -> "Tap Travel".
+func _no_keys(text: String) -> String:
+	var out := RegEx.create_from_string("(^|   |    |     |        )(Tab|[A-Z])(   )").sub(text, "$1", true)
+	out = RegEx.create_from_string("Press (Tab|[A-Z])\\b").sub(out, "Tap", true)
+	return out.strip_edges()

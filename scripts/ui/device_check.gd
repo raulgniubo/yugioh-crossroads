@@ -35,7 +35,7 @@ static func findings() -> Array:
 		if str(packs.base_path) != "":
 			v += "  ·  " + str(packs.base_path)
 		out.append([base_ok, "The base (voices and 3D models)", v,
-			"Put base.pck (Base %d) inside the Crossroads Data folder." % int(packs.base_needed)])
+			Loc.t("Put base.pck (Base %d) inside the Crossroads Data folder.") % int(packs.base_needed)])
 	var cards_json := home.path_join("cards.json")
 	var cards_ok := FileAccess.file_exists(cards_json) or Cards.has_real_images()
 	out.append([cards_ok, "Card pictures", Loc.t("found") if cards_ok else Loc.t("not found, placeholders are used"),

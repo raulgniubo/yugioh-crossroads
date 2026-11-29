@@ -198,6 +198,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _ready() -> void:
 	apply_own_icon.call_deferred()
+	if Device.mobile():
+		add_child(TouchPad.new())      # (0.96.0: fingers on a phone or a tablet)
+		SafeArea.fit_phone(get_tree().root)
+		if Device.real_mobile():
+			DisplayServer.screen_set_keep_on(true)      # (the screen stays on while you play)
 	if OS.get_environment("DEV_FREEZE") != "":
 		# (dev) DEV_FREEZE=Avatars,Pad,scene: 24 s in, those stop being processed. To find which
 		# of them a slow frame that keeps coming back belongs to.

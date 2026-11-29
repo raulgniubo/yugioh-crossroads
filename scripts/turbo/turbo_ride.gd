@@ -716,6 +716,7 @@ func _build_ui() -> void:
 	hb.add_theme_stylebox_override("panel", hsb)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(help)
+	hb.visible = not TouchPad.touching()      # (0.96.0: the buttons on a touch screen say what they do)
 	hb.anchor_top = 1.0
 	hb.anchor_bottom = 1.0
 	hb.offset_left = 40
@@ -1050,7 +1051,8 @@ func _axis(axis: int) -> float:
 		var v := Input.get_joy_axis(dev, axis)
 		if absf(v) > absf(out):
 			out = v
-	return out
+	var t := float(Pad.touch_axes.get(axis, 0.0))      # (0.96.0: the touch stick)
+	return t if absf(t) > absf(out) else out
 
 
 func _bars(delta: float) -> Array:

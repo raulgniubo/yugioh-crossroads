@@ -183,12 +183,12 @@ func _build_environment() -> void:
 		l.position = Vector3(5.8 * side, 1.6, -1.5 * side)
 		add_child(l)
 	camera = Camera3D.new()
-	camera.fov = 44
+	camera.fov = Device.widen_fov(44)      # (0.96.0: the whole table on a 4:3 iPad too)
 	if turbo:
 		# Lower and further back on the road: the far rider and the skyline stay in the picture.
 		cam_home = Vector3(0, 7.0, 9.3)
 		cam_home_target = Vector3(0, 0.0, 0.55)
-		camera.fov = 47
+		camera.fov = Device.widen_fov(47)
 	for a in OS.get_cmdline_user_args():
 		# --duel-cam=px,py,pz,tx,ty,tz (testing): where the table camera sits, for wide pictures.
 		if a.begins_with("--duel-cam="):

@@ -93,3 +93,19 @@ static func android_storage() -> String:
 	if docs != "" and docs.ends_with("/Documents"):
 		return docs.get_base_dir()
 	return "/storage/emulated/0"
+
+
+## (0.96.0) A camera's vertical angle made for a 16:9 screen, opened up on a narrower phone or
+## tablet screen (an iPad is 4:3) so the same width is in the picture: the whole duel table, not
+## its middle. Anything 16:9 or wider, and every computer, keeps the angle as it is.
+static func widen_fov(vfov: float) -> float:
+	if not mobile():
+		return vfov
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return vfov
+	var r := tree.root.get_visible_rect().size
+	var aspect := r.x / maxf(1.0, r.y)
+	if aspect >= 16.0 / 9.0 - 0.01:
+		return vfov
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(vfov) * 0.5) * (16.0 / 9.0) / aspect))

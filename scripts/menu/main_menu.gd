@@ -1337,7 +1337,7 @@ func _on_online() -> void:
 
 func _online_line() -> String:
 	if Device.mobile():
-		return Loc.t("On the computer version for now.")
+		return Loc.t("On computers for now.")
 	if Net.groups.is_empty():
 		return Loc.t("Play online with friends.")
 	return Loc.t("Group: %s") % str(Net.group().get("name", ""))      # (0.74.2: short, it has one line)

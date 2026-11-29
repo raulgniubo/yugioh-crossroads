@@ -386,6 +386,14 @@ static func open(parent: Node) -> SidePanel:
 
 	# Mouse and controller together.
 	var ctl := _card(p, "Controls", "◎", Color("7cc4ff"), "The mouse, the keys and the controller.")
+	if Device.mobile():
+		# (0.96.0) Touch screens: the Turbo highway's throttle.
+		var at := CheckButton.new()
+		at.button_pressed = Settings.auto_throttle
+		at.toggled.connect(func(on):
+			Settings.auto_throttle = on
+			Settings.save_settings())
+		_row(ctl, "Throttle held for you", "On the Turbo highway your runner speeds up by itself; hold Brake to slow down. Off: hold Throttle yourself.", at)
 	var ml := CheckButton.new()
 	ml.button_pressed = Settings.mouse_look
 	ml.toggled.connect(func(on):

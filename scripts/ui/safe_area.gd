@@ -9,20 +9,45 @@ extends RefCounted
 ## (the game is laid out at 1920x1080 and stretched).
 static func insets() -> Vector4:
 	var p := _pretend()
-	if p != Vector4.ZERO:
+	if p != Vector4.ZERO and not Device.real_mobile():
+		# (dev) a pretend notch: what a phone's black side bars (see `fit_phone`) take is not counted
+		var tree0 := Engine.get_main_loop() as SceneTree
+		if tree0 != null and tree0.root.content_scale_aspect == Window.CONTENT_SCALE_ASPECT_KEEP:
+			return Vector4(0, 0, 0, p.w)
 		return p
 	if not Device.real_mobile():
 		return Vector4.ZERO
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
 		return Vector4.ZERO
-	var win := DisplayServer.window_get_size()
-	var safe := DisplayServer.get_display_safe_area()
-	if win.x <= 0 or win.y <= 0 or safe.size.x <= 0:
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	if safe.size.x <= 0:
 		return Vector4.ZERO
-	var vis := tree.root.get_visible_rect().size          # the UI's size after stretching
-	var k := vis.x / float(win.x)
-	return Vector4(safe.position.x, safe.position.y, win.x - safe.end.x, win.y - safe.end.y) * k
+	# From the screen's pixels to the UI's units, black bars and all.
+	var inv := tree.root.get_final_transform().affine_inverse()
+	var a: Vector2 = inv * safe.position
+	var b: Vector2 = inv * safe.end
+	var vis := tree.root.get_visible_rect()
+	return Vector4(maxf(0.0, a.x - vis.position.x), maxf(0.0, a.y - vis.position.y),
+		maxf(0.0, vis.end.x - b.x), maxf(0.0, vis.end.y - b.y))
+
+
+## (0.96.0) A phone with a notch: the picture is kept to 16:9 in the middle, so the notch and the
+## rounded corners sit on black bars instead of on the game. Tablets and computers keep the whole
+## screen. (The screens are laid out for 1080 lines: made bigger on a phone, several of them no
+## longer fit, so a phone shows them at their own size.)
+static func fit_phone(root: Window) -> void:
+	if not Device.phone():
+		return
+	var notch := false
+	if Device.real_mobile():
+		var safe := DisplayServer.get_display_safe_area()
+		var scr := DisplayServer.screen_get_size()
+		notch = safe.position.x > 0 or safe.end.x < scr.x
+	else:
+		notch = _pretend().x > 0 or _pretend().z > 0
+	if notch:
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 
 
 ## Keep a full-screen margin box clear of the screen's edges: each side gets at least `least`.

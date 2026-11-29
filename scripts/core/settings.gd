@@ -123,6 +123,7 @@ const MOBILE_LEVELS := [
 ]
 const MOBILE_FPS := [30, 60, 60]
 var mobile_level := -1
+var auto_throttle := true      # touch screens: the Turbo throttle is held for you (brake to slow)
 
 
 ## The level a phone or tablet starts on: by how much memory it has (the thing that runs out
@@ -473,6 +474,10 @@ func _notification(what: int) -> void:
 		Saves.session_end()
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		Saves.mark_running()
+	elif what == NOTIFICATION_OS_MEMORY_WARNING:
+		# (0.96.0) The system is short of memory: let go of what loads again by itself.
+		Cards.trim()
+		print("MEMORY the system asked for memory back: card pictures let go")
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# (0.96.0) Android's Back: whatever Esc does on that screen (close a panel, open the menu).
 		for down in [true, false]:
@@ -555,6 +560,7 @@ func load_settings() -> void:
 			set_gfx_preset(suggest_preset())
 		if Device.mobile():
 			set_mobile_level(mobile_suggest())
+			mouse_look = false
 		return
 	var fresh := [fullscreen, resolution, fs_resolution]
 	fullscreen = cfg.get_value("display", "fullscreen", fullscreen)
@@ -639,6 +645,8 @@ func load_settings() -> void:
 		save_settings.call_deferred()
 		print("SETTINGS came from another computer (", was, "): graphics picked again for ", machine())
 	if Device.mobile():
+		mouse_look = false      # (no pointer to hide on a touch screen: a drag turns the camera)
+		auto_throttle = bool(cfg.get_value("mobile", "auto_throttle", true))
 		var lv := int(cfg.get_value("mobile", "level", -1))
 		if lv < 0 or (was != "" and was != machine()):
 			first_run_pick = true
@@ -712,6 +720,7 @@ func save_settings() -> void:
 		cfg.set_value("display", "machine", machine())
 	if Device.mobile():
 		cfg.set_value("mobile", "level", mobile_level)
+		cfg.set_value("mobile", "auto_throttle", auto_throttle)
 	cfg.save(PATH)
 
 
