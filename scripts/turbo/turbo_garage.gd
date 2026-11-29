@@ -5,7 +5,7 @@ extends RefCounted
 ## highway's own save file, and worn in every Turbo Duel as well as on the ride.
 
 static var SAVE := Saves.u("turbo.cfg")
-const FRAMES := ["Street frame", "Long frame"]
+const FRAMES := ["Street frame", "Long frame", "Apex", "Brute", "Phantom", "Marshal", "Classic", "Scrambler"]      # (0.93.0: six more, each a runner of its own)
 ## [name, colour]. An empty colour means "the colour of your duelist".
 const PAINTS := [["Your colour", ""], ["Signal red", "e23a3a"], ["Sunset orange", "ff8a3a"], ["Solar yellow", "ffd23a"],
 	["Circuit green", "3ad66e"], ["Tide teal", "2de2e6"], ["Deep blue", "3a6cff"], ["Violet", "9a5cff"],

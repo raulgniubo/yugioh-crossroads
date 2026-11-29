@@ -433,7 +433,7 @@ func _highway_lines(v: VBoxContainer, col: Color) -> void:
 	var cfg := ConfigFile.new()
 	var facts: Array = []
 	if cfg.load(_RIDE.SAVE) == OK:
-		var best := float(cfg.get_value("turbo", "best", 0.0))
+		var best := float(cfg.get_value("turbo", "best", 0.0)) if int(cfg.get_value("turbo", "ring", 1)) >= 2 else 0.0
 		if best > 0.0:
 			facts.append(Loc.t("Your best lap: %.1f s") % best)
 		var wins := 0

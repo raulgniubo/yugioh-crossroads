@@ -75,6 +75,11 @@ func _read_save() -> void:
 			_save[k] = int(cfg.get_value("turbo", k, 0))
 		for k in ["best", "trial_best"]:
 			_save[k] = float(cfg.get_value("turbo", k, 0.0))
+		if int(cfg.get_value("turbo", "ring", 1)) < 2:
+			# (0.93.0) Times and medals from the old straight road mean nothing on the real ring.
+			_save["best"] = 0.0
+			_save["trial_best"] = 0.0
+			_save["medals"] = {}
 	for k in ["beaten", "medals", "events_best"]:
 		if not _save.has(k):
 			_save[k] = {}
@@ -202,7 +207,7 @@ func _runner_view(parent: Control, w: int, h: int) -> Control:
 	var paint := TurboGarage.paint(Profile.color())
 	var frame := TurboGarage.frame()
 	var runners: Array = TurboTrack.RUNNERS
-	var own := CityBuilder.own_instance(["runner_a", "runner_b"][frame % 2])
+	var own := CityBuilder.own_instance("runner_" + "abcdefgh"[frame % 8])
 	var ps = load(runners[frame % runners.size()])
 	var holder := Node3D.new()
 	_stand.add_child(holder)

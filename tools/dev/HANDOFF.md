@@ -2312,3 +2312,82 @@ is ONE mesh with a colour on every corner (`SatScrap.MB`) plus one per colour of
   picture), its going round is tested by numbers, not watched. The Observatory Rock was seen from the pier and
   from the Champions' Walk, not close up. The replay details were looked at in one picture; "See the whole deck"
   from it was tested (the viewer builds with the right number of cards) but not looked at.
+
+## 0.93.0 (Nov 29, 2026): the Turbo ride rebuilt as a game of its own (a real ring, a runner with weight, riders that race, real sound)
+
+Raul: the highway "felt wooden, far from fun": the handling, the look at speed, the curve, passing, challenging.
+He approved a four-part plan (handling on a real track, rivals, graphics, sound) and asked for all of it in one
+build. He did not answer arcade or realistic, nor keyboard or pad: it is arcade (slide and turbo), and both work.
+
+**What it was.** A treadmill: a straight strip, the bend drawn by a shader, speed moving toward a number, the
+bars moving you across like a cursor, riders changing lane by the clock, one hum made by code.
+
+**What it is.** Everything on the ring lives in track coordinates: `s` (meters along the lap, 0 to 2600) and
+`d` (meters across, + to the right).
+- `scripts/turbo/ride_circuit.gd` (`RideCircuit`): the ring as a closed curve through 22 points (`CONTROL`),
+  scaled so the lap is exactly 2600 m, sampled every 2 m: position, direction, how hard it bends (`kappa`, + to
+  the right), slope, banking. `frame(s)`, `at(s, d, y)`, `bend(s)`, `gap(a, b)`, `next_corner`, `corners()`,
+  `report()`. Ten corners, radius 43 m (the hairpins) to 196 m (the sweepers), both ways, 25 m of climb. The
+  zones are where they were (Satellite 0-500, tunnel 500-800, bridge 800-1500, Tops 1500-2300, tunnel to 2600).
+- `scripts/turbo/ride_bike.gd` (`RideBike`): the runner. Six gears with a cut in the drive at each change, a
+  drive curve that tails off toward the top speed, engine braking, a brake, LEAN (the bars ask for a lean, the
+  lean takes time, the lean is what turns it), road help (part of a bend taken for you, a slider), grip shared
+  between braking and turning, the slide (hold it in a bend: it turns on the rear tyre, charges in three stages
+  and pays out a burst of boost when let go), barriers (a scrape, or a crash when hit square), air off the
+  ramps, wheelie and nose-dive. `RideBike.tune` are the player's Handling sliders (saved in `[handling]`).
+- `scripts/turbo/ride_ai.gd` (`RideAI`): the other riders drive the same runner with the same bars. They brake
+  for what is ahead, take a line (wide, tight, wide), go round slower things, cover your line by `nerve`, and
+  now and then get one wrong. Skill by the duelist's difficulty (0.74 / 0.84 / 0.93).
+- `scripts/turbo/ride_world.gd` (`RideWorld extends TurboTrack`) and `ride_scenery.gd`: the road as real
+  geometry (asphalt shader with lane dashes, edge lines, kerbs in the corners, wet look, pools of lamp light),
+  barriers with a line of light, supports, lamps, two tunnels, the sea, Satellite (containers, sheds, cranes,
+  chimneys), the bridge (two towers, cables, ships), the Tops (lit towers, frames of light over the road), a far
+  skyline. It inherits the riders, trails and sparks from the Turbo Duel's track; `place_bike(i, bike, delta)`
+  puts a runner where its RideBike is (heading, slide angle, lean from the pull it is really making, wheelie,
+  wheels turning, rider tucking). `tyre_fx` (smoke and sparks in the colour of the charge), `boost_fx` (a
+  pointed flame), `mark` (260 pooled tyre marks), `_soft_trails` (the trail seen from the saddle: thin streaks).
+- `scripts/turbo/ride_audio.gd` (`RideAudio`): the engine is a real motor held at four speeds (ElevenLabs; see
+  tools/dev/sound/README.md, "The Turbo ride's sounds"), each file bent to the note the revs ask for and faded
+  into the next; gear cut, pops on the overrun, tyres, barrier, wind, the boost's fire, all real loops. The
+  other riders' engines are the middle file, heard from where they are. The voices made by code remain as the
+  fallback for a missing file.
+- `scripts/turbo/turbo_ride.gd` was rewired in place, not rewritten: events, Grand Prix, garage, duels, exits and
+  the save are the code they were, fed from the new pieces. New: chase camera in the world (it stays close at
+  speed, looks into the bend, rolls a little with the lean, FOV with speed), speed / rev / gear gauge with the
+  TURBO bar and the slide's charge, a map of the ring, the Handling panel (H, or R3 on a pad: grip, quickness,
+  road help, slide, camera distance, camera shake), a turbo you fill by riding well and spend with Shift / LB,
+  races that start with you IN the pack (8th of 11; a sprint is a line abreast), a race to the next real bend
+  as the challenge before a duel. Space no longer answers prompts (it is the slide). On a pad B no longer
+  slides (B is "back" and left the ride). The stick only steers (throttle and brake are the triggers).
+- Six more runners (`assets/models/vehicles/runner_c..h.glb`, Meshy from our own pictures, 24 k triangles, 1 k
+  texture): Apex, Brute, Phantom, Marshal, Classic, Scrambler. The garage lists eight frames; each rival rides
+  its own (Trudge the Marshal). All original designs.
+- Save: `turbo/ring = 2`. An older save keeps riders beaten, chips, wins, garage; best lap, time-trial best,
+  ghost and medals start again (they were times on a straight road). Medals: 56 / 61 / 68 s.
+- Dev flags: `--ride-auto` (the autopilot rides at the game's speed), `--ride-slide`, `--ride-boost`,
+  `--handling`, plus the old ones. `/tmp/rideshot.sh`, `/tmp/shots093.sh` for pictures.
+- Tests: `_test_093` (the ring's length and corners, gears, brake, lean, a slide through the hairpin and its
+  burst, a rider of skill 0.72 and one of 0.95 lapping clean, the world's pieces, eight runners, the real
+  engine's note across the revs, the sounds, the Spanish).
+- Measured here: the autopilot (a RideAI of skill 0.9 in your seat) wins a sprint from the front row, finishes
+  2nd in a circuit from 8th on the grid (1:04), bronze in the time trial (1:03), 3rd of 11 in an elimination;
+  the corner race and the Grand Prix both end in their duel. A rider fed like a keyboard (keys eased in, a
+  decision eight times a second) laps clean with road help at 0, 0.35 and 0.6. Pictures: 250 to 300 draws, 110 k
+  to 480 k triangles (the grid with eleven runners is the heavy one). The recorded mix (`--write-movie`): no
+  clipping, the engine at about -17 dB with the throttle open and -22 shut, its note climbing through each
+  gear and falling at each change. CI: 0 failures, 3 of 3 replays matched.
+- Found on the way: an old prism of solid light was still being drawn as the boost's flame (a slab of cyan
+  behind the runner); the trails hung from the runner and tipped into the road on every wheelie; the chase
+  camera trailed twice as far back at top speed, leaving the runner a speck; on a pad B was both "slide" and
+  "leave the ride"; the stick pulled back braked; the true revs only move between 0.8 and 1 in the top gears
+  (`RideBike.revs()` is what is heard and shown now); names over riders filled the screen when close.
+- **NOT checked, and it matters here**: how it FEELS to ride. Nobody has held the bars: the numbers say it can be
+  ridden and raced, not that it is fun. Expect a round of tuning from Raul's first ride (the Handling panel is
+  there so he can try values himself and say which felt right; make those the defaults). Nothing was HEARD:
+  the engine is real recordings bent by measured notes, but whether the fades between the four files sound
+  like one motor is for ears. Nothing was run on Windows or on a real graphics card, nor with a controller
+  plugged in (the pad code reads any connected pad through the player's own button mapping; untested).
+  The rain was seen in one picture at night; dawn in one. The six new runners were looked at with a rider
+  seated from the side, not from every angle. Exits were tested to the prompt and the leaving, not the arrival
+  in each city after the change. The Turbo Duel itself (the duel on the move) still uses the old `TurboTrack`
+  road: its tests pass, it was not looked at again.

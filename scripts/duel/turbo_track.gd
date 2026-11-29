@@ -4,7 +4,10 @@ extends Node3D
 ## holographic field while both duelists ride their runners along it. Everything here is
 ## set dressing that loops; `speed` (set from the Speed Counters) drives how fast it goes.
 
-const RUNNERS := ["res://assets/models/vehicles/runner_a.glb", "res://assets/models/vehicles/runner_b.glb"]
+const RUNNERS := ["res://assets/models/vehicles/runner_a.glb", "res://assets/models/vehicles/runner_b.glb",
+	# (0.93.0) six more frames, made for the highway ring (the two above are still the two of a Turbo Duel)
+	"res://assets/models/vehicles/runner_c.glb", "res://assets/models/vehicles/runner_d.glb", "res://assets/models/vehicles/runner_e.glb",
+	"res://assets/models/vehicles/runner_f.glb", "res://assets/models/vehicles/runner_g.glb", "res://assets/models/vehicles/runner_h.glb"]
 const SPAN := 160.0          # props wrap around inside this length of road
 ## What every surface that slides past shares: the distance travelled, the blur of speed, the
 ## bend of the road, and noise fixed to the road so nothing swims when the speed changes.
@@ -1250,10 +1253,10 @@ func _make_rider(index: int, key: String, at: Vector3, color: Color, look: Dicti
 	var holder := Node3D.new()
 	holder.position = at
 	add_child(holder)
-	var fi: int = int(look.get("frame", index % RUNNERS.size())) % RUNNERS.size()
+	var fi: int = int(look.get("frame", index % 2)) % RUNNERS.size()
 	var trail_col: Color = look.get("trail", color)
 	var ps = load(RUNNERS[fi])
-	var own_bike := CityBuilder.own_instance(["runner_a", "runner_b"][fi])
+	var own_bike := CityBuilder.own_instance("runner_" + "abcdefgh"[fi])
 	if own_bike != null or ps is PackedScene:
 		var bike: Node3D = own_bike if own_bike != null else ps.instantiate()
 		holder.add_child(bike)
@@ -1266,7 +1269,7 @@ func _make_rider(index: int, key: String, at: Vector3, color: Color, look: Dicti
 		# Each rider's runner wears their color: a thin coat over the model's own paint.
 		var coat := StandardMaterial3D.new()
 		coat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		coat.albedo_color = Color(color, 0.34)
+		coat.albedo_color = Color(color, 0.34 if fi < 2 else float(look.get("coat", 0.0)))      # (the new frames come painted: a coat only when one is picked in the garage)
 		coat.metallic = 0.6
 		coat.roughness = 0.35
 		for mi in bike.find_children("*", "MeshInstance3D", true, false):

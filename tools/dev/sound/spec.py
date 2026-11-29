@@ -186,5 +186,31 @@ music = [
  ["museum", 90, M + "calm elegant museum theme, soft harp, celesta and strings, curious and gentle"],
  ["finale", 90, M + "grand final battle theme, full orchestra and electric guitar, heroic and desperate, everything at stake, 150 bpm"],
 ]
-json.dump({"sounds": sfx, "ambience": amb, "music": music}, open("sounds.json", "w"), indent=0)
+# (0.93.0) The Turbo ride. [name, seconds, prompt, loops]. The four engine loops are one motor held at
+# four speeds: the game bends each to the revs and fades between them (RideAudio), so they must hold ONE note.
+R = "game sound effect, clean, no voice, no music, "
+E = "sport motorcycle engine, inline four cylinder, recorded close, held at one constant engine speed, perfectly steady pitch, no revving, no gear change, no acceleration, seamless loop, no music, no voice, "
+ride = [
+ ["ride_shift", 0.5, R + "a motorcycle gear change, one quick dry mechanical clunk of a racing gearbox", False],
+ ["ride_pop", 0.5, R + "a motorcycle exhaust backfire, one sharp crackling pop on deceleration", False],
+ ["ride_burst", 1.2, R + "a short burst of speed, a bright airy whoosh with a sharp kick, fast, like a small jet lighting", False],
+ ["ride_turbo", 1.8, R + "a nitro boost igniting on a racing motorcycle, a deep whoosh rising into a jet roar that fades away", False],
+ ["ride_crash", 1.5, R + "a motorcycle crashing hard into a steel barrier, heavy impact, metal and plastic crunch, bits scattering on asphalt", False],
+ ["ride_wall", 0.7, R + "metal fairing scraping hard against a steel guardrail for a moment, a short harsh grind", False],
+ ["ride_land", 0.7, R + "a heavy motorcycle landing after a jump, suspension thump and a tyre chirp", False],
+ ["ride_pass", 0.9, R + "a racing motorcycle passing very close at high speed, a fast doppler whoosh", False],
+ ["ride_slide", 0.9, R + "a motorcycle rear tyre breaking loose into a slide on asphalt, a short rubber squeal", False],
+ ["ride_stage", 0.5, R + "an electric charge stepping up one level, a quick bright rising zap", False],
+ ["ride_jump", 0.8, R + "a motorcycle leaving a ramp, a quick rush of air as it takes off", False],
+ ["ride_ready", 1.4, R + "a sport motorcycle engine blipped twice at a start line, two quick eager revs", False],
+ ["ride_eng_idle", 4, E + "idling low and calm", True],
+ ["ride_eng_low", 4, E + "low engine speed under load, a deep steady growl", True],
+ ["ride_eng_mid", 4, E + "middle engine speed under load, a strong steady howl", True],
+ ["ride_eng_high", 4, E + "very high engine speed near the limit, a steady high scream", True],
+ ["ride_screech", 4, "continuous tyre screech of a long slide on dry asphalt, steady rubber howl, seamless loop, no music, no voice", True],
+ ["ride_scrape", 3, "continuous metal grinding along a steel barrier with sparks, steady harsh scrape, seamless loop, no music, no voice", True],
+ ["ride_wind", 6, "wind rushing past a helmet at high speed, a steady airy roar, no gusts, seamless loop, no music, no voice", True],
+ ["ride_roar", 4, "a jet afterburner flame burning steadily, deep roaring fire, seamless loop, no music, no voice", True],
+]
+json.dump({"sounds": sfx, "ambience": amb, "music": music, "ride": ride}, open("sounds.json", "w"), indent=0)
 print(len(sfx), "sounds", round(sum(x[1] for x in sfx), 1), "s |", len(amb), "ambience", sum(x[1] for x in amb), "s |", len(music), "tracks", sum(x[1] for x in music) / 60.0, "min")

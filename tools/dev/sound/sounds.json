@@ -844,5 +844,127 @@
 90,
 "instrumental only, no vocals, loopable, original, grand final battle theme, full orchestra and electric guitar, heroic and desperate, everything at stake, 150 bpm"
 ]
+],
+"ride": [
+[
+"ride_shift",
+0.5,
+"game sound effect, clean, no voice, no music, a motorcycle gear change, one quick dry mechanical clunk of a racing gearbox",
+false
+],
+[
+"ride_pop",
+0.5,
+"game sound effect, clean, no voice, no music, a motorcycle exhaust backfire, one sharp crackling pop on deceleration",
+false
+],
+[
+"ride_burst",
+1.2,
+"game sound effect, clean, no voice, no music, a short burst of speed, a bright airy whoosh with a sharp kick, fast, like a small jet lighting",
+false
+],
+[
+"ride_turbo",
+1.8,
+"game sound effect, clean, no voice, no music, a nitro boost igniting on a racing motorcycle, a deep whoosh rising into a jet roar that fades away",
+false
+],
+[
+"ride_crash",
+1.5,
+"game sound effect, clean, no voice, no music, a motorcycle crashing hard into a steel barrier, heavy impact, metal and plastic crunch, bits scattering on asphalt",
+false
+],
+[
+"ride_wall",
+0.7,
+"game sound effect, clean, no voice, no music, metal fairing scraping hard against a steel guardrail for a moment, a short harsh grind",
+false
+],
+[
+"ride_land",
+0.7,
+"game sound effect, clean, no voice, no music, a heavy motorcycle landing after a jump, suspension thump and a tyre chirp",
+false
+],
+[
+"ride_pass",
+0.9,
+"game sound effect, clean, no voice, no music, a racing motorcycle passing very close at high speed, a fast doppler whoosh",
+false
+],
+[
+"ride_slide",
+0.9,
+"game sound effect, clean, no voice, no music, a motorcycle rear tyre breaking loose into a slide on asphalt, a short rubber squeal",
+false
+],
+[
+"ride_stage",
+0.5,
+"game sound effect, clean, no voice, no music, an electric charge stepping up one level, a quick bright rising zap",
+false
+],
+[
+"ride_jump",
+0.8,
+"game sound effect, clean, no voice, no music, a motorcycle leaving a ramp, a quick rush of air as it takes off",
+false
+],
+[
+"ride_ready",
+1.4,
+"game sound effect, clean, no voice, no music, a sport motorcycle engine blipped twice at a start line, two quick eager revs",
+false
+],
+[
+"ride_eng_idle",
+4,
+"sport motorcycle engine, inline four cylinder, recorded close, held at one constant engine speed, perfectly steady pitch, no revving, no gear change, no acceleration, seamless loop, no music, no voice, idling low and calm",
+true
+],
+[
+"ride_eng_low",
+4,
+"sport motorcycle engine, inline four cylinder, recorded close, held at one constant engine speed, perfectly steady pitch, no revving, no gear change, no acceleration, seamless loop, no music, no voice, low engine speed under load, a deep steady growl",
+true
+],
+[
+"ride_eng_mid",
+4,
+"sport motorcycle engine, inline four cylinder, recorded close, held at one constant engine speed, perfectly steady pitch, no revving, no gear change, no acceleration, seamless loop, no music, no voice, middle engine speed under load, a strong steady howl",
+true
+],
+[
+"ride_eng_high",
+4,
+"sport motorcycle engine, inline four cylinder, recorded close, held at one constant engine speed, perfectly steady pitch, no revving, no gear change, no acceleration, seamless loop, no music, no voice, very high engine speed near the limit, a steady high scream",
+true
+],
+[
+"ride_screech",
+4,
+"continuous tyre screech of a long slide on dry asphalt, steady rubber howl, seamless loop, no music, no voice",
+true
+],
+[
+"ride_scrape",
+3,
+"continuous metal grinding along a steel barrier with sparks, steady harsh scrape, seamless loop, no music, no voice",
+true
+],
+[
+"ride_wind",
+6,
+"wind rushing past a helmet at high speed, a steady airy roar, no gusts, seamless loop, no music, no voice",
+true
+],
+[
+"ride_roar",
+4,
+"a jet afterburner flame burning steadily, deep roaring fire, seamless loop, no music, no voice",
+true
+]
 ]
 }

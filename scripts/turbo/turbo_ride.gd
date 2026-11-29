@@ -1,17 +1,22 @@
 extends Node3D
 ## The New Domino Highway ring: one loop from Satellite through a tunnel, over the bay bridge
-## and past the Tops, with exits down to both cities. Steer between lanes, hit boost strips
-## and jump ramps, grab Star Chips, dodge the haulers, pull alongside a rider for a Turbo
-## Duel, or line up at the start flag and race everyone for a lap.
+## and past the Tops, with exits down to both cities. Hit boost strips and jump ramps, grab Star
+## Chips, dodge the haulers, pull alongside a rider for a Turbo Duel, or line up at the start flag
+## and race everyone for a lap.
+##
+## (0.93.0) The ring is a real road now (RideCircuit, RideWorld) and a runner is ridden (RideBike):
+## it leans to turn, has gears, brakes for the corners, slides, and the others race (RideAI). Where
+## everything is was always kept as meters along the ring and meters across it, so the events, the
+## Grand Prix, the garage and the duels are the ones that were here: what changed is the riding.
 
 static var SAVE := Saves.u("turbo.cfg")
-const LANE := 4.4
+const LANE := 4.0
 const LAP := 2600.0
 ## Stretches of the ring: [from, to, scenery, name].
 const ZONES := [[0.0, 500.0, "satellite", "Satellite Flats"], [500.0, 800.0, "tunnel", "Old Harbor Tunnel"],
 	[800.0, 1500.0, "bridge", "Daedalus Bay Bridge"], [1500.0, 2300.0, "tops", "The Tops Skyway"], [2300.0, 2600.0, "tunnel", "Ring Tunnel"]]
-const EXITS := [{"s": 250.0, "to": "satellite", "name": "Satellite"}, {"s": 1900.0, "to": "newdomino", "name": "New Domino City"}]
-const RAMPS := [1150.0, 1380.0, 2120.0]
+const EXITS := [{"s": 250.0, "to": "satellite", "name": "Satellite"}, {"s": 1640.0, "to": "newdomino", "name": "New Domino City"}]
+const RAMPS := [1200.0, 1420.0, 2520.0]
 const RIVALS := [
 	{"key": "crow", "deck": "crow", "difficulty": 1, "pace": 30.0, "race": 39.0, "line": "Delivery run can wait. Let's ride!"},
 	{"key": "akiza", "deck": "akiza", "difficulty": 1, "pace": 34.0, "race": 41.0, "line": "Keep up, if you can."},
@@ -25,8 +30,19 @@ const RIVALS := [
 	{"key": "jack", "deck": "jack", "difficulty": 3, "pace": 47.0, "race": 47.0, "line": "The King rides alone. Prove you belong on my road!"},
 ]
 
-var track: TurboTrack
+var track: RideWorld
 var _cam: Camera3D
+var _me := RideBike.new()       # your runner
+var _audio: RideAudio
+var _turbo := 0.0              # 0 to 100: what a boost is spent from (slides, slipstreams and near misses fill it)
+var _key_x := 0.0              # the bars as the keys give them, eased in
+var _last := {}                # where you were after the last step (to notice being put somewhere else)
+var _cam_at := Vector3.ZERO
+var _cam_look := Vector3.ZERO
+var _mark_from := Vector3.INF
+var _shake := 0.0
+var _map: Control
+var _boost_held := false
 var _s := 0.0                 # where on the ring the player is
 var _z := 0.0                 # the player's place across the road
 var _vz := 0.0
@@ -97,6 +113,14 @@ func _ready() -> void:
 		_trial_best = float(cfg.get_value("turbo", "trial_best", 0.0))
 		_ghost = cfg.get_value("turbo", "ghost", PackedFloat32Array())
 		_events_best = cfg.get_value("turbo", "events_best", {})
+		if int(cfg.get_value("turbo", "ring", 1)) < 2:
+			# (0.93.0) Times and the ghost from the straight road mean nothing on the real one.
+			_best = 0.0
+			_trial_best = 0.0
+			_ghost = PackedFloat32Array()
+			_medals = {}
+		for tk in RideBike.tune.keys():
+			RideBike.tune[tk] = float(cfg.get_value("handling", tk, RideBike.tune[tk]))
 	_mom = float(Router.roam.get("ride_mom", 0.0))
 	TurboGarage.load_data()
 	for a in OS.get_cmdline_user_args():
@@ -106,7 +130,8 @@ func _ready() -> void:
 				TurboGarage.data[kv.get_slice(":", 0)] = int(kv.get_slice(":", 1))
 	# Where you come onto the ring.
 	var from := str(Router.roam.get("ride_from", ""))
-	_s = float(Router.roam.get("ride_s", {"satellite": 262.0, "newdomino": 1912.0}.get(from, 40.0)))
+	_s = float(Router.roam.get("ride_s", {"satellite": 262.0, "newdomino": 1652.0}.get(from, 40.0)))
+	_speed = 30.0
 	Router.roam["ride_from"] = ""
 	if from != "":
 		Router.roam["ride_gate"] = false     # (came on from a city's ramp, not from the Turbo screen)
@@ -136,9 +161,9 @@ func _ready() -> void:
 	Router.when_shown(func():
 		if is_inside_tree():
 			Music.play("turbo")
-			Sfx.ambience("engine", -14.0))
+			Sfx.ambience(""))        # (0.93.0) the engine and the wind are RideAudio's now
 	Pad.walk_mode = true
-	Pad.hint("RT  throttle     LT  brake     X  race events     Back  garage")
+	Pad.hint("RT  throttle     LT  brake     RB  slide     LB  turbo     X  race events     Back  garage     R3  handling")
 	if "--ride-test" in OS.get_cmdline_user_args():
 		_self_test.call_deferred()
 	for a in OS.get_cmdline_user_args():
@@ -146,19 +171,23 @@ func _ready() -> void:
 			# Dev: start at this point of the lap with the throttle held, for a picture of a zone.
 			_s = float(a.trim_prefix("--ride-at="))
 			_apply_zone()
-			Input.action_press("ui_up")
+			_dev_throttle = true
 	for a in OS.get_cmdline_user_args():
 		# Dev: straight into the garage, the events board or an event, for a picture.
 		if a == "--garage":
 			get_tree().create_timer(2.0).timeout.connect(_garage_panel)
 		elif a == "--events":
 			get_tree().create_timer(2.0).timeout.connect(_events_panel)
+		elif a == "--handling":
+			get_tree().create_timer(2.0).timeout.connect(_handling_panel)
 		elif a == "--corner-test":
-			# Dev (0.74.1): race the first rival to the first corner with the throttle held.
-			Input.action_press("ui_up")
+			# Dev (0.74.1): race the first rival to the first corner, the autopilot riding.
+			_test_on = true
 			get_tree().create_timer(2.0).timeout.connect(func():
 				_near = 0
 				_challenge())
+		elif a == "--ride-auto":
+			_test_on = true          # dev: the autopilot rides, at the game's own speed (for pictures)
 		elif a == "--race-test":
 			_test_on = true
 			Engine.time_scale = 8.0
@@ -180,7 +209,7 @@ func _ready() -> void:
 			var tn := Node3D.new()
 			var tsize := _vehicle(tn, TRAFFIC[k])
 			add_child(tn)
-			_things.append({"kind": "hauler", "node": tn, "x": 7.0 + k * 10.0, "z": LANE * (1.0 if k % 2 == 0 else -1.0), "hx": tsize.x / 2.0, "hz": 0.1, "v": 46.0, "pin": true})
+			_things.append({"kind": "hauler", "node": tn, "x": 7.0 + k * 10.0, "s": fposmod(_s + 7.0 + k * 10.0, LAP), "z": LANE * (1.0 if k % 2 == 0 else -1.0), "hx": tsize.x / 2.0, "hz": 0.1, "v": 46.0, "pin": true})
 	if "--gp" in OS.get_cmdline_user_args() and not came_back:
 		_test_on = true
 		Engine.time_scale = 8.0
@@ -197,7 +226,11 @@ func _ready() -> void:
 	if go != "" and not came_back:
 		_ride_go.call_deferred(go)
 	elif not came_back:
-		Router.toast.call_deferred("The highway ring. Pull alongside a rider and press E to duel, or take an exit lane down to a city.")
+		# (0.93.0) The first thing said is how it rides now; the duel and the exits have their own prompts.
+		if Pad.connected:
+			Router.toast.call_deferred(Loc.t("Slide through the bends: hold RB, let go for a burst. LB spends your turbo. Pull alongside a rider and press A to duel."), 4.5)
+		else:
+			Router.toast.call_deferred(Loc.t("Slide through the bends: hold Space, let go for a burst. Shift spends your turbo. Pull alongside a rider and press E to duel."), 4.5)
 
 
 ## What the Turbo screen asked for: "race:<event>", "gp", "garage" or "rider:<key>".
@@ -238,6 +271,9 @@ func _save() -> void:
 	cfg.set_value("turbo", "chips", _chips)
 	cfg.set_value("turbo", "best", _best)
 	cfg.set_value("turbo", "wins", _wins)
+	cfg.set_value("turbo", "ring", 2)
+	for tk in RideBike.tune.keys():
+		cfg.set_value("handling", tk, RideBike.tune[tk])
 	cfg.save(SAVE)
 
 
@@ -248,9 +284,22 @@ func _build_world() -> void:
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
 	sm.sky_top_color = Color("03040a")
-	sm.sky_horizon_color = Color("2a1840")
+	sm.sky_horizon_color = Color("5a2f66")
 	sm.ground_bottom_color = Color("020308")
 	sm.ground_horizon_color = Color("2a1840")
+	sm.sky_curve = 0.09
+	sm.sky_energy_multiplier = 1.4
+	# Stars: a few thousand points, made once.
+	var stars := Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
+	stars.fill(Color(0, 0, 0, 0))
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 404
+	for k in 2600:
+		var sy := int(pow(srng.randf(), 1.4) * 500.0)
+		var b := srng.randf_range(0.35, 1.0)
+		stars.set_pixel(srng.randi() % 2048, sy, Color(b, b, minf(1.0, b * 1.1), b))
+	sm.sky_cover = ImageTexture.create_from_image(stars)
+	sm.sky_cover_modulate = Color(1, 1, 1, 1)
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -263,7 +312,7 @@ func _build_world() -> void:
 	env.glow_bloom = 0.15
 	env.fog_enabled = true
 	env.fog_light_color = Color("140c22")
-	env.fog_density = 0.006
+	env.fog_density = 0.0022
 	we.environment = env
 	add_child(we)
 	var moon := DirectionalLight3D.new()
@@ -271,17 +320,27 @@ func _build_world() -> void:
 	moon.light_energy = 0.7
 	moon.rotation_degrees = Vector3(-50, 40, 0)
 	add_child(moon)
-	track = TurboTrack.new()
+	RideAudio.prepare()
+	track = RideWorld.new()
 	add_child(track)
-	track.build(Color("ff8a3a"), Color("2de2e6"))
+	track.accent = Color("ff8a3a")
+	track.accent2 = Color("2de2e6")
+	track.build_ring()
 	track.trail_scale = 0.4        # the camera sits close behind: a long trail would fill the picture
 	track.add_rider(0, "player", Vector3.ZERO, TurboGarage.paint(Profile.color()), _my_look())
-	track.place_rider(0, Vector3.ZERO)
+	_me.s = fposmod(_s, LAP)
+	_me.v = 30.0
+	_me.top = 46.0 + TurboGarage.top_bonus()
+	_me.grip = TurboGarage.grip()
+	_me.crash_k = TurboGarage.crash()
+	_audio = RideAudio.new()
+	add_child(_audio)
 	var i := 1
 	for r in RIVALS:
 		var info: Dictionary = r
 		var col: Color = Characters.get_char(str(info["key"])).get("color", Color.WHITE)
-		track.add_rider(i, str(info["key"]), Vector3(40.0 * i, 0, 0), col)
+		# (each on a runner of their own: the Security officer on the patrol frame)
+		track.add_rider(i, str(info["key"]), Vector3.ZERO, col, {"frame": 5 if str(info["key"]) == "trudge" else [2, 7, 3, 0, 5, 4, 6, 1, 3, 2][(i - 1) % 10]})
 		track.engine_on(i, 0.78 + 0.07 * float(i), -5.0)      # (0.74.1) you hear them come up and go past
 		var tag := Label3D.new()
 		tag.font_size = 44
@@ -290,7 +349,13 @@ func _build_world() -> void:
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		tag.position = Vector3(0, 2.5, 0)
 		track.rider_node(i).add_child(tag)
-		_riders.append({"info": info, "x": 60.0 + 190.0 * i, "z": LANE * float((i % 5) - 2), "lane_t": _rng.randf() * 6.0, "index": i, "tag": tag, "race_d": 0.0})
+		var bk := RideBike.new()
+		bk.help = 0.0
+		bk.v = float(info["pace"])
+		var ai := RideAI.new()
+		ai.setup(100 + i, [0.74, 0.74, 0.84, 0.93][clampi(int(info["difficulty"]), 0, 3)], LANE * float((i % 5) - 2) * 0.8)
+		ai.nerve = [0.2, 0.2, 0.5, 0.85][clampi(int(info["difficulty"]), 0, 3)]
+		_riders.append({"info": info, "x": 60.0 + 190.0 * i, "z": LANE * float((i % 5) - 2) * 0.8, "lane_t": _rng.randf() * 6.0, "index": i, "tag": tag, "race_d": 0.0, "bike": bk, "ai": ai})
 		i += 1
 	_refresh_tags()
 	for k in 7:
@@ -299,10 +364,12 @@ func _build_world() -> void:
 	PerfPass.settle(self)      # no two surfaces left lying on top of each other (flicker)
 	_cam = Camera3D.new()
 	_cam.fov = 68.0
-	_cam.far = 500.0
+	_cam.far = 1700.0
 	add_child(_cam)
 	_cam.current = true
+	track.cam = _cam
 	_apply_zone()
+	track.place_bike(0, _me, 1.0)
 	_place_camera(1.0)
 	# (0.74.0) The hour and the weather: picked once when you come onto the highway and kept
 	# while you go in and out of duels on it.
@@ -314,8 +381,11 @@ func _build_world() -> void:
 			w = {"mood": a.trim_prefix("--weather=").get_slice(",", 0), "rain": "rain" in a}
 	Router.roam["ride_weather"] = w
 	track.set_weather(str(w["mood"]), bool(w["rain"]), _cam)
+	_me.wet = 0.86 if bool(w["rain"]) else 1.0
+	for r in _riders:
+		(r["bike"] as RideBike).wet = _me.wet
 	if bool(w["rain"]):
-		_env.fog_density = 0.011
+		_env.fog_density = 0.0045
 		_env.fog_light_color = Color("1a1c26")
 	elif str(w["mood"]) == "dawn":
 		_env.fog_light_color = Color("3a3650")
@@ -334,13 +404,13 @@ func _refresh_tags() -> void:
 func _build_fixed() -> void:
 	# Start and finish line.
 	var start := Node3D.new()
-	track._box(start, Vector3(1.0, 9.5, 1.0), Vector3(0, 4.75, -14.0), track._solid(Color(0.85, 0.87, 0.9)))
-	track._box(start, Vector3(1.0, 9.5, 1.0), Vector3(0, 4.75, 14.0), track._solid(Color(0.85, 0.87, 0.9)))
-	track._box(start, Vector3(1.2, 2.2, 29.0), Vector3(0, 8.6, 0), track._solid(Color(0.08, 0.09, 0.12)))
+	track._box(start, Vector3(1.0, 9.5, 1.0), Vector3(0, 4.75, -12.2), track._solid(Color(0.85, 0.87, 0.9)))
+	track._box(start, Vector3(1.0, 9.5, 1.0), Vector3(0, 4.75, 12.2), track._solid(Color(0.85, 0.87, 0.9)))
+	track._box(start, Vector3(1.2, 2.2, 25.4), Vector3(0, 8.6, 0), track._solid(Color(0.08, 0.09, 0.12)))
 	for k in 12:
-		track._box(start, Vector3(0.1, 1.0, 1.15), Vector3(-0.66, 8.6 + (0.5 if k % 2 == 0 else -0.5), -13.2 + k * 2.4), track._glow(Color.WHITE, 2.0))
-	for k in 24:
-		track._box(start, Vector3(1.2, 0.02, 1.2), Vector3((0.6 if k % 2 == 0 else -0.6), 0.02, -13.8 + k * 1.2), track._glow(Color.WHITE, 0.9))
+		track._box(start, Vector3(0.1, 1.0, 1.0), Vector3(-0.66, 8.6 + (0.5 if k % 2 == 0 else -0.5), -11.5 + k * 2.09), track._glow(Color.WHITE, 2.0))
+	for k in 20:
+		track._box(start, Vector3(1.0, 0.02, 1.0), Vector3((0.5 if k % 2 == 0 else -0.5), 0.04, -9.5 + k * 1.0), track._glow(Color.WHITE, 0.9))
 	var sl := Label3D.new()
 	sl.text = "START  ·  FINISH"
 	sl.font_size = 150
@@ -350,16 +420,17 @@ func _build_fixed() -> void:
 	sl.rotation.y = -PI / 2
 	start.add_child(sl)
 	add_child(start)
+	track.put(start, 0.0)
 	_fixed.append({"s": 0.0, "node": start, "kind": "start"})
 	# Where a Sprint ends: a light gate that only stands while one is being ridden.
 	var gate := Node3D.new()
 	for sz: float in [-1.0, 1.0]:
-		track._box(gate, Vector3(0.6, 8.0, 0.6), Vector3(0, 4.0, sz * 14.0), track._solid(Color(0.1, 0.11, 0.15)))
-		track._box(gate, Vector3(0.14, 7.6, 0.14), Vector3(-0.4, 4.0, sz * 13.6), track._glow(Color("5aff90"), 4.0))
-	track._box(gate, Vector3(0.6, 1.6, 28.6), Vector3(0, 8.2, 0), track._solid(Color(0.06, 0.07, 0.1)))
-	track._box(gate, Vector3(0.12, 0.14, 27.6), Vector3(-0.4, 7.3, 0), track._glow(Color("5aff90"), 4.5))
-	for k in 24:
-		track._box(gate, Vector3(1.2, 0.02, 1.2), Vector3((0.6 if k % 2 == 0 else -0.6), 0.02, -13.8 + k * 1.2), track._glow(Color.WHITE, 0.9))
+		track._box(gate, Vector3(0.6, 8.0, 0.6), Vector3(0, 4.0, sz * 12.2), track._solid(Color(0.1, 0.11, 0.15)))
+		track._box(gate, Vector3(0.14, 7.6, 0.14), Vector3(-0.4, 4.0, sz * 11.8), track._glow(Color("5aff90"), 4.0))
+	track._box(gate, Vector3(0.6, 1.6, 25.0), Vector3(0, 8.2, 0), track._solid(Color(0.06, 0.07, 0.1)))
+	track._box(gate, Vector3(0.12, 0.14, 24.0), Vector3(-0.4, 7.3, 0), track._glow(Color("5aff90"), 4.5))
+	for k in 20:
+		track._box(gate, Vector3(1.0, 0.02, 1.0), Vector3((0.5 if k % 2 == 0 else -0.5), 0.04, -9.5 + k * 1.0), track._glow(Color.WHITE, 0.9))
 	var gl := Label3D.new()
 	gl.text = "SPRINT  ·  FINISH"
 	gl.font_size = 130
@@ -369,11 +440,12 @@ func _build_fixed() -> void:
 	gl.rotation.y = -PI / 2
 	gate.add_child(gl)
 	add_child(gate)
+	track.put(gate, SPRINT_LEN)
 	_fixed.append({"s": SPRINT_LEN, "node": gate, "kind": "sprint"})
 	for e in EXITS:
 		var ex := Node3D.new()
-		track._box(ex, Vector3(0.8, 8.4, 0.8), Vector3(0, 4.2, 14.0), track._solid(Color(0.1, 0.11, 0.15)))
-		track._box(ex, Vector3(0.6, 0.6, 12.0), Vector3(0, 8.2, 8.5), track._solid(Color(0.1, 0.11, 0.15)))
+		track._box(ex, Vector3(0.8, 8.4, 0.8), Vector3(0, 4.2, 12.2), track._solid(Color(0.1, 0.11, 0.15)))
+		track._box(ex, Vector3(0.6, 0.6, 10.0), Vector3(0, 8.2, 7.6), track._solid(Color(0.1, 0.11, 0.15)))
 		track._box(ex, Vector3(0.2, 2.6, 9.0), Vector3(-0.3, 6.6, 8.0), track._glow(Color(0.1, 0.5, 0.25), 1.2))
 		var el := Label3D.new()
 		el.text = "EXIT  ▶\n" + str(e["name"]).to_upper()
@@ -394,6 +466,7 @@ func _build_fixed() -> void:
 			arrow.material_override = track._glow(Color("5aff90"), 2.4)
 			ex.add_child(arrow)
 		add_child(ex)
+		track.put(ex, float(e["s"]))
 		_fixed.append({"s": float(e["s"]), "node": ex, "kind": "exit"})
 	for rs in RAMPS:
 		var ramp := Node3D.new()
@@ -408,6 +481,7 @@ func _build_fixed() -> void:
 		for k in 3:
 			track._box(ramp, Vector3(0.3, 0.03, 7.6), Vector3(-2.4 + k * 2.0, 0.3 + k * 0.42, 0), track._glow(Color("ffd23a"), 3.0)).rotation.z = 0.21
 		add_child(ramp)
+		track.put(ramp, float(rs))
 		_fixed.append({"s": float(rs), "node": ramp, "kind": "ramp"})
 
 
@@ -521,10 +595,10 @@ func _spawn_thing(x: float) -> void:
 						pick = TRAFFIC[int(a.trim_prefix("--traffic=")) % TRAFFIC.size()]
 			var size := _vehicle(node, pick)
 			add_child(node)
-			_things.append({"kind": kind, "node": node, "x": x, "z": z, "hx": size.x / 2.0 + 0.9, "hz": size.z / 2.0 + 0.55, "v": float(pick["v"])})
+			_things.append({"kind": kind, "node": node, "x": x, "s": fposmod(_s + x, LAP), "z": z, "hx": size.x / 2.0 + 0.9, "hz": size.z / 2.0 + 0.55, "v": float(pick["v"])})
 			return
 	add_child(node)
-	_things.append({"kind": kind, "node": node, "x": x, "z": z})
+	_things.append({"kind": kind, "node": node, "x": x, "s": fposmod(_s + x, LAP), "z": z})
 
 
 func _build_ui() -> void:
@@ -589,7 +663,7 @@ func _build_ui() -> void:
 	_gauge = Control.new()
 	_gauge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_gauge.offset_left = -300
-	_gauge.offset_top = -280
+	_gauge.offset_top = -296
 	_gauge.offset_right = -40
 	_gauge.offset_bottom = -30
 	_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -598,12 +672,18 @@ func _build_ui() -> void:
 	_mom_ui = Control.new()
 	_mom_ui.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_mom_ui.offset_left = -470
-	_mom_ui.offset_top = -378
+	_mom_ui.offset_top = -394
 	_mom_ui.offset_right = -40
-	_mom_ui.offset_bottom = -292
+	_mom_ui.offset_bottom = -308
 	_mom_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mom_ui.draw.connect(_draw_momentum)
 	root.add_child(_mom_ui)
+	_map = Control.new()
+	_map.position = Vector2(30, 150)
+	_map.size = Vector2(250, 160)
+	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map.draw.connect(_draw_map)
+	root.add_child(_map)
 	_radar = Control.new()
 	_radar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_radar.offset_left = -140      # (right of the place plate, in any language)
@@ -613,7 +693,7 @@ func _build_ui() -> void:
 	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar.draw.connect(_draw_radar)
 	root.add_child(_radar)
-	var help := UITheme.label("W / S  throttle and brake     A / D  steer     E  duel a rider / take an exit     R  race events at the start line     T  garage     Esc  menu", 17, Color(0.93, 0.95, 1.0, 0.95))
+	var help := UITheme.label("W / S  throttle and brake     A / D  steer     Space  slide     Shift  turbo     E  duel / exit     R  events     T  garage     H  handling     Esc  menu", 17, Color(0.93, 0.95, 1.0, 0.95))
 	# On a dark strip of its own, so the light trails on the road never run through it.
 	var hb := PanelContainer.new()
 	var hsb := StyleBoxFlat.new()
@@ -640,24 +720,43 @@ func _draw_gauge() -> void:
 	var r := 104.0
 	var a0 := deg_to_rad(150.0)
 	var a1 := deg_to_rad(390.0)
-	var f := clampf((_speed - 10.0) / 60.0, 0.0, 1.0)
+	var f := clampf(_speed / 62.0, 0.0, 1.0)
 	var col := Color("5affd0") if _boost > 0.0 else Color("ff8a3a")
 	_gauge.draw_circle(c, r + 12.0, Color(0.02, 0.03, 0.06, 0.85))
 	_gauge.draw_arc(c, r + 12.0, 0, TAU, 64, Color(col, 0.5), 2.0, true)
-	_gauge.draw_arc(c, r, a0, a1, 48, Color(1, 1, 1, 0.12), 10.0, true)
-	_gauge.draw_arc(c, r, a0, lerpf(a0, a1, f), 48, col, 10.0, true)
+	# Outside: the speed. Inside: the revs across the gear, red at the top of it.
+	_gauge.draw_arc(c, r, a0, a1, 48, Color(1, 1, 1, 0.12), 8.0, true)
+	_gauge.draw_arc(c, r, a0, lerpf(a0, a1, f), 48, col, 8.0, true)
+	var rv := clampf(_me.revs(), 0.0, 1.05) / 1.05
+	_gauge.draw_arc(c, r - 16.0, a0, a1, 48, Color(1, 1, 1, 0.08), 9.0, true)
+	_gauge.draw_arc(c, r - 16.0, lerpf(a0, a1, 0.88), a1, 12, Color(1.0, 0.25, 0.2, 0.35), 9.0, true)
+	_gauge.draw_arc(c, r - 16.0, a0, lerpf(a0, a1, rv), 48, Color("ff5a4a") if rv > 0.88 else Color(1, 1, 1, 0.85), 9.0, true)
 	for i in 13:
 		var a := lerpf(a0, a1, i / 12.0)
 		var d := Vector2(cos(a), sin(a))
-		_gauge.draw_line(c + d * (r - 18.0), c + d * (r - 6.0), Color(1, 1, 1, 0.6), 2.0)
-	var an := lerpf(a0, a1, f)
-	_gauge.draw_line(c, c + Vector2(cos(an), sin(an)) * (r - 24.0), Color.WHITE, 4.0, true)
-	_gauge.draw_circle(c, 7.0, col)
+		_gauge.draw_line(c + d * (r - 6.0), c + d * (r + 5.0), Color(1, 1, 1, 0.6), 2.0)
 	var font := UITheme.title_font()
+	var gear_t := str(_me.gear + 1)
+	var gs := font.get_string_size(gear_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64)
+	_gauge.draw_string(font, c + Vector2(-gs.x / 2.0, 6), gear_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64, Color("ffd166") if _me.shift_t > 0.0 else Color.WHITE)
 	var txt := str(int(_speed * 5.2))
-	var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 46)
-	_gauge.draw_string(font, c + Vector2(-ts.x / 2.0, 62), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 46, Color.WHITE)
-	_gauge.draw_string(UITheme.semi_font(), c + Vector2(-20, 86), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.6))
+	var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 40)
+	_gauge.draw_string(font, c + Vector2(-ts.x / 2.0, 54), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color.WHITE)
+	_gauge.draw_string(UITheme.semi_font(), c + Vector2(-20, 74), "KM/H", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.6))
+	# The turbo: three charges. A slide's own charge shows over it while you hold the slide.
+	var bx := 14.0
+	var by := 236.0
+	var bw := 232.0
+	_gauge.draw_rect(Rect2(bx, by, bw, 12), Color(0.02, 0.03, 0.06, 0.85))
+	var tcol := Color("5affd0") if _turbo >= 30.0 else Color(0.5, 0.6, 0.7)
+	_gauge.draw_rect(Rect2(bx + 2, by + 2, (bw - 4.0) * _turbo / 100.0, 8), tcol)
+	for k in [1, 2, 3]:
+		_gauge.draw_rect(Rect2(bx + bw * 0.3 * k - 1.0, by - 2, 2, 16), Color(1, 1, 1, 0.75))
+	_gauge.draw_string(UITheme.semi_font(), Vector2(bx, by - 6), Loc.t("TURBO"), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tcol)
+	if _me.drift != 0:
+		var dc: Color = [Color(1, 1, 1, 0.6), Color("7cc4ff"), Color("ffb347"), Color("d58cff")][_me.drift_stage]
+		var dk := clampf(_me.drift_t / float(RideBike.STAGE_AT[2]), 0.0, 1.0)
+		_gauge.draw_rect(Rect2(bx, by + 15, bw * dk, 5), dc)
 
 
 ## Momentum: how well you have been riding. It is what you carry into a Turbo Duel.
@@ -694,7 +793,113 @@ func _draw_momentum() -> void:
 ## How the garage left your runner.
 func _my_look() -> Dictionary:
 	var paint := TurboGarage.paint(Profile.color())
-	return {"frame": TurboGarage.frame(), "trail": TurboGarage.trail(paint), "mark": TurboGarage.mark()}
+	# (the six newer frames come painted: they take a coat only when a paint was picked in the garage)
+	return {"frame": TurboGarage.frame(), "trail": TurboGarage.trail(paint), "mark": TurboGarage.mark(), "coat": 0.3 if TurboGarage.has_paint() else 0.0}
+
+
+## Upright and still where it is, for the garage's picture of it.
+func _stand_for_garage() -> void:
+	var was := [_me.v, _me.lean, _me.phi, _me.wheelie, _me.pitch, _me.a_side, _me.beta]
+	_me.lean = 0.0
+	_me.phi = 0.0
+	_me.wheelie = 0.0
+	_me.pitch = 0.0
+	_me.a_side = 0.0
+	_me.beta = 0.0
+	track.place_bike(0, _me, 1.0)
+	var rn := track.rider_node(0)
+	if rn != null:
+		rn.set_meta("lean", 0.0)
+		track.place_bike(0, _me, 1.0)
+	_me.lean = was[1]
+	_me.phi = was[2]
+
+
+## (0.93.0) How the runner answers, set by whoever rides it: kept with the garage.
+const HANDLING := [["grip", "Grip", "How hard it can turn before it runs wide", 0.8, 1.3], ["lean", "Quickness", "How fast it tips into a bend and back", 0.6, 1.6],
+	["help", "Road help", "How much of a bend the road takes for you", 0.0, 0.8], ["drift", "Slide", "How easily it holds a slide", 0.6, 1.5],
+	["cam", "Camera distance", "How far back the view sits", 0.7, 1.5], ["shake", "Camera shake", "How much the view shakes at speed and on a hit", 0.0, 1.5]]
+
+
+func _handling_panel() -> void:
+	if _paused:
+		return
+	_paused = true
+	Sfx.play("select", -4.0)
+	var p := SidePanel.new(Loc.t("HANDLING"), 640.0)
+	_ui.add_child(p)
+	p.closed.connect(func():
+		_paused = false
+		_save())
+	var note := UITheme.label(Loc.t("How your runner answers. Change one thing, ride a few bends, change it again."), 17, UITheme.TEXT_DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	p.body.add_child(note)
+	var first: HSlider = null
+	for h in HANDLING:
+		var key := str(h[0])
+		var title := UITheme.label(Loc.t(str(h[1])), 21, Color.WHITE, UITheme.title_font())
+		p.body.add_child(title)
+		var what := UITheme.label(Loc.t(str(h[2])), 15, UITheme.TEXT_DIM)
+		p.body.add_child(what)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var sl := HSlider.new()
+		sl.min_value = float(h[3])
+		sl.max_value = float(h[4])
+		sl.step = 0.05
+		sl.value = float(RideBike.tune[key])
+		sl.custom_minimum_size = Vector2(380, 30)
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var num := UITheme.label("%d%%" % int(round(float(RideBike.tune[key]) * 100.0)), 19, UITheme.GOLD, UITheme.semi_font())
+		num.custom_minimum_size = Vector2(70, 0)
+		sl.value_changed.connect(func(v: float):
+			RideBike.tune[key] = v
+			num.text = "%d%%" % int(round(v * 100.0)))
+		row.add_child(sl)
+		row.add_child(num)
+		p.body.add_child(row)
+		if first == null:
+			first = sl
+	var reset := Button.new()
+	reset.text = Loc.t("Back to how it was built")
+	reset.custom_minimum_size = Vector2(0, 46)
+	reset.pressed.connect(func():
+		RideBike.tune = {"grip": 1.0, "lean": 1.0, "help": 0.35, "drift": 1.0, "cam": 1.0, "shake": 1.0}
+		p.close()
+		_handling_panel.call_deferred())
+	p.body.add_child(reset)
+	if first != null:
+		first.grab_focus.call_deferred()
+
+
+## The ring from above, with everyone on it.
+func _draw_map() -> void:
+	var c := track.circ
+	if c == null:
+		return
+	var size := _map.size
+	var mn := Vector2(-410.0, -10.0)
+	var span := Vector2(950.0, 565.0)
+	var k := minf((size.x - 16.0) / span.x, (size.y - 16.0) / span.y)
+	var at := func(p: Vector3) -> Vector2: return Vector2(8.0 + (p.x - mn.x) * k, 8.0 + (p.z - mn.y) * k)
+	_map.draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.07, 0.6))
+	var cols := {"satellite": Color("ff8a3a"), "tunnel": Color("8a8f9c"), "bridge": Color("5affd0"), "tops": Color("7cc4ff")}
+	var i := 0
+	while i < c.count:
+		var j := (i + 10) % c.count
+		_map.draw_line(at.call(c.pts[i]), at.call(c.pts[j]), Color(cols[_zone_at(i * RideCircuit.STEP)[2]], 0.85), 3.0, true)
+		i += 10
+	_map.draw_circle(at.call(c.pts[0]), 3.5, Color.WHITE)
+	for e in EXITS:
+		_map.draw_circle(at.call(c.at(float(e["s"]), 14.0)), 3.0, Color("5aff90"))
+	for r in _riders:
+		if float(r["x"]) < -2000.0:
+			continue
+		var key := str(r["info"]["key"])
+		_map.draw_circle(at.call(c.at((r["bike"] as RideBike).s)), 3.6, Color("5affa0") if _beaten.has(key) else Color("ffd166"))
+	var me: Vector2 = at.call(c.at(_me.s))
+	_map.draw_circle(me, 6.0, Color.WHITE)
+	_map.draw_circle(me, 4.2, Profile.color())
 
 
 ## The whole ring as a strip: its stretches, the start line, exits, ramps, you and the riders.
@@ -713,15 +918,30 @@ func _draw_radar() -> void:
 		_radar.draw_string(font, Vector2(ex - 16, 30), "EXIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("5aff90"))
 	for rs in RAMPS:
 		_radar.draw_circle(Vector2(float(rs) / LAP * w, 43.5), 3.0, Color("ffd23a"))
+	var taken := [[], []]          # the stretch of each row of names already written on
 	for r in _riders:
+		if r.get("out", false):
+			continue
 		var rs2: float = fposmod(_s + float(r["x"]), LAP)
 		var key := str(r["info"]["key"])
 		var col := Color("5affa0") if _beaten.has(key) else Color("ffd166")
 		var px := rs2 / LAP * w
-		_radar.draw_circle(Vector2(px, 43.5), 6.0, col)
+		_radar.draw_circle(Vector2(px, 43.5), 5.0 if _race != "" else 6.0, col)
+		if _race != "":
+			continue                 # racing: a pack is dots, and the names would be a smudge
 		var short := str(Characters.get_char(key).get("short", key))
 		var ts := font.get_string_size(short, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
-		_radar.draw_string(font, Vector2(px - ts.x / 2.0, 70 if int(r["index"]) % 2 == 0 else 84), short, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		# A name goes on the first row with room for it; with no room on either it is left out.
+		for row in 2:
+			var free := true
+			for span in taken[row]:
+				if px + ts.x / 2.0 + 4.0 > float(span[0]) and px - ts.x / 2.0 - 4.0 < float(span[1]):
+					free = false
+					break
+			if free:
+				(taken[row] as Array).append([px - ts.x / 2.0, px + ts.x / 2.0])
+				_radar.draw_string(font, Vector2(px - ts.x / 2.0, 70 if row == 0 else 84), short, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+				break
 	var me := fposmod(_s, LAP) / LAP * w
 	_radar.draw_circle(Vector2(me, 43.5), 9.0, Color.WHITE)
 	_radar.draw_circle(Vector2(me, 43.5), 6.5, Profile.color())
@@ -741,175 +961,392 @@ func _apply_zone() -> void:
 		track.set_zone(str(zn[2]))
 		Sfx.play("whoosh", -6.0, 0.8)
 		# Inside the tunnel the engine booms back off the walls.
-		Sfx.ambience("tunnel" if "tunnel" in str(zn[2]) else "engine", -13.0 if "tunnel" in str(zn[2]) else -14.0)
+		Sfx.ambience("tunnel" if "tunnel" in str(zn[2]) else "", -15.0)
 	if _zone_l:
 		_zone_l.text = Loc.t(str(zn[3]))
 
 
 ## How hard the ring bends here: positive pushes you toward the left edge.
 func _curve_at(s: float) -> float:
-	var m := fposmod(s, LAP) / LAP
-	return sin(m * TAU * 3.0) * 0.55 + sin(m * TAU * 7.0 + 1.3) * 0.2
+	return track.circ.bend(s) if track != null and track.circ != null else 0.0
 
 
+## Behind the runner and a little above, where it trails in a bend: the runner sits toward the
+## inside of the picture and the eye is drawn to the road coming. It drops back and widens with
+## speed, tips with the lean, and shakes on a boost or a hit.
 func _place_camera(w: float) -> void:
-	var c := _curve_at(_s)
+	var f := track.frame_at(_me.s, _me.d, _me.y)
 	if _eye != "":
 		var e := _eye.split(",")
-		_cam.position = Vector3(float(e[0]), float(e[1]), _z + float(e[2]))
-		_cam.look_at(Vector3(float(e[3]) if e.size() > 3 else 0.0, 0.9, _z + (float(e[4]) if e.size() > 4 else 0.0)), Vector3.UP)
+		_cam.global_position = f * Vector3(float(e[0]), float(e[1]), float(e[2]))
+		_cam.look_at(f * Vector3(float(e[3]) if e.size() > 3 else 0.0, 0.9, float(e[4]) if e.size() > 4 else 0.0), Vector3.UP)
 		_cam.fov = float(e[5]) if e.size() > 5 else 58.0
 		return
-	# Low and close behind the runner, the way a racing game sits: the runner fills a fifth of
-	# the picture and the road rushes under the lens. The view drops back and widens with speed.
-	var want := Vector3(-5.3 - _speed * 0.022, 2.05 + _y * 0.6, _z * 0.9 + c * 1.1)
-	_cam.position = _cam.position.lerp(want, w)
-	_cam.look_at(Vector3(11.0, 1.3 + _y * 0.5, _z * 0.95 - c * 5.0), Vector3.UP)
-	_cam.rotation.z = lerpf(_cam.rotation.z, -c * 0.11 - _vz * 0.006, clampf(w, 0.0, 1.0))
-	_cam.fov = lerpf(_cam.fov, minf(80.0, 62.0 + (_speed - 28.0) * 0.5 + (6.0 if _boost > 0.0 else 0.0)), clampf(w * 0.5, 0.0, 1.0))
-	if _boost > 0.0 or _stun > 0.0:
-		_cam.h_offset = randf_range(-0.03, 0.03)
-		_cam.v_offset = randf_range(-0.03, 0.03)
-	else:
-		_cam.h_offset = 0.0
-		_cam.v_offset = 0.0
+	var k := float(RideBike.tune["cam"])
+	var head := f.basis * Basis(Vector3.UP, -_me.phi * 0.6)
+	var up := Vector3.UP.lerp(f.basis.y, 0.6).normalized()
+	var back := (4.2 + _speed * 0.02 - _me.brake * 0.5 + (0.6 if _me.boost > 0.0 else 0.0)) * k
+	# (high enough that the road ahead shows over the rider's head: that is where you look)
+	var want := f.origin - head.x * back + up * (1.9 + _speed * 0.011) * k      # (lower at a standstill, so the whole runner is in the picture on the grid)
+	_cam_at = want if w >= 1.0 or _cam_at == Vector3.ZERO else _cam_at.lerp(want, clampf(w * 1.5, 0.0, 1.0))
+	# (never left behind: at top speed a camera that trails is twice as far back, and the runner was a
+	# speck in the middle of the picture. It may hang back a little under a boost, no more.)
+	var off := _cam_at - f.origin
+	var reach := back * 1.04 + 0.5 + (0.5 if _me.boost > 0.0 and _me.boost_age < 0.6 else 0.0)
+	if off.length() > reach:
+		_cam_at = f.origin + off.normalized() * reach
+	var ahead := track.circ.at(_me.s + 13.0 + _speed * 0.3, _me.d * 0.85, 1.1 + _me.y * 0.5)
+	_cam_look = ahead if w >= 1.0 or _cam_look == Vector3.ZERO else _cam_look.lerp(ahead, clampf(w * 2.2, 0.0, 1.0))
+	_shake = maxf(0.0, _shake - get_process_delta_time() * 2.6)
+	var sh := float(RideBike.tune["shake"]) * (_shake * 0.22 + (0.03 if _me.boost > 0.0 else 0.0) + clampf((_speed - 44.0) / 300.0, 0.0, 0.03))
+	_cam.global_position = _cam_at + Vector3(randf_range(-sh, sh), randf_range(-sh, sh), randf_range(-sh, sh))
+	_cam.look_at(_cam_look, up)
+	var lean_shown := 0.0
+	var rn := track.rider_node(0)
+	if rn != null:
+		lean_shown = float(rn.get_meta("lean", 0.0))
+	_cam.rotate_object_local(Vector3.BACK, -lean_shown * 0.3)
+	_cam.fov = lerpf(_cam.fov, clampf(58.0 + (_speed - 20.0) * 0.32 + (6.0 if _me.boost > 0.0 else 0.0) - _me.brake * 3.0, 56.0, 80.0), clampf(w * 0.6, 0.0, 1.0))
+	_cam.h_offset = 0.0
+	_cam.v_offset = 0.0
+
+
+## A boost from the road, a slipstream or a slide.
+func _kick(secs: float) -> void:
+	_me.boost = maxf(_me.boost, secs)
+	_me.boost_age = 0.0
+	_boost = _me.boost
+
+
+func _fill(amount: float) -> void:
+	_turbo = clampf(_turbo + amount, 0.0, 100.0)
+
+
+## The bars: [throttle, brake, steer, slide, turbo pressed just now].
+## A stick or trigger, whichever controller it is on (the one furthest from rest wins).
+func _axis(axis: int) -> float:
+	var out := 0.0
+	for dev in Input.get_connected_joypads():
+		var v := Input.get_joy_axis(dev, axis)
+		if absf(v) > absf(out):
+			out = v
+	return out
+
+
+func _bars(delta: float) -> Array:
+	# (keys and triggers only: the stick steers, and pulling it back in a bend must not brake)
+	var t := 1.0 if _dev_throttle else 0.0
+	var b := 0.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Pad.held(JOY_BUTTON_DPAD_UP):
+		t = 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Pad.held(JOY_BUTTON_DPAD_DOWN):
+		b = 1.0
+	t = maxf(t, _axis(JOY_AXIS_TRIGGER_RIGHT))
+	b = maxf(b, _axis(JOY_AXIS_TRIGGER_LEFT))
+	# Keys are all or nothing, so they are eased in: a tap is a nudge, held it goes all the way over.
+	var key := 0.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Pad.held(JOY_BUTTON_DPAD_RIGHT):
+		key += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Pad.held(JOY_BUTTON_DPAD_LEFT):
+		key -= 1.0
+	var rate := 7.5 if key == 0.0 else (9.0 if signf(key) != signf(_key_x) and _key_x != 0.0 else 4.2)
+	_key_x = move_toward(_key_x, key, delta * rate)
+	var x := _key_x
+	var jx := _axis(JOY_AXIS_LEFT_X)
+	if absf(jx) > 0.12:
+		x = signf(jx) * pow((absf(jx) - 0.12) / 0.88, 1.4)
+	# (not B: on a pad B is "back", and it took you out of the ride in the middle of a bend)
+	var slide := Input.is_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_RIGHT_SHOULDER)
+	var held := Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_F) or Pad.held(JOY_BUTTON_LEFT_SHOULDER)
+	var press := held and not _boost_held
+	_boost_held = held
+	if _test_on:
+		# The autopilot rides like the others do.
+		_auto.pace = 60.0
+		_auto.skill = 0.9
+		var auto: Array = _auto.drive(delta, _me, track.circ, _others_for(_me, -1), [], true)
+		t = auto[0]
+		b = auto[1]
+		x = auto[2]
+		_auto.lane = _test_z
+		slide = false
+		press = _turbo >= 30.0
+		if "--ride-boost" in OS.get_cmdline_user_args():
+			_turbo = 100.0        # dev: a boost whenever one ends, for a picture of the fire
+		if "--ride-slide" in OS.get_cmdline_user_args():
+			# Dev: the autopilot slides the tight bends, for a picture of it.
+			var bend := track.circ.bend(_me.s + 6.0)
+			if absf(bend) > 1.0 / 95.0 and _me.v > 20.0:
+				var side := signf(bend)
+				slide = true
+				t = 0.8
+				b = 0.0
+				x = side * 0.6 if _me.drift == 0 else side * clampf(0.3 - side * _me.d * 0.16 - side * _me.phi * 1.4, -1.0, 1.0)
+	return [clampf(t, 0.0, 1.0), clampf(b, 0.0, 1.0), clampf(x, -1.0, 1.0), slide, press]
+
+
+var _auto := RideAI.new()
+var _dev_throttle := false
+
+
+## What a rider has to mind: [how far ahead along the ring, where across, how fast] for everything
+## within reach of `bk` (you, the other riders, the traffic). `skip`: its own place in _riders.
+func _others_for(bk: RideBike, skip: int) -> Array:
+	var out: Array = []
+	if skip >= 0:
+		var g0 := RideCircuit.gap(bk.s, _me.s)
+		if absf(g0) < 70.0:
+			out.append([g0, _me.d, _me.v])
+	for k in _riders.size():
+		if k == skip:
+			continue
+		var ob: RideBike = _riders[k]["bike"]
+		var g := RideCircuit.gap(bk.s, ob.s)
+		if absf(g) < 70.0:
+			out.append([g, ob.d, ob.v])
+	for th in _things:
+		if str(th["kind"]) == "hauler":
+			var g2 := RideCircuit.gap(bk.s, float(th["s"]))
+			if absf(g2) < 80.0:
+				out.append([g2, float(th["z"]), float(th.get("v", 0.0))])
+	return out
 
 
 func _process(delta: float) -> void:
 	if _paused:
+		if _audio != null:
+			_audio.update(_me, delta, true)
 		return
+	delta = minf(delta, 0.05)
 	_t += delta
-	# Controls: throttle, brake, steer.
-	var throttle := Input.get_action_strength("ui_up") - Input.get_action_strength("ui_down")
-	if Input.is_key_pressed(KEY_W):
-		throttle = 1.0
-	elif Input.is_key_pressed(KEY_S):
-		throttle = -1.0
-	throttle += Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
-	var steer := Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
-	if Input.is_key_pressed(KEY_D):
-		steer = 1.0
-	elif Input.is_key_pressed(KEY_A):
-		steer = -1.0
-	var jx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-	if absf(jx) > 0.2:
-		steer = jx
-	if _test_on:
-		throttle = 1.0
-		steer = clampf((_test_z - _z) * 0.6, -1.0, 1.0)
-	throttle = clampf(throttle, -1.0, 1.0)
-	_boost = maxf(0.0, _boost - delta)
-	_stun = maxf(0.0, _stun - delta)
-	var top := (56.0 if _boost > 0.0 else 46.0) + TurboGarage.top_bonus()
-	var cruise := 30.0
-	var goal := cruise + throttle * (top - cruise if throttle > 0.0 else 16.0)
-	if _boost > 0.0:
-		goal = top + 8.0
-	if _stun > 0.0:
-		goal = 16.0
+	# Put somewhere else from outside (a race's grid, back from a duel, a test)?
+	if _last.is_empty():
+		_me.s = fposmod(_s, LAP)
+		_me.d = _z
+		_me.v = _speed
+	else:
+		if _s != float(_last["s"]):
+			_me.s = fposmod(_s, LAP)
+			_me.phi = 0.0
+			_cam_at = Vector3.ZERO
+			_cam_look = Vector3.ZERO
+		if _z != float(_last["z"]):
+			_me.d = _z
+		if _speed != float(_last["v"]):
+			_me.v = _speed
+		if _boost != float(_last["boost"]):
+			_me.boost = _boost
+			if _boost > 0.0:
+				_me.boost_age = 0.0
+		if _stun != float(_last["stun"]):
+			_me.stun = _stun
+	_me.top = 46.0 + TurboGarage.top_bonus()
+	_me.grip = TurboGarage.grip()
+	_me.crash_k = TurboGarage.crash()
+	# ---- you
+	var bars := _bars(delta)
 	if _race == "count":
-		goal = 0.0
-		_speed = move_toward(_speed, 0.0, delta * 60.0)
-	_speed = move_toward(_speed, goal, delta * (30.0 if _boost > 0.0 else (14.0 if goal > _speed else 22.0)))
-	# The ring bends: the faster you go, the harder it carries you to the outside.
-	var c := _curve_at(_s)
-	var airborne := _y > 0.02
-	var grip := TurboGarage.grip()
-	_vz = lerpf(_vz, steer * (11.0 * grip if not airborne else 4.0) - c * _speed * 0.05 / grip, clampf(delta * 6.0 * grip, 0.0, 1.0))
-	_z = clampf(_z + _vz * delta, -LANE * 2.5, LANE * 2.5)
-	var scraping := absf(_z) >= LANE * 2.48 and _speed > 30.0
-	track.scrape(0, scraping)
-	if scraping:
-		_speed -= delta * 14.0      # scraping the barrier
+		_me.v = move_toward(_me.v, 0.0, delta * 60.0)
+		_me.phi = lerpf(_me.phi, 0.0, clampf(delta * 6.0, 0.0, 1.0))
+		_me.step(delta, track.circ, 0.0, 0.0, 0.0, false)
+		_me.throttle = bars[0]      # (heard: you can rev it on the line)
+	else:
+		if bool(bars[4]) and _turbo >= 30.0 and _me.stun <= 0.0:
+			_fill(-30.0)
+			_kick(2.3 + TurboGarage.boost_bonus())
+			if not Sfx.play_own("ride_turbo", -1.0):
+				Sfx.play("whoosh", -2.0, 1.2)
+			_pop("TURBO!", Color("5affd0"))
+			_shake = maxf(_shake, 0.5)
+			Pad.rumble(0.5, 0.8, 0.35)
+			_lines.kick(0.8)
+		_me.step(delta, track.circ, bars[0], bars[1], bars[2], bars[3])
+	for ev in _me.events:
+		match str(ev):
+			"slide":
+				_audio.shot("ride_slide", -6.0)
+			"stage1":
+				Sfx.play_or("ride_stage", "coin", -7.0, 1.0)
+			"stage2":
+				Sfx.play_or("ride_stage", "coin", -5.0, 1.18)
+			"stage3":
+				Sfx.play_or("ride_stage", "special", -3.0, 1.38)
+			"burst1", "burst2", "burst3":
+				var lvl := int(str(ev).right(1))
+				_fill([0.0, 8.0, 16.0, 26.0][lvl])
+				_gain([0.0, 4.0, 8.0, 14.0][lvl])
+				if not Sfx.play_own("ride_burst", -5.0 + 1.5 * lvl, 0.92 + 0.08 * lvl):
+					Sfx.play("whoosh", -3.0, 1.2 + 0.15 * lvl)
+				_pop(["", "DRIFT BOOST", "DRIFT BOOST x2", "DRIFT BOOST x3"][lvl], [Color.WHITE, Color("7cc4ff"), Color("ffb347"), Color("d58cff")][lvl])
+				_lines.kick(0.4 + 0.2 * lvl)
+				_shake = maxf(_shake, 0.25 + 0.12 * lvl)
+				Pad.rumble(0.4, 0.5, 0.2 + 0.08 * lvl)
+			"crash":
+				if not Sfx.play_own("ride_crash", -1.0):
+					Sfx.play("impact", -2.0, 0.7)
+				_gain(-18.0 * TurboGarage.crash())
+				_shake = maxf(_shake, 1.0)
+				Pad.rumble(1.0, 1.0, 0.45)
+				_combo = 0
+			"wall":
+				_audio.shot("ride_wall", -5.0, randf_range(0.9, 1.15))
+				_shake = maxf(_shake, 0.4)
+				Pad.rumble(0.6, 0.3, 0.15)
+			"land":
+				if not Sfx.play_own("ride_land", -5.0):
+					Sfx.play("impact", -8.0, 1.3)
+				_shake = maxf(_shake, 0.45)
+				Pad.rumble(0.3, 0.6, 0.2)
+				_fill(6.0)
+	_s = _me.s
+	_z = _me.d
+	_speed = _me.v
+	_y = _me.y
+	_vy = _me.vy
+	_vz = _me.v * sin(_me.phi)
+	_boost = _me.boost
+	_stun = _me.stun
+	_dist += _me.ds
+	if _me.scraping != 0:
 		_gain(-delta * 9.0)
+		Pad.rumble(0.25, 0.1, 0.08)
 	# Momentum drains slowly by itself, faster if you crawl: it has to be kept up.
 	if _race == "":
 		_gain(-delta * (0.7 if _speed >= 30.0 else 3.0))
-	# Ramps and gravity.
-	if airborne or _vy > 0.0:
-		_vy -= 22.0 * delta
-		_y += _vy * delta
-		if _y <= 0.0:
-			_y = 0.0
-			_vy = 0.0
-			Sfx.play("impact", -8.0, 1.3)
-	_s += _speed * delta
-	_dist += _speed * delta
-	track.curve = c
-	track.target_speed = _speed
-	track.speed = lerpf(track.speed, _speed, clampf(delta * 6.0, 0.0, 1.0))
-	track.place_rider(0, Vector3(0, _y, _z), -_vz * 0.035)
-	if not _corner.is_empty():
-		_corner_tick(delta)
-	track.set_tuck(0, 1.0 if _boost > 0.0 or _tuck_test else clampf((_speed - 45.0) / 40.0, 0.0, 0.5))
-	# Tail lights ahead, for the wet road to mirror.
-	var lights: Array = []
-	for th in _things:
-		if str(th["kind"]) == "hauler" and float(th["x"]) > -12.0 and float(th["x"]) < 95.0 and lights.size() < 5:
-			lights.append([Vector3(float(th["x"]) - float(th.get("hx", 3.0)) + 0.8, 0, float(th["z"])), Color(1.0, 0.18, 0.12), 1.5])
-	track.set_lights(lights)
+	track.place_bike(0, _me, delta)
+	track.scrape(0, _me.scraping != 0)
+	track.boost_fx(0, clampf(_me.boost / 0.35, 0.0, 1.0))
+	track.tyre_fx(0, _me.slip > 0.4 and not _me.airborne(), (_me.drift_stage + 1 if _me.drift != 0 and not _me.airborne() else 0))
+	track.set_tuck(0, 1.0 if _boost > 0.0 or _tuck_test else clampf((_speed - 38.0) / 16.0, 0.0, 0.7))
+	# Rubber on the road under a sliding tyre.
+	var rn := track.rider_node(0)
+	if rn != null and _me.slip > 0.3 and not _me.airborne():
+		var rear: Vector3 = rn.global_transform * Vector3(-0.84, 0.0, 0.0)
+		if _mark_from != Vector3.INF and rear.distance_to(_mark_from) > 0.5:
+			track.mark((rear + _mark_from) * 0.5, rear - _mark_from, rn.global_transform.basis.y, rear.distance_to(_mark_from) + 0.1, _me.slip)
+			_mark_from = rear
+		elif _mark_from == Vector3.INF:
+			_mark_from = rear
+	else:
+		_mark_from = Vector3.INF
 	_apply_zone()
 	_tick_race(delta)
-	# Other riders hold their own pace and wander between lanes.
+	if not _corner.is_empty():
+		_corner_tick(delta)
+	# ---- the other riders
 	_near = -1
 	var best := 99.0
-	for r in _riders:
+	for k in _riders.size():
+		var r: Dictionary = _riders[k]
 		var info: Dictionary = r["info"]
-		var pace := float(info["pace"])
+		var bk: RideBike = r["bike"]
+		var ai: RideAI = r["ai"]
+		var h: Node3D = track.rider_node(int(r["index"]))
+		if float(r["x"]) != float(r.get("x_was", r["x"])) or not r.has("x_was"):
+			bk.s = fposmod(_me.s + float(r["x"]), LAP)
+			bk.phi = 0.0
+		if float(r["z"]) != float(r.get("z_was", r["z"])):
+			bk.d = float(r["z"])
+		if _mode == "trial" and _race in ["count", "on", "done"]:
+			# A time trial is ridden alone.
+			r["x"] = -3000.0
+			r["x_was"] = -3000.0
+			if h != null:
+				h.visible = false
+			continue
+		if h != null:
+			h.visible = true
 		var racing_me: bool = not _corner.is_empty() and _corner["r"] == r
-		if racing_me:
-			pace = _speed      # (racing you to the first corner: _corner_tick moves them)
-		elif _race == "count":
-			pace = _speed
-		elif _race == "on":
+		var pace := float(info["pace"])
+		if _race == "on":
 			# Racing: their own top speed, easing off a little when far ahead, pushing when behind.
-			pace = float(info["race"]) + clampf(-float(r["x"]) * 0.02, -3.0, 3.5)
+			pace = float(info["race"]) + 1.0 + clampf((_race_d - float(r["race_d"])) * 0.02, -3.0, 3.5)
 			if r.get("out", false):
 				pace = 18.0        # put out: they sit up and roll
+		elif racing_me:
+			pace = float(_corner["pace"])
+		if _race == "count" or (racing_me and float(_corner["count"]) > 0.0):
+			# Held on the line (or beside you, waiting for the word).
+			if racing_me:
+				bk.s = fposmod(_me.s + 1.5, LAP)
+				bk.v = _me.v
 			else:
-				r["race_d"] = float(r["race_d"]) + pace * delta
-		if _mode == "trial" and _race in ["count", "on", "done"]:
-			r["x"] = -3000.0       # a time trial is ridden alone
-		r["x"] = float(r["x"]) + (pace - _speed) * delta
-		track.set_rev(int(r["index"]), pace / 50.0)
-		if _race == "":
-			if float(r["x"]) > LAP / 2.0:
-				r["x"] = float(r["x"]) - LAP
-			elif float(r["x"]) < -LAP / 2.0:
-				r["x"] = float(r["x"]) + LAP
-		r["lane_t"] = float(r["lane_t"]) + delta
-		var want_z: float = LANE * float(int(float(r["lane_t"]) / 7.0 + int(r["index"])) % 5 - 2)
-		var before: float = r["z"]
-		r["z"] = move_toward(before, want_z, delta * 2.2)
-		track.place_rider(int(r["index"]), Vector3(clampf(float(r["x"]), -400.0, 400.0), 0, float(r["z"])), -(float(r["z"]) - before) / maxf(delta, 0.001) * 0.035)
-		var d := Vector2(float(r["x"]), float(r["z"]) - _z).length()
-		if _race == "" and absf(float(r["x"])) < 7.0 and absf(float(r["z"]) - _z) < LANE * 1.4 and d < best:
+				bk.v = 0.0
+			bk.phi = 0.0
+			bk.lean = 0.0
+			bk.ds = 0.0
+		else:
+			ai.pace = pace
+			bk.top = maxf(pace + 2.0, 32.0)
+			var inp: Array = ai.drive(delta, bk, track.circ, _others_for(bk, k), [RideCircuit.gap(bk.s, _me.s), _me.d, _me.v], _race == "on" or racing_me)
+			bk.step(delta, track.circ, inp[0], inp[1], inp[2], inp[3])
+			if _race == "on" and not r.get("out", false):
+				r["race_d"] = float(r["race_d"]) + bk.ds
+		r["x"] = RideCircuit.gap(_me.s, bk.s)
+		r["z"] = bk.d
+		r["x_was"] = r["x"]
+		r["z_was"] = r["z"]
+		track.place_bike(int(r["index"]), bk, delta)
+		track.set_rev(int(r["index"]), 0.2 + 0.8 * bk.revs())
+		if h != null and track.cam != null:
+			# The name over a rider keeps its size on the screen when they are close (it was a billboard
+			# across half the picture when one drew alongside), and steps aside for a race.
+			var away := h.global_position.distance_to(track.cam.global_position)
+			(r["tag"] as Label3D).pixel_size = 0.006 * clampf(away / 14.0, 0.3, 1.0)
+			(r["tag"] as Label3D).modulate.a = (0.55 if _race != "" else 1.0) * clampf((away - 2.5) / 3.0, 0.0, 1.0)
+		track.set_tuck(int(r["index"]), clampf((bk.v - 38.0) / 16.0, 0.0, 0.7))
+		track.boost_fx(int(r["index"]), clampf(bk.boost / 0.35, 0.0, 1.0))
+		# Rubbing: two runners in the same place push each other apart.
+		var gx: float = r["x"]
+		var gz: float = bk.d - _me.d
+		if absf(gx) < 2.3 and absf(gz) < 1.15 and not _me.airborne():
+			var push := (1.15 - absf(gz)) * 0.5
+			var dir := signf(gz) if absf(gz) > 0.01 else 1.0
+			bk.d += dir * push
+			_me.d -= dir * push
+			_z = _me.d
+			if absf(gx) < 1.6:
+				var mid := (_me.v + bk.v) * 0.5
+				_me.v = lerpf(_me.v, mid, 0.2)
+				bk.v = lerpf(bk.v, mid, 0.2)
+				_speed = _me.v
+			if _shake < 0.2:
+				_shake = 0.3
+				Pad.rumble(0.5, 0.2, 0.12)
+				_audio.shot("ride_wall", -9.0, 1.3)
+		var d := Vector2(gx, gz).length()
+		if _race == "" and absf(gx) < 7.0 and absf(gz) < LANE * 1.4 and d < best:
 			best = d
-			_near = _riders.find(r)
-	# Ring furniture slides past at its own place on the loop.
+			_near = k
+	# ---- what stands on the ring
 	_exit = -1
 	for fx in _fixed:
-		var rel := fposmod(float(fx["s"]) - _s + LAP / 2.0, LAP) - LAP / 2.0
+		var rel := RideCircuit.gap(_me.s, float(fx["s"]))
 		var node: Node3D = fx["node"]
-		node.visible = absf(rel) < 220.0 and (fx["kind"] != "sprint" or (_mode == "sprint" and _race != ""))
-		node.position.x = rel
+		node.visible = absf(rel) < 340.0 and (fx["kind"] != "sprint" or (_mode == "sprint" and _race != ""))
 		if fx["kind"] == "ramp" and absf(rel) < 3.6 and absf(_z) < 3.6 and _y < 0.3 and _speed > 24.0:
-			_vy = 6.5 + _speed * 0.09
-			_y = 0.31
-			Sfx.play("whoosh", -2.0, 1.5)
+			_me.jump(6.5 + _speed * 0.09)
+			Sfx.play_or("ride_jump", "whoosh", -2.0, 1.0)
 			_gain(5.0)
+			_fill(8.0)
 			Collection.dp += 5
-		elif fx["kind"] == "exit" and rel > -70.0 and rel < 60.0 and _z > LANE * 1.55 and _race == "":
+		elif fx["kind"] == "exit" and rel > -60.0 and rel < 70.0 and _z > LANE * 1.55 and _race == "":
 			_exit = EXITS.find(EXITS.filter(func(e): return is_equal_approx(float(e["s"]), float(fx["s"])))[0])
-	# Things on the road.
-	for th in _things:
-		if not th.get("pin", false):
-			th["x"] = float(th["x"]) - (_speed - float(th.get("v", 0.0))) * delta
+	# ---- things on the road
+	var lights: Array = []
+	for th in _things.duplicate():
+		if th.get("pin", false):
+			th["s"] = fposmod(_me.s + float(th["x"]), LAP)
+		else:
+			th["s"] = fposmod(float(th["s"]) + float(th.get("v", 0.0)) * delta, LAP)
+			th["x"] = RideCircuit.gap(_me.s, float(th["s"]))
 		var tnode: Node3D = th["node"]
-		tnode.position = Vector3(float(th["x"]), 0, float(th["z"]))
+		track.put(tnode, float(th["s"]), float(th["z"]))
 		if th["kind"] == "chip":
-			tnode.rotation.y += delta * 3.0
-		if float(th["x"]) < -40.0:
+			th["spin"] = float(th.get("spin", 0.0)) + delta * 3.0
+			tnode.rotate_object_local(Vector3.UP, float(th["spin"]))
+		tnode.visible = absf(float(th["x"])) < 330.0
+		if float(th["x"]) < -40.0 or float(th["x"]) > 420.0:
 			_recycle(th)
 			continue
 		var hit_x: float = float(th.get("hx", 3.6 if th["kind"] != "chip" else 1.6))
@@ -928,8 +1365,9 @@ func _process(delta: float) -> void:
 							Collection.dp += 5 * _combo
 							Sfx.play("coin", -8.0, 1.0 + 0.1 * _combo)
 							_pop(Loc.t("BOOST CHAIN x%d  +%d") % [_combo, 5 * _combo], Color("5affd0"))
-					_boost = 2.6 + minf(1.2, 0.3 * _combo) + TurboGarage.boost_bonus()
-					_gain(6.0 + 3.0 * minf(_combo, 4.0))
+						_gain(6.0 + 3.0 * minf(_combo, 4.0))
+						_shake = maxf(_shake, 0.3)
+					_kick(2.6 + minf(1.2, 0.3 * _combo) + TurboGarage.boost_bonus())
 				"chip":
 					_chips += 1
 					Collection.dp += 15
@@ -937,18 +1375,27 @@ func _process(delta: float) -> void:
 					_save()
 					Sfx.play_or("star_chip", "coin", -3.0)
 					_gain(4.0)
+					_fill(5.0)
 					Router.toast(Loc.t("Star Chip!  +15 Duel Points  (%d on this road)") % _chips)
 					_recycle(th)
 				"hauler":
 					if _stun <= 0.0:
-						Sfx.play("impact", -2.0, 0.7)
-						_stun = 1.2 * TurboGarage.crash()
+						_me.knock(signf(_z - float(th["z"]) + 0.01), TurboGarage.crash())
+						_me.v = minf(_me.v, maxf(18.0, float(th.get("v", 0.0))))
+						if not Sfx.play_own("ride_crash", -1.0):
+							Sfx.play("impact", -2.0, 0.7)
 						_gain(-28.0 * TurboGarage.crash())
-						_boost = 0.0
-						_speed = minf(_speed, 18.0)
-						_z += signf(_z - float(th["z"]) + 0.01) * 2.4
+						_shake = 1.0
+						_combo = 0
+						Pad.rumble(1.0, 1.0, 0.5)
+		if str(th["kind"]) == "hauler" and float(th["x"]) > -12.0 and float(th["x"]) < 95.0 and lights.size() < 5:
+			lights.append(th)
 	_tricks(delta)
 	_place_camera(clampf(delta * 5.0, 0.0, 1.0))
+	if _audio != null:
+		_audio.tunnel = "tunnel" in track.zone
+		_audio.update(_me, delta)
+	_last = {"s": _s, "z": _z, "v": _speed, "boost": _boost, "stun": _stun}
 	# Prompts.
 	var at_start := fposmod(_s, LAP) > LAP - 90.0 or fposmod(_s, LAP) < 12.0
 	if _race == "on":
@@ -978,6 +1425,8 @@ func _process(delta: float) -> void:
 	_gauge.queue_redraw()
 	_radar.queue_redraw()
 	_mom_ui.queue_redraw()
+	if _map != null:
+		_map.queue_redraw()
 
 
 ## A short shout in the middle of the screen: SLIPSTREAM, NEAR MISS.
@@ -1004,7 +1453,8 @@ func _tricks(delta: float) -> void:
 	_draft = _draft + delta if drafting else maxf(0.0, _draft - delta * 2.0)
 	if _draft > 1.3:
 		_draft = 0.0
-		_boost = maxf(_boost, 1.8 + TurboGarage.boost_bonus())
+		_kick(1.8 + TurboGarage.boost_bonus())
+		_fill(14.0)
 		_gain(12.0)
 		_lines.kick(0.7)
 		Sfx.play("whoosh", -3.0, 1.4)
@@ -1015,30 +1465,14 @@ func _tricks(delta: float) -> void:
 		var gap := absf(float(th["z"]) - _z)
 		if absf(float(th["x"])) < 3.0 and gap >= 1.9 and gap < 3.3 and _speed > 38.0 and _stun <= 0.0:
 			th["missed"] = true
-			_boost = maxf(_boost, 1.0)
+			_kick(1.0)
+			_fill(12.0)
 			_gain(10.0)
 			Collection.dp += 5
 			_lines.kick(0.5)
 			Sfx.play("coin", -8.0, 1.4)
 			_pop("NEAR MISS  +5", Color("ffd23a"))
-	# Exhaust flame while a boost is burning.
-	if _flame == null and track.rider_node(0):
-		_flame = MeshInstance3D.new()
-		var pm := PrismMesh.new()
-		pm.size = Vector3(0.5, 2.2, 0.3)
-		_flame.mesh = pm
-		_flame.rotation.z = PI / 2.0
-		_flame.position = Vector3(-2.2, 0.55, 0)
-		var fm := StandardMaterial3D.new()
-		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		fm.albedo_color = Color(0.4, 1.0, 0.85, 0.9)
-		_flame.material_override = fm
-		track.rider_node(0).add_child(_flame)
-	if _flame:
-		_flame.visible = _boost > 0.0
-		_flame.scale = Vector3(1.0 + sin(_t * 50.0) * 0.2, 0.8 + sin(_t * 37.0) * 0.25 + minf(_boost, 1.0) * 0.4, 1.0)
+	# (the fire of a boost is RideWorld.boost_fx now: the prism of solid light that was here is gone)
 	# The picture only smears at the edges once you are properly fast; cruising stays sharp.
 	_blur.amount = clampf((_speed - 40.0) / 30.0, 0.0, 0.4) + (0.3 if _boost > 0.0 else 0.0)
 	_combo_t = maxf(0.0, _combo_t - delta)
@@ -1050,13 +1484,14 @@ func _tricks(delta: float) -> void:
 			var was: float = r.get("was_x", float(r["x"]))
 			if was > 0.5 and float(r["x"]) <= 0.5 and absf(float(r["x"])) < 6.0 and _speed > 30.0:
 				Collection.dp += 10
+				_fill(10.0)
 				_gain(8.0)
 				_lines.kick(0.4)
-				Sfx.play("whoosh", -5.0, 1.6)
+				Sfx.play_or("ride_pass", "whoosh", -4.0, randf_range(0.95, 1.1))
 				_pop("OVERTAKE  +10", Color("ff8a3a"))
 			r["was_x"] = float(r["x"])
-	# The engine note climbs with the speedometer and screams on a boost.
-	Sfx.ambience_pitch(0.72 + _speed / 52.0 + (0.18 if _boost > 0.0 else 0.0) + sin(_t * 31.0) * 0.01)
+	# (the engine is RideAudio's now; what Sfx plays here is the air of the place: wind, or the tunnel's boom)
+	Sfx.ambience_pitch(0.8 + _speed / 70.0)
 	_lines.amount = clampf((_speed - 42.0) / 30.0, 0.0, 0.45) + (0.3 if _boost > 0.0 else 0.0) + (0.15 if drafting else 0.0)
 
 
@@ -1089,7 +1524,7 @@ const EVENTS := {
 	"trial": {"name": "Time Trial", "what": "The road to yourself and the clock. Your best lap rides with you as a ghost.", "prize": []},
 }
 const EVENT_ORDER := ["circuit", "sprint", "elim", "trial"]
-const MEDALS := [["gold", 50.0, 600], ["silver", 55.0, 300], ["bronze", 62.0, 150]]
+const MEDALS := [["gold", 56.0, 600], ["silver", 61.0, 300], ["bronze", 68.0, 150]]      # (0.93.0: times for the real ring; a clean lap without a boost is about 62 s)
 const SPRINT_LEN := 800.0
 
 
@@ -1162,15 +1597,34 @@ func _start_race(mode := "circuit") -> void:
 	# Line everyone up on the grid just behind the line.
 	_s = 0.0
 	_z = 0.0
+	_me.s = 0.0
+	_me.d = 0.0
+	_me.phi = 0.0
+	_me.lean = 0.0
+	_me.boost = 0.0
+	_me.drift = 0
+	_me.gear = 0
+	_cam_at = Vector3.ZERO
+	_cam_look = Vector3.ZERO
+	_last = {}
 	var i := 0
 	for r in _riders:
-		r["x"] = 6.0 + i * 5.0 if i % 2 == 0 else -6.0 - i * 5.0
-		r["x"] = -4.0 - float(i) * 5.5
-		r["z"] = LANE * float((i % 5) - 2)
+		# You start in the pack with riders to pass (a sprint is too short for that: there it is a
+		# line abreast, two rows). Nobody sits right in front of you.
+		if mode == "sprint":
+			r["x"] = 3.0 if i < 4 else (-3.0 if i < 8 else -9.0)
+		else:
+			r["x"] = float(7 - i) * 6.0 if i < 7 else -float(i - 6) * 6.0
+		r["z"] = LANE * [-1.5, -0.5, 0.5, 1.5][i % 4]
 		r["race_d"] = float(r["x"])
+		(r["bike"] as RideBike).v = 0.0
+		(r["bike"] as RideBike).gear = 0
+		(r["bike"] as RideBike).stun = 0.0
+		r.erase("x_was")
 		i += 1
 	Music.play("duel_tense")
 	Sfx.play("gong", -3.0)
+	Sfx.play_own("ride_ready", -3.0)      # the grid blips its engines
 
 
 func _tick_race(delta: float) -> void:
@@ -1183,12 +1637,13 @@ func _tick_race(delta: float) -> void:
 			Sfx.play("phase" if _count >= 1.0 else "special", -2.0)
 		if _count < 1.0:
 			_race = "on"
-			_boost = 1.2
+			# A good start: the throttle already open when the lights go is a burst off the line.
+			_kick(1.6 if _me.throttle > 0.5 else 0.6)
 			get_tree().create_timer(0.9).timeout.connect(func(): _big.text = "")
 	elif _race == "on":
 		var before_t := _race_t
 		_race_t += delta
-		_race_d += _speed * delta
+		_race_d += _me.ds
 		if _mode == "trial":
 			# Write this lap down ten times a second, and move the ghost of the best one.
 			if int(_race_t * 10.0) != int(before_t * 10.0):
@@ -1199,8 +1654,8 @@ func _tick_race(delta: float) -> void:
 				var gd: float = _ghost[gi * 2]
 				if gi + 1 < _ghost.size() / 2:
 					gd = lerpf(gd, _ghost[gi * 2 + 2], fposmod(_race_t * 10.0, 1.0))
-				_ghost_node.position = Vector3(clampf(gd - _race_d, -200.0, 200.0), 0, _ghost[gi * 2 + 1])
-				_ghost_node.visible = absf(gd - _race_d) < 190.0
+				track.put(_ghost_node, gd, _ghost[gi * 2 + 1])
+				_ghost_node.visible = absf(gd - _race_d) < 260.0
 		elif _mode == "elim":
 			_elim_t -= delta
 			if _elim_t <= 0.0:
@@ -1214,6 +1669,11 @@ func _eliminate() -> void:
 	_elim_t = 16.0
 	var last: Dictionary = {}
 	var last_d := _race_d
+	if "--race-test" in OS.get_cmdline_user_args():
+		var ds: Array = []
+		for r in _riders:
+			ds.append("%s%d" % ["x" if r.get("out", false) else "", int(float(r["race_d"]))])
+		print("ELIM at %.1f s: me %d (v %.0f, stun %.1f)  riders %s" % [_race_t, int(_race_d), _me.v, _me.stun, str(ds)])
 	var left := 0
 	for r in _riders:
 		if r.get("out", false):
@@ -1393,13 +1853,16 @@ var _corner := {}      # {r, mine, theirs, count, pace} while the race to the co
 
 
 func _corner_start(r: Dictionary) -> void:
-	_corner = {"r": r, "mine": 0.0, "theirs": 0.0, "count": 2.99, "pace": float(r["info"]["race"]) * 0.97}
+	# To the next real corner of the ring, at least 260 m on: whoever is first to its tightest point.
+	var apex := track.circ.next_corner(_me.s, 260.0, 210.0)
+	var length := fposmod(apex - _me.s, LAP)
+	_corner = {"r": r, "mine": 0.0, "theirs": 0.0, "count": 2.99, "pace": float(r["info"]["race"]) + 3.0, "len": length}
 	r["x"] = 1.5
 	r["z"] = clampf(_z + (LANE if _z < LANE else -LANE), -LANE * 2.0, LANE * 2.0)
 	Sfx.play("gong", -3.0)
 	Router.toast(str(r["info"]["line"]))
 	_pop(Loc.t("RACE TO THE FIRST CORNER: first there takes the first turn"), Color("ffd166"))
-	print("RIDE corner start vs ", r["info"]["key"])
+	print("RIDE corner start vs ", r["info"]["key"], " ", int(length), " m to the corner at ", int(apex))
 
 
 func _corner_tick(delta: float) -> void:
@@ -1412,12 +1875,10 @@ func _corner_tick(delta: float) -> void:
 		_big.add_theme_color_override("font_color", Color("ffd166") if float(_corner["count"]) > 0.0 else Color("5aff90"))
 		if now != before or float(_corner["count"]) <= 0.0:
 			Sfx.play("phase" if float(_corner["count"]) > 0.0 else "special", -2.0)
-		r["x"] = 1.5
 		return
-	_corner["mine"] = float(_corner["mine"]) + _speed * delta
-	_corner["theirs"] = float(_corner["theirs"]) + float(_corner["pace"]) * delta
-	r["x"] = float(_corner["theirs"]) - float(_corner["mine"]) + 1.5
-	var left := CORNER_LEN - maxf(float(_corner["mine"]), float(_corner["theirs"]))
+	_corner["mine"] = float(_corner["mine"]) + _me.ds
+	_corner["theirs"] = float(_corner["theirs"]) + (r["bike"] as RideBike).ds
+	var left := float(_corner["len"]) - maxf(float(_corner["mine"]), float(_corner["theirs"]))
 	_big.text = Loc.t("CORNER  %d m") % maxi(0, int(left))
 	_big.add_theme_color_override("font_color", Color.WHITE)
 	if left <= 0.0:
@@ -1445,6 +1906,7 @@ func _challenge(first := -1) -> void:
 	var info: Dictionary = _riders[_near]["info"]
 	var key := str(info["key"])
 	_paused = true
+	_audio.hush()
 	Sfx.play("gong", -3.0)
 	Router.toast(str(info["line"]))
 	Router.roam["turbo_rival"] = key
@@ -1490,7 +1952,7 @@ func _self_test() -> void:
 		zones[track.zone] = true
 		if _y > 0.5:
 			jumps += 1
-		_test_z = sin(_t * 0.7) * 3.0
+		_test_z = 0.0
 	print("RIDE race: state=%s position=%d time=%s zones=%s airborne_frames=%d" % [_race, _position(), _clock(_race_t), str(zones.keys()), jumps])
 	while _race != "":
 		await get_tree().process_frame
@@ -1513,6 +1975,7 @@ func _take_exit() -> void:
 	Sfx.play("whoosh", -2.0, 0.7)
 	Sfx.ambience_pitch(1.0)
 	Sfx.ambience("")
+	_audio.hush()
 	Pad.walk_mode = false
 	Router.toast(Loc.t("Exit: %s") % Loc.t(str(e["name"])))
 	Router.roam.erase("ride_s")
@@ -1531,6 +1994,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_paused = true
 		Sfx.ambience_pitch(1.0)
 		Sfx.ambience("")
+		_audio.hush()
 		Pad.walk_mode = false
 		Router.roam.erase("ride_s")
 		if bool(Router.roam.get("ride_gate", false)):
@@ -1547,7 +2011,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T) or (pad and Pad.b(event) == JOY_BUTTON_BACK):
 		if _race == "":
 			_garage_panel()
-	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or event.is_action_pressed("ui_accept"):
+	elif ((event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_H) or (pad and Pad.b(event) == JOY_BUTTON_RIGHT_STICK)) and _race == "":
+		_handling_panel()
+	elif (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event.is_action_pressed("ui_accept") and not (event is InputEventKey and (event as InputEventKey).keycode == KEY_SPACE)):
+		# (Space is the slide: it does not answer a prompt here)
 		if _race == "":
 			_challenge()
 
@@ -1562,9 +2029,10 @@ func _garage_panel() -> void:
 	Input.action_release("ui_up")
 	Sfx.play("select", -4.0)
 	# Come round to the side of the runner so you can see what you are choosing.
-	_cam.position = Vector3(0.7, 1.2, _z + 4.5)
-	_cam.look_at(Vector3(1.75, 0.8, _z), Vector3.UP)
-	_cam.rotation.z = 0.0
+	_stand_for_garage()
+	var gf := track.frame_at(_me.s, _me.d)
+	_cam.global_position = gf * Vector3(0.9, 1.25, 4.6)
+	_cam.look_at(gf * Vector3(1.6, 0.75, 0.0), Vector3.UP)
 	_cam.fov = 50.0
 	_blur.amount = 0.0
 	_lines.amount = 0.0
@@ -1585,8 +2053,10 @@ func _garage_fill(p: SidePanel) -> void:
 	var first: Button = null
 	# Frame.
 	p.body.add_child(UITheme.label(Loc.t("FRAME"), 22, Color.WHITE, UITheme.title_font()))
-	var fr := HBoxContainer.new()
-	fr.add_theme_constant_override("separation", 10)
+	var fr: Container = HFlowContainer.new()
+	fr = HFlowContainer.new()
+	fr.add_theme_constant_override("h_separation", 10)
+	fr.add_theme_constant_override("v_separation", 8)
 	for i in TurboGarage.FRAMES.size():
 		var b := Button.new()
 		b.text = Loc.t(str(TurboGarage.FRAMES[i]))
@@ -1693,6 +2163,6 @@ func _garage_set(p: SidePanel, key: String, value: int) -> void:
 	TurboGarage.put(key, value)
 	Sfx.play("select", -6.0)
 	track.replace_rider(0, "player", TurboGarage.paint(Profile.color()), _my_look())
-	track.place_rider(0, Vector3(0, _y, _z), 0.0)
+	_stand_for_garage()
 	_flame = null
 	_garage_fill(p)

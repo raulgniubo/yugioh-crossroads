@@ -35,6 +35,24 @@ All of it is made: 140 short sounds, 10 loops of air (30 s), 18 music tracks. 24
    tracks (-20.5 dB RMS for battle, about -23.5 for places), writes ogg into audio/ and mp3 copies to listen to.
 5. `godot --headless --path . --import`, then tests `_test_sound_087` (ONLY_TEST=_test_sound_087 runs it alone).
 
+## The Turbo ride's sounds (0.93.0)
+`spec.py` has a fourth list, "ride": [name, seconds, prompt, loops]. Twenty takes, 157 credits, made once
+(generation ids in `ride_made.json`). Same flow, same twenty nodes; packed in the sandbox as `pack_ride.wav`
+(slots = spec seconds + 0.4 s) and brought over as its preview mp3 like the others.
+- `python3 -I process_ride.py <dir with pack_ride.mp3> <repo> <listen dir>`: the twelve one-off sounds go to
+  `audio/sounds/ride_*.ogg` (Sfx.play_own finds them); the eight loops go to `audio/ride/<name>.ogg`
+  (eng_idle, eng_low, eng_mid, eng_high, screech, scrape, wind, roar), made seamless there (the end laid over
+  the start where the two waves agree best) and, for tyres and wind, flattened (the game turns them up and down
+  itself).
+- The engine is those four files, each ONE held note. `RideAudio.NOTES` is the note each holds (its loudest
+  one, measured: idle 153.4 Hz, low 156.1, mid 285.3, high 261.1). The game works out the note the revs ask for
+  (100 Hz standing to about 415 at the limit), bends each file to it and fades low -> mid -> high. If a file is
+  remade, measure its note again (the script prints `cycle_hz`; the loudest note is 4x that for these) and
+  change `NOTES`, or the engine goes out of tune with itself where two files overlap.
+- A file of the player's own in `Crossroads Data/ride/` wins, like any sound. With a file missing, the voice
+  made by code plays (RideAudio builds it on a thread only then).
+- Not heard by anyone here. Measured: every engine loop holds its level within 1.6 dB and its note within 1 %.
+
 ## Checking the mix without ears
 `/tmp/movie.sh <tag> <frames> <game args>` runs the game with --write-movie: the avi holds the real mixed sound.
 `match.py <recording.wav> <file.ogg>` finds a given file in it and says how loud it plays. Found that way in 0.87.0:

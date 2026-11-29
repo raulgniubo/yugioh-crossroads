@@ -56,6 +56,7 @@ func _ready() -> void:
 	_test_090()
 	await _test_091()
 	await _test_092()
+	await _test_093()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12810,3 +12811,168 @@ func _test_092() -> void:
 		var bp: Vector3 = (ch as Node3D).position
 		check(Vector2(bp.x, bp.z).length() < 70.5 and not (absf(bp.x) < 3.4 and bp.z > 6.0), "nothing solid stands in the sea or on the main path (%.0f, %.0f)" % [bp.x, bp.z])
 	isle.queue_free()
+
+
+## (0.93.0) The Turbo ride rebuilt: a real ring, a runner with weight, riders that race, real sound.
+func _test_093() -> void:
+	# ---- the ring
+	var c := RideCircuit.ring()
+	var total := 0.0
+	for i in c.count:
+		total += c.pts[i].distance_to(c.pts[(i + 1) % c.count])
+	check(absf(total - RideCircuit.LAP) < 3.0, "the ring is one lap long (%.1f m)" % total)
+	check(c.at(0.0).distance_to(c.at(RideCircuit.LAP - 0.01)) < 0.5, "it closes on itself")
+	var bends: Array = c.corners()
+	var tightest := 9999.0
+	var lefts := 0
+	var rights := 0
+	for i in c.count:
+		var k := absf(c.kappa[i])
+		if k > 0.0001:
+			tightest = minf(tightest, 1.0 / k)
+		if c.kappa[i] > 0.004:
+			rights += 1
+		elif c.kappa[i] < -0.004:
+			lefts += 1
+	check(bends.size() >= 8, "it has real corners (%d)" % bends.size())
+	check(tightest > 36.0 and tightest < 70.0, "the tightest of them can be ridden (radius %.0f m)" % tightest)
+	check(lefts > 20 and rights > 20, "it turns both ways")
+	check(absf(RideCircuit.gap(2590.0, 10.0) - 20.0) < 0.01 and absf(RideCircuit.gap(10.0, 2590.0) + 20.0) < 0.01, "a gap is measured the short way round")
+	var f0 := c.frame(100.0)
+	check(absf(f0.basis.x.length() - 1.0) < 0.01 and absf(f0.basis.x.dot(f0.basis.z)) < 0.02, "the road's own axes are square")
+	# ---- the runner: it has gears, a top speed and brakes
+	var saved: Dictionary = RideBike.tune.duplicate()
+	RideBike.tune = {"grip": 1.0, "lean": 1.0, "help": 0.35, "drift": 1.0, "cam": 1.0, "shake": 1.0}
+	var b := RideBike.new()
+	b.s = 60.0
+	var ups := 0
+	var t60 := -1.0
+	for i in 60 * 9:
+		b.step(1.0 / 60.0, c, 1.0, 0.0, 0.0, false)
+		if b.events.has("up"):
+			ups += 1
+		if t60 < 0.0 and b.v >= 27.0:
+			t60 = i / 60.0
+	check(ups >= 4 and b.v > b.top * 0.9 and b.v <= b.top * 1.02, "flat out it goes up through the gears to its top speed (%d changes, %.0f of %.0f)" % [ups, b.v, b.top])
+	check(t60 > 1.0 and t60 < 5.0, "it takes its time getting there (%.1f s to 27 m/s)" % t60)
+	var v_before := b.v
+	for i in 60:
+		b.step(1.0 / 60.0, c, 0.0, 1.0, 0.0, false)
+	check(b.v < v_before - 18.0, "the brake is a brake (%.0f to %.0f in a second)" % [v_before, b.v])
+	# Lean, not a cursor: the bars held over take a moment to bite, and it comes back by itself.
+	b = RideBike.new()
+	b.s = 60.0
+	b.v = 36.0
+	b.step(1.0 / 60.0, c, 0.6, 0.0, 1.0, false)
+	var first_lean := b.lean
+	for i in 30:
+		b.step(1.0 / 60.0, c, 0.6, 0.0, 1.0, false)
+	check(first_lean < 0.1 and b.lean > 0.5, "it leans into a turn over time (%.2f at once, %.2f half a second on)" % [first_lean, b.lean])
+	check(b.d > 0.5, "and the lean carries it across the road (%.1f m)" % b.d)
+	# A slide held through a bend charges, and letting it go pays out.
+	b = RideBike.new()
+	b.s = 2080.0          # the long hairpin, to the right
+	b.v = 30.0
+	var seen := {}
+	for i in 60 * 3:
+		# (held the way a rider would: more bars when it runs wide, less when it cuts in)
+		var bars := clampf(0.3 - b.d * 0.16 - b.phi * 1.4, -1.0, 1.0) if b.drift != 0 else 0.6
+		b.step(1.0 / 60.0, c, 0.8, 0.0, bars, true)
+		for ev in b.events:
+			seen[str(ev)] = true
+		if seen.has("stage2") and i > 100:
+			break
+	check(seen.has("slide") and seen.has("stage1") and seen.has("stage2") and not seen.has("crash"), "a slide held through the hairpin charges in stages and stays on the road (%s, %.1f m from the middle)" % [str(seen.keys()), b.d])
+	b.step(1.0 / 60.0, c, 1.0, 0.0, 0.0, false)
+	check(b.boost > 1.0 and (b.events.has("burst2") or b.events.has("burst3")), "let go, it gives a burst of boost (%.1f s)" % b.boost)
+	# ---- a rider run by the game laps the ring cleanly, a good one faster than a weak one
+	var laps := {}
+	for skill in [0.72, 0.95]:
+		var bike := RideBike.new()
+		bike.help = 0.5
+		var ai := RideAI.new()
+		ai.setup(7, skill, 0.0)
+		ai.pace = 60.0
+		var clock := 0.0
+		var gone := 0.0
+		var walls := 0
+		while gone < RideCircuit.LAP and clock < 120.0:
+			var bars: Array = ai.drive(1.0 / 60.0, bike, c, [], [], true)
+			bike.step(1.0 / 60.0, c, bars[0], bars[1], bars[2], bars[3])
+			gone += bike.ds
+			clock += 1.0 / 60.0
+			if bike.events.has("crash"):
+				walls += 1
+		laps[skill] = clock
+		check(clock > 50.0 and clock < 80.0 and walls == 0, "a rider of skill %.2f laps in %.1f s without a crash (%d)" % [skill, clock, walls])
+	check(float(laps[0.95]) < float(laps[0.72]) - 1.5, "the better rider is the faster one (%.1f against %.1f)" % [laps[0.95], laps[0.72]])
+	RideBike.tune = saved
+	# ---- the world: a road you can see, with its scenery, and eight runners to choose from
+	var w := RideWorld.new()
+	add_child(w)
+	w.build_ring()
+	check(w.circ != null and w.road_mat != null and w.find_child("RingRoad", true, false) != null, "the ring's road is built")
+	for part in ["Barrier", "TunnelWall", "Sea", "SatGround", "BridgeRail", "RingTower", "FarTower", "TyreMarks"]:
+		check(w.find_child(part + "*", true, false) != null, "the ring has its %s" % part)
+	var here: Transform3D = w.frame_at(300.0, 4.0, 0.0)
+	check(here.origin.distance_to(c.at(300.0, 4.0)) < 0.01, "a thing put on the road sits where the road is")
+	check(TurboTrack.RUNNERS.size() == 8 and TurboGarage.FRAMES.size() == 8, "eight runners: the two there were and six new")
+	for path in TurboTrack.RUNNERS:
+		check(ResourceLoader.exists(str(path)), "runner file %s is in the game" % str(path).get_file())
+	w.add_rider(0, "player", Vector3.ZERO, Color("2de2e6"), {"frame": 4})
+	var rb := RideBike.new()
+	rb.s = 300.0
+	rb.d = 3.0
+	rb.v = 40.0
+	w.place_bike(0, rb, 0.016)
+	check((w._bikes[0][0] as Node3D).global_position.distance_to(c.at(300.0, 3.0)) < 1.5, "a runner is drawn where its rider is on the ring")
+	var lvl: Node3D = (w._bikes[0][0] as Node3D).get_node_or_null("Level")
+	var soft := 0
+	if lvl != null:
+		for ch in lvl.get_children():
+			if ch is MeshInstance3D and (ch as MeshInstance3D).material_override is ShaderMaterial and ((ch as MeshInstance3D).material_override as ShaderMaterial).shader == w._ring_trail_sh:
+				soft += 1
+	check(lvl != null and soft == 3, "its three trails are the ring's soft ones, on a node that stays level (%d)" % soft)
+	rb.wheelie = 0.3
+	w.place_bike(0, rb, 0.016)
+	check(lvl != null and absf(lvl.global_transform.basis.x.y) < 0.12 and absf((w._bikes[0][0] as Node3D).global_transform.basis.x.y) > 0.2, "nose up in a wheelie, the trails stay flat on the road")
+	w.boost_fx(0, 1.0)
+	check(lvl != null and (w._bikes[0][0] as Node3D).has_meta("flame") and ((w._bikes[0][0] as Node3D).get_meta("flame") as Node3D).get_parent() == lvl, "a boost has its fire, level too")
+	w.queue_free()
+	# ---- the sound: a real engine at four speeds, and the one-off sounds
+	check(RideAudio.real_engine(), "the engine's four real loops are in the game")
+	for n in RideAudio.LOOPS:
+		check(RideAudio._real.has(n) and (RideAudio._real[n] as AudioStreamOggVorbis).loop, "loop %s is there and loops" % n)
+	for n in ["ride_shift", "ride_pop", "ride_burst", "ride_turbo", "ride_crash", "ride_wall", "ride_land", "ride_pass", "ride_slide", "ride_stage", "ride_jump", "ride_ready"]:
+		check(Sfx.has_own(n), "sound %s is in the game" % n)
+	var au := RideAudio.new()
+	add_child(au)
+	var eb := RideBike.new()
+	eb.s = 60.0
+	var lowest := 999.0
+	var highest := 0.0
+	var fell := false
+	var was := 0.0
+	for i in 60 * 8:
+		eb.step(1.0 / 60.0, c, 1.0, 0.0, 0.0, false)
+		au.update(eb, 1.0 / 60.0)
+		lowest = minf(lowest, au.note_hz)
+		highest = maxf(highest, au.note_hz)
+		if au.note_hz < was - 15.0:
+			fell = true
+		was = au.note_hz
+	check(lowest < 170.0 and highest > 380.0 and highest < 450.0, "the engine's note runs from low to high with the revs (%.0f to %.0f Hz)" % [lowest, highest])
+	var loud := 0
+	for p in au._eng:
+		if (p as AudioStreamPlayer).playing and (p as AudioStreamPlayer).volume_db > -30.0:
+			loud += 1
+		check((p as AudioStreamPlayer).pitch_scale >= 0.4 and (p as AudioStreamPlayer).pitch_scale <= 3.0, "no engine file is bent out of its range")
+	check(loud >= 1, "and something of it is heard at full throttle")
+	check(RideAudio.other_pitch(0.0) > 0.45 and RideAudio.other_pitch(1.0) < 1.55, "the other riders' engines stay in a real motor's range")
+	au.hush()
+	au.queue_free()
+	# ---- the words
+	for k in ["HANDLING", "DRIFT BOOST", "TURBO!", "Road help", "Back to how it was built",
+			"W / S  throttle and brake     A / D  steer     Space  slide     Shift  turbo     E  duel / exit     R  events     T  garage     H  handling     Esc  menu"]:
+		check(EsStrings.ES.has(k), "Spanish for \"%s\"" % k.left(30))
+
