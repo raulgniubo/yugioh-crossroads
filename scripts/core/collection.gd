@@ -34,6 +34,7 @@ const PACKS := [
 	{"key": "frontier", "tab": 0, "name": "New Frontier", "color": Color("4ad8c8"), "price": 200, "blurb": "Cards from after the four shows, picked for this world: hand traps, removal and Extra Deck monsters any deck can use, and seven newer families. Opens when you finish the story."},
 	{"key": "legends", "tab": 0, "name": "Monster Legends", "color": Color("e8b04a"), "blurb": "Normal Monsters from every era: hundreds of them, from the classics to the rare big ones."},
 	{"key": "echo", "tab": 0, "name": "Echo Pack", "color": Color("7fe8ff"), "price": 300, "size": 3, "blurb": "Cards of this game only: Lumen, every form of hers and the Echo cards around her, up to three of each."},
+	{"key": "speed", "tab": 0, "name": "Turbo Pack", "color": Color("ff8a3a"), "price": 250, "size": 3, "blurb": "Speed Spells, for Turbo Duels only: 22 of them, up to three of each. A deck that carries any is a Turbo deck."},
 	{"key": "sylvan", "tab": 1, "name": "Sylvan Grove", "color": Color("5aa04a"), "family": true, "blurb": "The Sylvan plants of the high mountain: they dig through the top of the Deck, send Plants to the Graveyard and grow into the Sylvan High Protector and High Arbiter."},
 	{"key": "heraldic", "tab": 1, "name": "Heraldic Beasts", "color": Color("8a5ac0"), "family": true, "blurb": "The Heraldic Beasts of the coats of arms, the Heraldry spells that copy and return them, and the Heraldry Numbers they build."},
 	{"key": "artifact", "tab": 1, "name": "Artifact Armory", "color": Color("a0b0d0"), "family": true, "blurb": "The Artifacts, LIGHT weapons of the gods that sit face-down as Spells and come out the moment the other side destroys them."},
@@ -1121,6 +1122,7 @@ func _read() -> void:
 	# (The Academy's own collection starts from nothing: Lumen's cards arrive with its story.)
 	if path == PATH:
 		lumen_gifts()
+		speed_gift()
 	_fill_slots()
 	if path == PATH:
 		lumen_deck()
@@ -1160,8 +1162,16 @@ func _apply_active() -> void:
 ## The deck to duel with right now. Falls back to your starter (or Lumen's deck) when the built
 ## deck is not legal, or the chosen ready-made deck is not on your shelf.
 func active_deck() -> String:
-	if active == "custom" and deck_ok():
+	# (0.94.0) A Turbo deck is not a deck for the table: like a deck that is not legal, it gives way
+	# to your starter there. Turbo Duels ask turbo_deck() instead.
+	if active == "custom" and deck_ok() and not has_speed(main):
 		return "custom"
+	if active == "custom":
+		# The open deck cannot be dueled with at a table (a Turbo deck being edited, say): the deck
+		# you last chose to duel with still can, wherever it is in your list.
+		var t := table_slot()
+		if t >= 0 and t != slot and slot_ready(t) and not slot_is_turbo(t):
+			return "slot:%d" % t
 	if active != "custom" and decks_owned.has(active) and CardData.has_deck(active):
 		return active
 	return fallback_deck()
@@ -1642,6 +1652,7 @@ func cover_step(budget_ms := 6.0) -> bool:
 		_covers_partial[str(p["key"])] = _cover_for(p)
 	if _cover_q.is_empty():
 		_covers_partial["echo"] = CardData.LUMEN       # (her own pack has her on it, whatever it holds by now)
+		_covers_partial["speed"] = CardData.SPEED_SPELLS[0]
 		_covers = _covers_partial
 		_covers_partial = {}
 		var cfg := ConfigFile.new()
@@ -1746,6 +1757,8 @@ func _take_slot() -> void:
 ## Switch to another saved recipe.
 func load_slot(i: int) -> void:
 	_store_slot()
+	if active == "custom" and table_slot() < 0 and slot < slots.size() and deck_ok() and not has_speed(main):
+		(slots[slot] as Dictionary)["table"] = true      # (the deck you were dueling with stays the one you duel with)
 	slot = clampi(i, 0, slots.size() - 1)
 	_take_slot()
 	save()
@@ -1771,6 +1784,8 @@ func duplicate_slot(i: int) -> int:
 	var s: Dictionary = (slots[clampi(i, 0, slots.size() - 1)] as Dictionary).duplicate(true)
 	s["name"] = (str(s.get("name", "")) + " copy").left(24)
 	s.erase("origin")
+	s.erase("ride")
+	s.erase("table")
 	slots.append(s)
 	save()
 	return slots.size() - 1
@@ -2112,10 +2127,10 @@ func slot_ready(i: int) -> bool:
 
 
 ## Your saved decks that are ready to duel: [{"key": "slot:2", "name": "...", "open": bool}].
-func my_decks() -> Array:
+func my_decks(turbo := true) -> Array:
 	var out := []
 	for i in slots.size():
-		if slot_ready(i):
+		if slot_ready(i) and (turbo or not slot_is_turbo(i)):
 			out.append({"key": "slot:%d" % i, "name": str(slot_cards(i)["name"]), "open": i == slot})
 	return out
 
@@ -2501,6 +2516,127 @@ func lumen_pool(open_only := false) -> Array:
 	return out
 
 
+# ---------------------------------------------------------------- Speed Spells and Turbo decks (0.94.0)
+## Until 0.94.0 every Turbo Duel put seven Speed Spells on top of your deck: cards you did not
+## own, in a deck you had not built that way. Now they are cards like any other: you get them (the
+## Turbo Pack, prizes on the highway), you hold up to three of each, you put them in a deck if you
+## want to. They work in Turbo Duels only, so a deck that carries one is a Turbo deck: it can be
+## ridden with, not dueled with at a table.
+
+## The Speed Spells (only the ones you hold fewer than three of, if asked).
+func speed_pool(open_only := false) -> Array:
+	var out: Array = []
+	for id in CardData.SPEED_SPELLS:
+		if not CardData.get_card(int(id)).is_empty() and (not open_only or int(owned.get(int(id), 0)) < 3):
+			out.append(int(id))
+	return out
+
+
+## One more copy of a Speed Spell you hold fewer than three of. Returns its id, 0 with three of all.
+func speed_copy() -> int:
+	var open := speed_pool(true)
+	if open.is_empty():
+		return 0
+	# (the ones you have none of come first: a pack or a prize shows you something new)
+	var fresh: Array = open.filter(func(id): return int(owned.get(int(id), 0)) == 0)
+	var pick: Array = fresh if not fresh.is_empty() and randf() < 0.7 else open
+	var id := int(pick[randi() % pick.size()])
+	owned[id] = int(owned.get(id, 0)) + 1
+	return id
+
+
+## Everybody starts with the two plain ones (once): two Full Throttle and a Tailwind.
+func speed_gift() -> bool:
+	if bool(record.get("speed_gift", false)):
+		return false
+	record["speed_gift"] = true
+	owned[CardData.SPEED_SPELLS[0]] = maxi(int(owned.get(CardData.SPEED_SPELLS[0], 0)), 2)
+	owned[CardData.SPEED_SPELLS[1]] = maxi(int(owned.get(CardData.SPEED_SPELLS[1], 0)), 1)
+	return true
+
+
+static func is_speed(id: int) -> bool:
+	return id >= 99100001 and id <= 99100099
+
+
+static func has_speed(ids: Array) -> bool:
+	for id in ids:
+		if is_speed(int(id)):
+			return true
+	return false
+
+
+## The two decks of a duel, made to fit the kind of duel it is (the lists are changed in place).
+## A Turbo Duel: yours is left exactly as you built it, with the Speed Spells you put in it and no
+## others. The rider you face carries theirs in their own deck: the two plain ones and four more
+## that change from duel to duel, unless their list already has some. A duel at a table: a Speed
+## Spell has no road to run on there, so any that got this far stays in the box.
+static func duel_lists(my_list: Array, opp_list: Array, turbo: bool) -> void:
+	if turbo:
+		if not has_speed(opp_list):
+			var kit: Array = CardData.SPEED_SPELLS.slice(2)
+			kit.shuffle()
+			for id in [CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[1]] + kit.slice(0, 4):
+				opp_list.append(int(id))
+		return
+	for side_list in [my_list, opp_list]:
+		for i in range(side_list.size() - 1, -1, -1):
+			if is_speed(int(side_list[i])):
+				side_list.remove_at(i)
+
+
+## Is the deck in place `i` of your list a Turbo deck (does it carry a Speed Spell)?
+func slot_is_turbo(i: int) -> bool:
+	if i < 0 or i >= slots.size():
+		return false
+	if i == slot:
+		return has_speed(main)
+	return has_speed(slots[i].get("main", []))
+
+
+## The deck you picked to ride with: its place in your list, or -1 when you picked none.
+func ride_slot() -> int:
+	for i in slots.size():
+		if bool((slots[i] as Dictionary).get("ride", false)):
+			return i
+	return -1
+
+
+## The deck of yours you last chose to duel with ("Duel with this deck"): its place, or -1.
+func table_slot() -> int:
+	for i in slots.size():
+		if bool((slots[i] as Dictionary).get("table", false)):
+			return i
+	return -1
+
+
+func set_table(i: int) -> void:
+	for k in slots.size():
+		(slots[k] as Dictionary).erase("table")
+	if i >= 0 and i < slots.size():
+		(slots[i] as Dictionary)["table"] = true
+	save()
+
+
+func set_ride(i: int) -> void:
+	for k in slots.size():
+		(slots[k] as Dictionary).erase("ride")
+	if i >= 0 and i < slots.size():
+		(slots[i] as Dictionary)["ride"] = true
+	save()
+
+
+## The deck for a Turbo Duel: the one you picked to ride with if it can be dueled with, else the
+## open deck if it is a Turbo deck that is ready, else the deck you duel with everywhere.
+func turbo_deck() -> String:
+	var r := ride_slot()
+	if r >= 0 and slot_ready(r):
+		return "slot:%d" % r
+	if slot < slots.size() and has_speed(main) and deck_ok():
+		return "custom"
+	return active_deck()
+
+
 ## One more copy of a card of Lumen's that you hold fewer than three of (her Extra Deck forms
 ## first, if asked). Returns the card id, or 0 when you already have three of everything.
 func lumen_copy(forms_first := false) -> int:
@@ -2521,6 +2657,8 @@ func pool(era: String) -> Array:
 	_fresh()
 	if era == "echo":
 		return lumen_pool()           # (grows with the story: never kept from one look to the next)
+	if era == "speed":
+		return speed_pool()
 	if _pools.has(era):
 		return _pools[era]
 	if era.contains("#"):
@@ -2612,17 +2750,17 @@ func open_packs(era: String, n: int) -> Array:
 	var pk := pack_of(era)
 	var price := multi_price(pk, n)
 	var count := int(pk.get("size", PACK_SIZE))
-	if era == "echo":
-		# Never more than three of a card of Lumen's: a pack only holds the ones you still lack.
+	if era == "echo" or era == "speed":
+		# Never more than three of a card of this game's own: a pack only holds the ones you still lack.
 		if n != 1 or dp < price:
 			return []
-		if lumen_pool(true).is_empty():
-			Router.toast(Loc.t("You hold three of every card of Lumen's that the Echo Pack has for now."))
+		if (lumen_pool(true) if era == "echo" else speed_pool(true)).is_empty():
+			Router.toast(Loc.t("You hold three of every card of Lumen's that the Echo Pack has for now.") if era == "echo" else Loc.t("You hold three of every Speed Spell."))
 			return []
 		dp -= price
 		var got: Array = []
 		for i in count:
-			var id2 := lumen_copy()
+			var id2 := lumen_copy() if era == "echo" else speed_copy()
 			if id2 == 0:
 				break
 			got.append(id2)

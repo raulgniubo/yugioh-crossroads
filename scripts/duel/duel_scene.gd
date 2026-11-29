@@ -358,14 +358,9 @@ func _start() -> void:
 		opp_extra.clear()
 		for id in cfg["opponent_list"]:
 			opp_list.append(int(id))
-	if state.turbo:
-		# Every runner carries a kit of Speed Spells on top of the rider's own deck: the two
-		# starters always, plus four more that change from duel to duel.
-		for side_list in [my_list, opp_list]:
-			var kit: Array = CardData.SPEED_SPELLS.slice(2)
-			kit.shuffle()
-			for id in [CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[1]] + kit.slice(0, 4):
-				side_list.append(int(id))
+	# (0.94.0) YOUR deck is ridden as you built it: nothing is added to it any more (seven Speed
+	# Spells you did not own used to be put on top of it). See Collection.duel_lists.
+	Collection.duel_lists(my_list, opp_list, state.turbo)
 	var events: Array
 	if not _puzzle.is_empty():
 		# The position is handed to the engine as it stands: your hand, both fields, the Graveyards.

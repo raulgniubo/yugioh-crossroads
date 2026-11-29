@@ -381,7 +381,9 @@ func _showcase() -> void:
 		var turn := Node3D.new()
 		turn.position = pc + Vector3(0, 0.6, 0)
 		add_child(turn)
+		Router.pulse()
 		var bike := _vehicle(files[k], Vector3.ZERO, 0.0, 3.3, turn)
+		Router.pulse()
 		if bike == null:
 			var alt := prop("motorcycle", Vector3.ZERO, 0.0, 2.6, false, turn)
 			if alt == null:

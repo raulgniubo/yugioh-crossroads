@@ -57,6 +57,7 @@ func _ready() -> void:
 	await _test_091()
 	await _test_092()
 	await _test_093()
+	await _test_094()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12975,4 +12976,122 @@ func _test_093() -> void:
 	for k in ["HANDLING", "DRIFT BOOST", "TURBO!", "Road help", "Back to how it was built",
 			"W / S  throttle and brake     A / D  steer     Space  slide     Shift  turbo     E  duel / exit     R  events     T  garage     H  handling     Esc  menu"]:
 		check(EsStrings.ES.has(k), "Spanish for \"%s\"" % k.left(30))
+
+
+## (0.94.0) Speed Spells are cards you own and put in a deck; your deck is ridden as you built it;
+## a deck with one in it is a Turbo deck; the start of the game reads ahead instead of standing still.
+func _test_094() -> void:
+	var keep_owned: Dictionary = Collection.owned.duplicate()
+	var keep_record: Dictionary = Collection.record.duplicate(true)
+	var keep_slots: Array = Collection.slots.duplicate(true)
+	var keep_main: Array = Collection.main.duplicate()
+	var keep_extra: Array = Collection.extra.duplicate()
+	var keep_side: Array = Collection.side.duplicate()
+	var keep_slot := Collection.slot
+	var keep_active := Collection.active
+	var keep_dp := Collection.dp
+	var keep_name := Collection.deck_name
+	var full: Array = CardData.SPEED_SPELLS
+	# ---- the cards
+	check(full.size() == 22 and Collection.speed_pool().size() == 22, "22 Speed Spells")
+	for id in full:
+		check(Cards.speed_picture(int(id)) != null, "Speed Spell %d has a picture of its own" % int(id))
+		check(Collection.is_speed(int(id)), "and is known as a Speed Spell")
+	var art := Cards.get_art(int(full[4]))
+	check(art != null and art.get_width() > art.get_height(), "asked for its art, a Speed Spell gives its picture, not its whole face")
+	check(not Collection.is_speed(CardData.LUMEN) and not Collection.has_speed(CardData.deck_list("kaiba")), "nothing else is one")
+	# ---- the gift, once
+	for id in full:
+		Collection.owned.erase(int(id))
+	Collection.record.erase("speed_gift")
+	check(Collection.speed_gift() and int(Collection.owned.get(int(full[0]), 0)) == 2 and int(Collection.owned.get(int(full[1]), 0)) == 1, "everybody starts with two Full Throttle and a Tailwind")
+	check(not Collection.speed_gift(), "once")
+	# ---- the pack and the prizes: only what you lack, never more than three
+	var pk := Collection.pack_of("speed")
+	check(not pk.is_empty() and Collection.pool("speed").size() == 22 and Unlocks.pack("speed"), "the Turbo Pack is on the shelf from the first day")
+	Collection.dp = 1000
+	var got: Array = Collection.open_packs("speed", 1)
+	check(got.size() == 1 and (got[0] as Array).size() == 3 and Collection.dp == 1000 - Collection.pack_price(pk), "it holds three Speed Spells and costs its price (%d left)" % Collection.dp)
+	for id in got[0] if got.size() == 1 else []:
+		check(Collection.is_speed(int(id)), "nothing but Speed Spells in it")
+	check(Collection.open_packs("speed", 5).is_empty(), "one at a time")
+	var guard := 0
+	while Collection.speed_copy() != 0 and guard < 200:
+		guard += 1
+	var all_three := true
+	for id in full:
+		if int(Collection.owned.get(int(id), 0)) != 3:
+			all_three = false
+	check(all_three and guard < 70, "prizes and packs fill each to three and stop there (%d more)" % guard)
+	check(Collection.speed_copy() == 0 and Collection.speed_pool(true).is_empty(), "then there is nothing left to give")
+	# ---- your deck in a Turbo Duel is the deck you built
+	var mine: Array[int] = CardData.deck_list("kaiba")
+	var theirs: Array[int] = CardData.deck_list("joey")
+	var n_mine := mine.size()
+	var n_theirs := theirs.size()
+	Collection.duel_lists(mine, theirs, true)
+	check(mine.size() == n_mine and not Collection.has_speed(mine), "a Turbo Duel adds nothing to your deck (%d cards before, %d after)" % [n_mine, mine.size()])
+	check(theirs.size() == n_theirs + 7 and Collection.has_speed(theirs), "the rider you face carries seven of their own")
+	var with_two: Array[int] = CardData.deck_list("kaiba")
+	with_two.append(int(full[0]))
+	with_two.append(int(full[5]))
+	var theirs2: Array[int] = theirs.duplicate()
+	Collection.duel_lists(with_two, theirs2, true)
+	check(with_two.size() == n_mine + 2 and theirs2.size() == theirs.size(), "the ones you put in stay in; a rider who has theirs gets no more")
+	Collection.duel_lists(with_two, theirs2, false)
+	check(with_two.size() == n_mine and theirs2.size() == n_theirs, "at a table a Speed Spell stays in the box")
+	# ---- a deck with one in it is a Turbo deck
+	var plain: Array = Array(CardData.deck_list("kaiba"))
+	for id in plain:
+		Collection.owned[int(id)] = 3
+	Collection.slots = [{"name": "Table deck", "main": plain.duplicate(), "extra": [], "side": []},
+		{"name": "Road deck", "main": plain.duplicate() + [int(full[0]), int(full[0]), int(full[1])], "extra": [], "side": []}]
+	Collection.slot = 0
+	Collection._take_slot()
+	Collection.active = "custom"
+	check(not Collection.slot_is_turbo(0) and Collection.slot_is_turbo(1), "the one with Speed Spells is the Turbo deck")
+	check(Collection.active_deck() == "custom" and Collection.turbo_deck() == "custom", "with no Turbo deck picked, a Turbo Duel uses the deck you duel with")
+	check(Collection.my_decks(false).size() == 1 and Collection.my_decks(true).size() == 2, "a table duel is not offered the Turbo deck; a Turbo Duel is offered both")
+	Collection.load_slot(1)        # (opened to edit it)
+	check(Collection.has_speed(Collection.main) and Collection.active_deck() == "slot:0", "opening the Turbo deck does not change what you duel with at a table (%s)" % Collection.active_deck())
+	check(Collection.turbo_deck() == "custom", "and open and ready, it is what you ride with")
+	Collection.load_slot(0)
+	check(Collection.active_deck() == "custom" and Collection.turbo_deck() == "custom", "back on the table deck, both are that one again")
+	Collection.set_ride(1)
+	check(Collection.ride_slot() == 1 and Collection.turbo_deck() == "slot:1" and CardData.deck_list("slot:1").size() == plain.size() + 3, "picked to ride with, the Turbo deck is the deck of every Turbo Duel")
+	var copy_at := Collection.duplicate_slot(1)
+	check(Collection.ride_slot() == 1 and not bool((Collection.slots[copy_at] as Dictionary).get("ride", false)), "a copy of it is not picked too")
+	Collection.set_ride(-1)
+	check(Collection.ride_slot() == -1, "and it can be let go")
+	Collection.slots = keep_slots
+	Collection.slot = keep_slot
+	Collection.main = keep_main
+	Collection.extra = keep_extra
+	Collection.side = keep_side
+	Collection.deck_name = keep_name
+	Collection.active = keep_active
+	Collection.owned = keep_owned
+	Collection.record = keep_record
+	Collection.dp = keep_dp
+	# ---- the deck builder and the words
+	var has_class := false
+	for c in DeckBuilder.CLASSES:
+		if str(c[0]) == "s:speed":
+			has_class = true
+	check(has_class, "the deck builder can show the Speed Spells alone")
+	for k in ["Turbo Pack", "Ride with this deck", "Use in Turbo Duels", "RIDING", "Table",
+			"Turbo deck: it carries Speed Spells, so it can only be used in Turbo Duels. Take them out to duel with it at a table.",
+			"That is a Turbo deck (it carries Speed Spells). Turn Turbo Duel on, or pick another deck."]:
+		check(EsStrings.ES.has(k), "Spanish for \"%s\"" % k.left(30))
+	# ---- the start of the game
+	OcgCore.load_ahead()
+	check(OcgCore.ensure_loaded() == OcgCore.available() and OcgCore.settled(), "the rules engine asked for ahead of time is there when it is needed")
+	var asked := CityBuilder.read_ahead_start(["domino", "academy"])
+	check(asked >= 0, "the start asks for its models ahead (%d)" % asked)
+	CityBuilder.used_now = {"bench": true, "street_lamp": true}
+	CityBuilder.start_done()
+	var f := FileAccess.open(Saves.u("props_start.txt"), FileAccess.READ)
+	check(f != null and f.get_as_text().contains("street_lamp") and CityBuilder._wanted.is_empty() or f != null and f.get_as_text().contains("street_lamp"), "and writes down what it used for the next time")
+	check(Avatars.has_method("is_ahead") and not Avatars.is_ahead("nobody_at_all"), "a face can be asked whether it is still being made ready")
+	await get_tree().process_frame
 

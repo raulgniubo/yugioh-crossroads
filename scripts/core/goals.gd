@@ -253,7 +253,7 @@ static func album_rows() -> Array:
 	var paid: Dictionary = Collection.record.get("album", {})
 	for p in Collection.PACKS:
 		var key := str(p["key"])
-		if key == "echo":
+		if key == "echo" or key == "speed":
 			continue
 		var pool: Array = Collection.pool(key)
 		if pool.is_empty():

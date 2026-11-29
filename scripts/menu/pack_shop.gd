@@ -252,7 +252,7 @@ func _show_tab(t: int) -> void:
 	if here != "" and WORLD_PACKS.has(here) and t <= 1:
 		var mine: Array = WORLD_PACKS[here]
 		# (0.82.2: the Echo Pack, Lumen's own, is on the shelf of every world.)
-		var kept: Array = _packs.filter(func(p): return str(p["key"]) == "echo" or Collection.base_key(str(p["key"])) in mine or (p.get("families", []) as Array).any(func(f): return f in mine))
+		var kept: Array = _packs.filter(func(p): return str(p["key"]) in ["echo", "speed"] or Collection.base_key(str(p["key"])) in mine or (p.get("families", []) as Array).any(func(f): return f in mine))
 		if not kept.is_empty():
 			_packs = kept
 	_sel = -1
@@ -398,7 +398,7 @@ func _refresh() -> void:
 	_see_btn.visible = not pool.is_empty()
 	_bar.max_value = maxi(1, pool.size())
 	_bar.value = have
-	var single_only := str(pack["key"]) == "echo"
+	var single_only := str(pack["key"]) in ["echo", "speed"]      # (packs that only hold what you still lack: one at a time)
 	for k in _multi.size():
 		var mb: Button = _multi[k]
 		var n: int = [5, 10][k]

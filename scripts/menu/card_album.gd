@@ -125,8 +125,8 @@ func _build_data() -> void:
 	for p in Collection.PACKS:
 		var key := str(p["key"])
 		var ids: Array = []
-		if key == "echo":
-			continue
+		if key == "echo" or key == "speed":
+			continue          # (each has its own shelf under SPECIAL)
 		ids = Collection.pool(key)
 		if ids.is_empty():
 			continue
@@ -149,7 +149,7 @@ func _build_data() -> void:
 	for id in SPEED_IDS:
 		if not CardData.get_card(id).is_empty():
 			speed.append(id)
-			_comes_from[id] = ["Turbo Duels"]
+			_comes_from[id] = ["The Turbo Pack in every card shop, and prizes on the highway. Turbo Duels only."]
 	_sets.append({"key": "lumen", "name": "Lumen's cards", "color": Color("7fe8ff"), "ids": _sorted(lumen), "group": "SPECIAL"})
 	_sets.append({"key": "speed", "name": "Speed Spells", "color": Color("ff8a3a"), "ids": _sorted(speed), "group": "SPECIAL"})
 	# Order: Every card, the booster sets, the special ones, then by kind.

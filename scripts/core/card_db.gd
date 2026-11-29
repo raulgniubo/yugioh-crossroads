@@ -336,6 +336,8 @@ func get_art(id: int) -> Texture2D:
 	var tex := _load_image(Settings.card_folder.path_join("art/%d.jpg" % id))
 	if tex == null and CardData.IMAGE_ALT.has(id):
 		tex = _load_image(Settings.card_folder.path_join("art/%d.jpg" % int(CardData.IMAGE_ALT[id])))
+	if tex == null and CardData.SPEED_SPELLS.has(id):
+		tex = speed_picture(id)      # (0.94.0: a Speed Spell's own picture, for a pack's cover or a deck's box)
 	if tex == null:
 		tex = get_face(id)
 	_keep(_art_cache, id, tex, ART_KEEP)
@@ -966,11 +968,42 @@ func _hold_when_still(vp: SubViewport, tries: int) -> void:
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
+## A Speed Spell's own picture, or null when it has none.
+static func speed_picture(id: int) -> Texture2D:
+	var path := "res://assets/originals/speed/%d.jpg" % id
+	return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
+
 ## The picture on a Speed Spell: the road rushing at you, and how many Speed Counters it asks for.
 func _speed_art(art_box: Control, id: int) -> void:
 	var need := 0
 	var sp: Dictionary = SpellRules.FX.get(str(CardData.get_card(id).get("name", "")), {})
 	need = int(sp.get("speed", 0))
+	# (0.94.0) Each Speed Spell has a picture of its own (assets/originals/speed/<id>.jpg, painted
+	# for this game), with the Speed Counters it asks for on a plate in the corner. The drawn road
+	# below is what a card without a picture still gets.
+	var pic := speed_picture(id)
+	if pic != null:
+		var tr := TextureRect.new()
+		tr.texture = pic
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.size = Vector2(328, 300)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_box.add_child(tr)
+		if need > 0:
+			var plate := Control.new()
+			plate.size = Vector2(328, 300)
+			plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			art_box.add_child(plate)
+			plate.draw.connect(func():
+				plate.draw_circle(Vector2(280, 252), 38.0, Color(0.02, 0.04, 0.09, 0.88))
+				plate.draw_arc(Vector2(280, 252), 38.0, 0.0, TAU, 40, Color("ff8a3a"), 3.0, true)
+				plate.draw_arc(Vector2(280, 252), 31.0, -PI * 1.15, -PI * 1.15 + TAU * 0.65 * minf(1.0, need / 10.0), 28, Color("ffd766"), 4.0, true))
+			var num := _label(art_box, str(need), Vector2(242, 222), Vector2(76, 60), _font_title, 44, Color(1, 1, 1, 0.96), HORIZONTAL_ALIGNMENT_CENTER)
+			num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+			num.add_theme_constant_override("shadow_offset_y", 3)
+		return
 	var c := Control.new()
 	c.size = Vector2(328, 300)
 	art_box.add_child(c)

@@ -19,10 +19,13 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	# (0.72.3) The start of the game: a card with a turning ring is up while everything is got ready
 	# (see Router.boot_begin). Only the first time the menu comes up, and never in a test without a screen.
-	var boot := not Router.opening_shown and DisplayServer.get_name() != "headless" and not ("--no-boot-card" in OS.get_cmdline_user_args())
+	# (dev: LOADING_HEADLESS=1 runs the start with nothing drawn, so --frame-log times the work alone)
+	var boot := not Router.opening_shown and (DisplayServer.get_name() != "headless" or Router._fake_load) and not ("--no-boot-card" in OS.get_cmdline_user_args())
 	if boot:
 		process_mode = Node.PROCESS_MODE_DISABLED      # (nothing of the menu runs until it is whole)
 		Router.boot_begin()
+		CityBuilder.read_ahead_start(["domino", "academy", "newdomino", "heartland"])
+		OcgCore.load_ahead()
 		await get_tree().process_frame
 		await get_tree().process_frame
 	# The city behind the menu is a backdrop: keep it sharp even when the 3D resolution is set low.
@@ -43,20 +46,28 @@ func _ready() -> void:
 		Settings.save_settings()
 		Router.toast.call_deferred(Loc.t("Graphics set to %s for this machine. You can change it in Settings.") % Loc.t(Settings.gfx_preset_name()), 6.0)
 	_build_background()
+	Router.pulse()
 	_build_overlay()
+	Router.pulse()
 	_build_title()
+	Router.pulse()
 	if "--open=oldmenu" in OS.get_cmdline_user_args():
 		_build_menu()          # dev: the home screen from before 0.69.1, to compare
+		Router.pulse()
 	else:
 		_build_home()
+		Router.pulse()
 	_build_featured()
+	Router.pulse()
 	_build_profile_chip()
+	Router.pulse()
 	if _home_cont != null:
 		# (Up from the Continue card is your duelist card; down from it, back to Continue.)
 		_home_cont.focus_neighbor_top = _home_cont.get_path_to(_chip)
 		_chip.focus_neighbor_bottom = _chip.get_path_to(_home_cont)
 		_chip.focus_mode = Control.FOCUS_ALL
 	_build_footer()
+	Router.pulse()
 	# A new duelist: the opening is up before the menu is ever seen (it used to flash by first).
 	var first_menu := not Router.opening_shown    # the first time the menu is up since the game started
 	# Which opening, if any: 2 the short one (every start after the first), 1 the whole one (a new duelist).
@@ -77,6 +88,7 @@ func _ready() -> void:
 			if not is_inside_tree():
 				return
 		Router.prepare()
+		CityBuilder.start_done()
 		process_mode = Node.PROCESS_MODE_INHERIT
 		await Router.boot_end()
 		if not is_inside_tree():
@@ -635,6 +647,7 @@ func _build_featured() -> void:
 	Avatars.read_ahead(first)
 	for i in LINEUP:
 		_set_lineup(i, str((_line[i]["pool"] as Array)[0]), true)
+		Router.pulse()
 	for i in LINEUP:
 		if (_line[i]["pool"] as Array).size() > 1:
 			Avatars.ahead(str((_line[i]["pool"] as Array)[1]))
@@ -935,9 +948,14 @@ func _build_footer() -> void:
 	var version: String = ProjectSettings.get_setting("application/config/version", "0.1")
 	var credit: String = Loc.t("Fan project  ·  v%s  ·  by %s") % [version, "Atlas Peak Games"]
 	var left := UITheme.label(credit, 16, Color(1, 1, 1, 0.35))
-	if not OcgCore.ensure_loaded() and not _engine_told:
+	# (0.94.0) The rules engine reads its cards on another thread: here it was a second with the
+	# start card standing still. If it could not load, that is said once it is known.
+	OcgCore.load_ahead()
+	if not _engine_told:
 		_engine_told = true
-		get_tree().create_timer(2.0).timeout.connect(func(): Router.toast(Loc.t("The rules engine did not load on this computer, so duels cannot start. Send the file engine_status.txt from the saves folder."), 9.0))
+		get_tree().create_timer(6.0).timeout.connect(func():
+			if not OcgCore.ensure_loaded():
+				Router.toast(Loc.t("The rules engine did not load on this computer, so duels cannot start. Send the file engine_status.txt from the saves folder."), 9.0))
 	_anchor_bottom(left, _rounds_end + 24.0, _rounds_end + 24.0 + 650.0)
 	# On the same line as the three round buttons beside it (they span 112 to 48 from the bottom).
 	left.offset_top = -112

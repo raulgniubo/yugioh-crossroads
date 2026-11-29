@@ -2391,3 +2391,72 @@ bars moving you across like a cursor, riders changing lane by the clock, one hum
   seated from the side, not from every angle. Exits were tested to the prompt and the leaving, not the arrival
   in each city after the change. The Turbo Duel itself (the duel on the move) still uses the old `TurboTrack`
   road: its tests pass, it was not looked at again.
+
+## 0.94.0 (Nov 29, 2026): the start of the game stops standing still, the ride's camera steps back, Speed Spells become cards you own
+
+Raul after riding 0.93.0: the races are "much better"; the camera is too close and feels abrupt; the game
+still stutters for 4 to 6 seconds when it opens (2, 4, 8 FPS on the start card); and Turbo Duels put Speed
+Spells he does not own into his deck, all with the same picture. He approved a plan for the four.
+
+**The start of the game.** In 0.92.0 the opening's work was moved behind the start card and measured with
+nothing drawn: the card then stood still instead of the logo. What that work was, on this machine, with
+`/tmp/bootwork.sh` (the start run headless with `LOADING_HEADLESS=1 GAP_SITES=1 --frame-log`; `STALL` is a
+stretch of work between two redraws of the card): 34 stretches over 60 ms, about twenty of them a tenth of a
+second each (a model read with a plain `load()` in the middle of building a world), one of a full second (the
+rules engine reading its cards), half a second for the first portrait (asked for before its face was ready).
+- `CityBuilder.read_ahead_start(districts)` at the first frame: every model the start used last time
+  (`props_start.txt`, written by `start_done()`; failing that the districts' own lists) is read on other
+  threads, and so are the two runners on show in New Domino and the model that lends its motions to the faces.
+- `OcgCore.load_ahead()`: the rules engine loads on a worker thread; `ensure_loaded()` waits for it if it is
+  needed sooner; `settled()` never waits. The "engine did not load" toast is said once it is known.
+- `FirstStart._prepare_bands` waits for each face to be ready (`Avatars.is_ahead` / `eased`) before asking for
+  its portrait; the world titles are measured once and scaled (every size from 110 down used to be drawn).
+- Redraw points (`Router.pulse()`) between the menu's building steps, inside the opening's world loop, the face
+  steps, the posters' walk through every card (now done once, `CityBuilder._poster_ids`).
+- After: 9 stretches over 60 ms, the worst 97 ms (three of those are frames spent waiting for a file, not
+  work). The time before the first frame (the engine starting, the card lists: 7 s here) is as it was.
+- **NOT measured: his machine.** The numbers are this one's, with nothing drawn. What a redraw costs on his
+  graphics card while four worlds are drawn for the first time is not known here. `performance.txt` from his PC
+  after this build says whether the start card still stops, and for how long (lines "the loading card stood
+  still"). Ask for it.
+
+**The ride's camera** (`turbo_ride.gd _place_camera`): a third further back (5.6 m standing, 7.1 at top speed,
+was 4.2 and 5.2), higher, and it no longer hangs on a fixed length of string: the distance never lags, while
+the direction it looks from, its place across the road, its height over a jump, where it looks, its roll and
+its field of view all ease (`_cam_back`, `_cam_dir`, `_cam_d`, `_cam_y`, `_cam_roll`). Roll with the lean is
+half what it was, the field of view moves less and slower, the shake is smaller. The slider is unchanged.
+
+**Speed Spells.** Until now `duel_scene` appended seven of them to both decks in a Turbo Duel. Now:
+- `Collection.duel_lists(mine, theirs, turbo)`: your list is never added to; the rider you face still carries
+  seven (unless their list has some); at a table any Speed Spell is taken out (a safety net).
+- They are owned like any card (up to three): `speed_gift()` (two Full Throttle and a Tailwind, once),
+  `speed_pool()`, `speed_copy()`; the Turbo Pack (`PACKS` key "speed", 250 DP, three cards you still lack, one at
+  a time, on every shop's shelf like the Echo Pack); a Speed Spell for beating a rider on the highway, for
+  winning a race, for each new time-trial medal (`TurboRide._speed_prize`).
+- A deck with one in it is a Turbo deck (`slot_is_turbo`). `active_deck()` never returns it: with a Turbo deck
+  open, table duels use the deck you last chose with "Duel with this deck" (`table_slot`, a flag on the slot),
+  else the fallback. `turbo_deck()` is what Turbo Duels ask (the highway, the Grand Prix, the story's two Turbo
+  Duels): the deck picked to ride with (`ride_slot`, a flag), else the open Turbo deck, else `active_deck()`.
+  Free Duel refuses to start a Turbo deck with Turbo off.
+- Deck list: Turbo and Table filters, a TURBO tag (RIDING on the picked one), "Ride with this deck" /
+  "Use in Turbo Duels". Deck builder: a "Speed Spell (Turbo)" class filter, a line under the count the moment
+  the deck becomes a Turbo deck, the use button rides instead of duels.
+- Each has a picture of its own: `assets/originals/speed/<id>.jpg` (656x600, Meshy text-to-image,
+  nano-banana-2-1, 88 credits, anonymous riders in plain suits and full helmets, no show characters; prompts by
+  task in `tools/dev/art/speed_spells_meshy_tasks.json`, originals on his Mac in
+  `meshy_work/speed_spells/`). `Cards.speed_picture(id)`; the card shows it with the Speed Counters it asks for
+  on a plate in the corner; `get_art` returns it (pack cover, deck box).
+- Tests: `_test_094`.
+- Seen in pictures: the 22 cards with their pictures and plates; a Turbo Pack opened (three new Speed Spells);
+  the deck list with a Turbo deck tagged RIDING and the new filters; the camera on the grid, the bridge and a
+  hairpin; the menu after a drawn start (no script errors in the drawn run).
+- Played: one whole Turbo Duel with the real card list (`replay_check.tscn -- --human-test --duels=1 --turbo`):
+  your side drew no Speed Spell, the other side drew theirs, the replay matched. CI: 0 failures, 3 of 3 replays.
+- **NOT checked**: a Turbo Duel played through with a deck that carries the player's own Speed Spells (the
+  lists are tested and a Turbo Duel was played, but not with Speed Spells in the player's own list); the deck builder with a Speed Spell being added by hand
+  (the filter and the warning are code, seen only as a compile and a test); the Turbo Pack picked on the shop's
+  shelf (it was opened by the dev flag, not found by scrolling to it); the camera in motion (pictures only:
+  whether "a third further back and eased" is the right amount is Raul's call, the slider is there); nothing on
+  Windows. Old Turbo replays were recorded with the seven added cards and will not play back the same.
+- Dev: `/tmp/bootwork.sh <tag>` (KEEP=1 for a second start with the lists written), `--turbo-deck-demo`,
+  `--open=packs:speed!`, `--card-sheet=<ids>`.

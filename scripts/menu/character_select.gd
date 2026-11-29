@@ -1792,6 +1792,12 @@ func _refresh_all() -> void:
 func _start_duel() -> void:
 	if _starting:
 		return
+	# (0.94.0) A deck with Speed Spells in it is for Turbo Duels: it is not started at a table.
+	var turbo_on: bool = _turbo_btn != null and _turbo_btn.button_pressed
+	if not turbo_on and (_my_deck == "custom" or _my_deck.begins_with("slot:")) and Collection.has_speed(CardData.deck_list(_my_deck)):
+		Sfx.play("error", -6.0)
+		Router.toast(Loc.t("That is a Turbo deck (it carries Speed Spells). Turn Turbo Duel on, or pick another deck."), 4.0)
+		return
 	_starting = true
 	Sfx.play("summon", -4.0)
 	var me_b: Control = _slots["me"]["button"]

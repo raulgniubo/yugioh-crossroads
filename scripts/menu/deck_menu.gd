@@ -171,13 +171,16 @@ func _rebuild() -> void:
 	_rows.clear()
 	_list.add_child(UITheme.label("YOUR DECKS", 18, UITheme.ACCENT, UITheme.semi_font()))
 	# Show all of them, or only the ones that are ready to duel, or only the ones that are not.
-	var frow := HBoxContainer.new()
-	frow.add_theme_constant_override("separation", 8)
+	var frow := HFlowContainer.new()
+	frow.add_theme_constant_override("h_separation", 8)
+	frow.add_theme_constant_override("v_separation", 6)
 	_list.add_child(frow)
-	var counts := {"all": Collection.slots.size(), "ready": 0, "not": 0}
+	var counts := {"all": Collection.slots.size(), "ready": 0, "not": 0, "turbo": 0, "table": 0}
 	for i in Collection.slots.size():
 		counts["ready" if Collection.slot_ok(i) else "not"] += 1
-	for f in [["all", "All"], ["ready", "Ready"], ["not", "Not ready"]]:
+		counts["turbo" if Collection.slot_is_turbo(i) else "table"] += 1
+	# (0.94.0) "Turbo": the decks that carry Speed Spells (Turbo Duels only). "Table": the rest.
+	for f in [["all", "All"], ["ready", "Ready"], ["not", "Not ready"], ["turbo", "Turbo"], ["table", "Table"]]:
 		var fb := Button.new()
 		fb.toggle_mode = true
 		fb.button_pressed = _filter == f[0]
@@ -200,6 +203,9 @@ func _rebuild() -> void:
 		var ok := Collection.slot_ok(i)
 		if (_filter == "ready" and not ok) or (_filter == "not" and ok):
 			continue
+		var is_turbo := Collection.slot_is_turbo(i)
+		if (_filter == "turbo" and not is_turbo) or (_filter == "table" and is_turbo):
+			continue
 		shown += 1
 		var sub := Loc.t("No cards yet") if Collection.slot_empty(i) else Loc.t("%d cards") % n
 		if not ok and not Collection.slot_empty(i):
@@ -214,7 +220,7 @@ func _rebuild() -> void:
 			sub += "  ·  " + whose + ("  ·  " + Loc.t("changed") if Collection.slot_changed(i) else "")
 		_add_row({"type": "slot", "i": i, "key": ""}, str(s.get("name", "Deck %d" % (i + 1))), sub, col, Collection.slot_empty(i), 1 if ok else 2)
 	if shown == 0:
-		_list.add_child(UITheme.label(Loc.t("No deck here yet.") if _filter == "ready" else Loc.t("Every deck is ready."), 18, UITheme.TEXT_DIM))
+		_list.add_child(UITheme.label(Loc.t("No Turbo deck yet: put a Speed Spell in a deck and it becomes one.") if _filter == "turbo" else (Loc.t("No deck here yet.") if _filter != "not" else Loc.t("Every deck is ready.")), 18, UITheme.TEXT_DIM))
 	var add := Button.new()
 	add.text = "+  " + Loc.t("New deck")
 	add.custom_minimum_size = Vector2(0, 58)
@@ -283,6 +289,33 @@ func _add_row(entry: Dictionary, title: String, sub: String, col: Color, dim: bo
 	s.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(s)
+	if entry["type"] == "slot" and Collection.slot_is_turbo(int(entry["i"])):
+		# (0.94.0) A deck with Speed Spells in it: for Turbo Duels only. "RIDING" on the one you ride with.
+		var riding: bool = Collection.ride_slot() == int(entry["i"])
+		var oc := Color("ff8a3a")
+		var ttag := UITheme.label(Loc.t("RIDING") if riding else Loc.t("TURBO"), 15, Color("06121c") if (picked or riding) else oc, UITheme.title_font())
+		var tp2 := PanelContainer.new()
+		var tsb := UITheme.panel_box(Color(oc, 0.95 if riding else 0.0), 9, Color(Color("06121c") if picked and not riding else oc, 0.85))
+		tsb.set_content_margin_all(5)
+		tsb.content_margin_left = 9
+		tsb.content_margin_right = 9
+		tp2.add_theme_stylebox_override("panel", tsb)
+		tp2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tp2.add_child(ttag)
+		h.add_child(tp2)
+	elif entry["type"] == "slot" and Collection.ride_slot() == int(entry["i"]):
+		var rtag2 := UITheme.label(Loc.t("RIDING"), 15, Color("06121c"), UITheme.title_font())
+		var rp2 := PanelContainer.new()
+		var rsb2 := UITheme.panel_box(Color("ff8a3a"), 9, Color("ff8a3a"))
+		rsb2.set_content_margin_all(5)
+		rsb2.content_margin_left = 9
+		rsb2.content_margin_right = 9
+		rp2.add_theme_stylebox_override("panel", rsb2)
+		rp2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		rp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rp2.add_child(rtag2)
+		h.add_child(rp2)
 	if ready > 0 and not _in_use(entry):
 		var rc := Color("5df07a") if ready == 1 else Color("ff8a6a")
 		var rtag := UITheme.label(Loc.t("READY") if ready == 1 else Loc.t("NOT READY"), 15, Color("06121c") if picked else rc, UITheme.title_font())
@@ -394,10 +427,30 @@ func _show() -> void:
 		_status.text = (Loc.t("You are dueling with this deck.") if using else Loc.t("Ready to duel.")) + ("   " + blurb if blurb != "" else "")
 		_status.add_theme_color_override("font_color", UITheme.TEXT_DIM)
 	# Buttons.
-	var use := _btn(Loc.t("✓ In use") if using else Loc.t("Duel with this deck"), true)
-	use.disabled = using or not ok
-	use.pressed.connect(_use)
-	_actions.add_child(use)
+	# (0.94.0) A Turbo deck (Speed Spells in it) is ridden with, not dueled with at a table. Any
+	# other deck of yours can be picked to ride with as well: with none picked, Turbo Duels use
+	# the deck you duel with everywhere.
+	var turbo_deck: bool = is_slot and Collection.slot_is_turbo(int(_sel["i"]))
+	var riding: bool = is_slot and Collection.ride_slot() == int(_sel["i"])
+	if turbo_deck:
+		if ok:
+			_status.text = Loc.t("You ride with this deck in Turbo Duels.") if riding else Loc.t("A Turbo deck: it carries Speed Spells, so it is for Turbo Duels only.")
+		else:
+			_status.text += "  " + Loc.t("A Turbo deck: for Turbo Duels only.")
+		var ride := _btn(Loc.t("✓ Riding with it") if riding else Loc.t("Ride with this deck"), true)
+		ride.disabled = riding or not ok
+		ride.pressed.connect(_ride.bind(true))
+		_actions.add_child(ride)
+	else:
+		var use := _btn(Loc.t("✓ In use") if using else Loc.t("Duel with this deck"), true)
+		use.disabled = using or not ok
+		use.pressed.connect(_use)
+		_actions.add_child(use)
+		if is_slot and ok:
+			var ride2 := _btn(Loc.t("✓ Turbo: riding with it") if riding else Loc.t("Use in Turbo Duels"))
+			ride2.tooltip_text = Loc.t("Turbo Duels use the deck picked here. With none picked they use the deck you duel with.")
+			ride2.pressed.connect(_ride.bind(not riding))
+			_actions.add_child(ride2)
 	if is_slot:
 		var edit := _btn(Loc.t("Edit"))
 		edit.pressed.connect(func(): _edit(int(_sel["i"])))
@@ -526,10 +579,20 @@ func _btn(text: String, primary := false) -> Button:
 	return b
 
 
+func _ride(on: bool) -> void:
+	if _sel["type"] != "slot":
+		return
+	Collection.set_ride(int(_sel["i"]) if on else -1)
+	Router.toast((Loc.t("You'll ride with %s in Turbo Duels") % str(_slot_data(int(_sel["i"])).get("name", ""))) if on else Loc.t("Turbo Duels use the deck you duel with again"))
+	Sfx.play("coin", -6.0)
+	_rebuild()
+
+
 func _use() -> void:
 	if _sel["type"] == "slot":
 		Collection.load_slot(int(_sel["i"]))
 		Collection.use_deck("custom")
+		Collection.set_table(Collection.slot)      # (0.94.0: remembered, so opening a Turbo deck to edit it does not change what you duel with)
 		Router.toast(Loc.t("You'll duel with %s") % Collection.deck_name)
 	else:
 		Collection.use_deck(str(_sel["key"]))
@@ -635,6 +698,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _close() -> void:
+	Collection._apply_active()      # (0.94.0: the deck you duel with can be a place in this list now; the list may have moved)
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 0.0, 0.18)
 	await tw.finished

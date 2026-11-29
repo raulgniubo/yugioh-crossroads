@@ -30,7 +30,7 @@ var _mine := false        # (0.80.4) only the cards you have; off = every card o
 const CLASSES := [["", "Any kind"], ["-", "Monsters"], ["normal", "Normal monster"], ["effect", "Effect monster"],
 	["ritual", "Ritual monster"], ["fusion", "Fusion"], ["synchro", "Synchro"], ["xyz", "Xyz"], ["tuner", "Tuner"],
 	["-", "Spells"], ["s:normal", "Normal Spell"], ["s:quick-play", "Quick-Play Spell"], ["s:continuous", "Continuous Spell"],
-	["s:equip", "Equip Spell"], ["s:field", "Field Spell"], ["s:ritual", "Ritual Spell"],
+	["s:equip", "Equip Spell"], ["s:field", "Field Spell"], ["s:ritual", "Ritual Spell"], ["s:speed", "Speed Spell (Turbo)"],
 	["-", "Traps"], ["t:normal", "Normal Trap"], ["t:continuous", "Continuous Trap"], ["t:counter", "Counter Trap"]]
 var _class := ""          # card class filter: "normal", "effect", "fusion"... or a Spell/Trap kind ("" = any)
 var _undo: Array = []     # earlier states of the deck, newest last
@@ -161,9 +161,14 @@ func _ready() -> void:
 	_use_btn.add_theme_font_size_override("font_size", 20)
 	_use_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_use_btn.pressed.connect(func():
-		if Collection.deck_ok():
+		if Collection.deck_ok() and Collection.has_speed(Collection.main):
+			Collection._store_slot()
+			Collection.set_ride(Collection.slot)      # (a Turbo deck: it is the one you ride with)
+			Router.toast(Loc.t("You'll ride with %s in Turbo Duels") % Collection.deck_name)
+		elif Collection.deck_ok():
 			picked = true
 			Collection.use_deck("custom")
+			Collection.set_table(Collection.slot)
 			Router.toast(Loc.t("You'll duel with %s") % Collection.deck_name)
 		_refresh_count())
 	head.add_child(_use_btn)
@@ -739,7 +744,7 @@ func _every_card() -> Array:
 		var seen := {}
 		for id in Collection.all_cards():
 			seen[int(id)] = true
-		for id in CardData.LUMEN_CARDS:
+		for id in CardData.LUMEN_CARDS + CardData.SPEED_SPELLS:
 			if not CardData.get_card(int(id)).is_empty():
 				seen[int(id)] = true
 		for id in Collection.owned.keys():
@@ -750,6 +755,8 @@ func _every_card() -> Array:
 
 ## Is this card of the kind picked in the class filter?
 func _is_class(id: int, d: Dictionary, fr: String) -> bool:
+	if _class == "s:speed":
+		return Collection.is_speed(id)      # (0.94.0: the Speed Spells, cards of Turbo Duels)
 	if _class.begins_with("s:") or _class.begins_with("t:"):
 		if d["kind"] != ("spell" if _class.begins_with("s:") else "trap"):
 			return false
@@ -2124,6 +2131,10 @@ func _refresh_count() -> void:
 			var short := int(m[1]) - int(m[2])
 			names.append(str(CardData.get_card(int(m[0])).get("name", "")) + ("" if short == 1 else " x%d" % short))
 		warns.append((Loc.t("You don't have 1 card of this deck yet: %s.") if lack == 1 else Loc.t("You don't have %d cards of this deck yet: %s.") % [lack, "%s"]) % ", ".join(names) + " " + Loc.t("It can be dueled with once you have them."))
+	var turbo_deck := Collection.has_speed(Collection.main)
+	if turbo_deck:
+		# (0.94.0) Said plainly, the moment the first Speed Spell goes in.
+		warns.append(Loc.t("Turbo deck: it carries Speed Spells, so it can only be used in Turbo Duels. Take them out to duel with it at a table."))
 	_warn.visible = not warns.is_empty()
 	_warn.text = "\n".join(warns)
 	_admin_fill.visible = Saves.admin and lack > 0
@@ -2133,6 +2144,8 @@ func _refresh_count() -> void:
 	var using: bool = Collection.active == "custom"
 	if lack > 0:
 		_use_btn.text = "  " + (Loc.t("1 card missing") if lack == 1 else Loc.t("%d cards missing") % lack) + "  "
+	elif turbo_deck:
+		_use_btn.text = "  " + (Loc.t("✓ Riding with it") if Collection.ride_slot() == Collection.slot else Loc.t("Ride with this deck")) + "  "
 	else:
 		_use_btn.text = "  ✓ Using this deck  " if using and ok else "  Duel with this deck  "
 	_use_btn.disabled = not ok
@@ -2200,7 +2213,9 @@ static func _note_seen(init_only := false) -> void:
 func _close() -> void:
 	_note_seen()
 	Collection._apply_active()
-	if not Collection.deck_ok() and Collection.active == "custom":
+	if Collection.deck_ok() and Collection.active == "custom" and Collection.has_speed(Collection.main):
+		Router.toast(Loc.t("A Turbo deck is for Turbo Duels. At a table you duel with %s.") % Loc.t(CardData.deck_name(Collection.active_deck())), 4.0)
+	elif not Collection.deck_ok() and Collection.active == "custom":
 		Router.toast(Loc.t("Your deck needs %d to %d cards, so %s is back in use") % [Collection.MAIN_MIN, Collection.MAIN_MAX, CardData.deck_name(Collection.fallback_deck())])
 	if _touched and Collection.deck_ok():
 		Sfx.play_own("deck_save", -4.0)

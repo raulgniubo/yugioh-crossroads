@@ -50,29 +50,58 @@ static func op(code: int, data := PackedByteArray()) -> PackedByteArray:
 
 ## Load the card table and the card scripts into the engine (once, about a tenth of a second).
 static func ensure_loaded() -> bool:
-	if _ready_state != 0:
-		return _ready_state == 1
-	_ready_state = -1
+	if _ahead >= 0:
+		# Being loaded on another thread (the start of the game): wait for that, never load twice.
+		WorkerThreadPool.wait_for_task_completion(_ahead)
+		_ahead = -1
+	if _ready_state == 0:
+		_load()
+	return _ready_state == 1
+
+
+## (0.94.0) The same, on another thread: asked for when the game starts, so the second it takes on
+## a slow machine is not a second with the screen standing still. Whoever needs the engine before
+## it is done waits in ensure_loaded().
+static var _ahead := -1
+
+
+static func load_ahead() -> void:
+	if _ready_state != 0 or _ahead >= 0:
+		return
+	_ahead = WorkerThreadPool.add_task(_load, false, "the rules engine's cards")
+
+
+## Has the load been done (well or badly)? Never waits.
+static func settled() -> bool:
+	if _ahead >= 0 and WorkerThreadPool.is_task_completed(_ahead):
+		WorkerThreadPool.wait_for_task_completion(_ahead)
+		_ahead = -1
+	return _ahead < 0 and _ready_state != 0
+
+
+static func _load() -> void:
 	if not available():
 		_why = "The engine library did not load."
-		return false
+		_ready_state = -1
+		return
 	var cards := FileAccess.get_file_as_bytes("res://data/ocg/cards.bin")
 	var packed := FileAccess.get_file_as_bytes("res://data/ocg/scripts.bin")
 	if cards.is_empty() or packed.is_empty():
 		_why = "The engine's card data is missing."
-		return false
+		_ready_state = -1
+		return
 	op(1, cards)
 	var raw := packed.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
 	if raw.is_empty():
 		_why = "The engine's card scripts could not be read."
-		return false
+		_ready_state = -1
+		return
 	op(2, raw)
 	var txt := FileAccess.get_file_as_string("res://data/ocg/strings.json")
 	var parsed = JSON.parse_string(txt) if txt != "" else null
 	_strings = parsed if parsed is Dictionary else {}
 	_ready_state = 1
 	register_originals()
-	return true
 
 
 ## The engine's own card table says what kind of card an id is (bits: 0x1 monster, 0x2 Spell,

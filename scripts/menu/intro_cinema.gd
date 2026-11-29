@@ -73,10 +73,14 @@ func build_all() -> void:
 				city = CityBuilder.new()
 		city.make_solid = false
 		vp.add_child(city)
+		Router.pulse()
 		var t0 := Time.get_ticks_msec()
 		city.build(FieldThemes.resolve(str(d.get("theme", "battlecity")), ""), str(s["tod"]))
+		Router.pulse()
 		city.grade(str(s["district"]))
+		Router.pulse()
 		PerfPass.settle(city)
+		Router.pulse()
 		if "--intro-log" in OS.get_cmdline_user_args():
 			print("INTRO built %s in %d ms at %s" % [s["district"], Time.get_ticks_msec() - t0, px])
 		var cam := Camera3D.new()
@@ -84,9 +88,11 @@ func build_all() -> void:
 		cam.far = 400.0
 		vp.add_child(cam)
 		cam.current = true
+		Router.pulse()
 		var lu := LumenSpirit.new()
 		lu.size = 1.25
 		vp.add_child(lu)
+		Router.pulse()
 		var glow := OmniLight3D.new()
 		glow.light_color = Color(0.6, 0.92, 1.0)
 		glow.light_energy = 3.0

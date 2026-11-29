@@ -488,10 +488,13 @@ func _borrow_clips(g: Node, file := "", one := false) -> bool:
 	if missing.is_empty():
 		return false
 	if _donor == null or not is_instance_valid(_donor):
+		Router.pulse()
 		var ps = load(DONOR)
 		if not (ps is PackedScene):
 			return false
+		Router.pulse()
 		_donor = ps.instantiate()
+		Router.pulse()
 	var dap := anim_player(_donor)
 	var dskel := _first_skeleton(_donor)
 	if dap == null or dskel == null:
@@ -2279,6 +2282,11 @@ func ahead(key: String) -> void:
 	_ahead[key] = {"probe": null}
 
 
+## Is this face still being made ready ahead of time?
+func is_ahead(key: String) -> bool:
+	return _ahead.has(key.get_slice("@", 0))
+
+
 ## Nothing is left to prepare for this face: asking for its portrait now stops nothing.
 func eased(key: String) -> bool:
 	key = key.get_slice("@", 0)
@@ -2308,13 +2316,18 @@ func _ahead_step() -> bool:
 			if own and _kept(path, true):
 				_ahead_end(key)
 				continue
+			Router.pulse()
 			e["probe"] = _load_glb(path, 2048 if own else 0)
+			Router.pulse()
 			if e["probe"] == null:
 				_ahead_end(key)
 				continue
 			return true
+		Router.pulse()
 		if _borrow_clips(e["probe"], path, true):
+			Router.pulse()
 			return true
+		Router.pulse()
 		if own:
 			_own_kept(key, path, true, e["probe"])
 			e["probe"] = null      # (the kept model is that one now)

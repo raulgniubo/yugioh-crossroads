@@ -638,6 +638,63 @@ static func read_ahead(district: String) -> int:
 	return n
 
 
+## (0.94.0) The start of the game builds five worlds one after another (the city behind the menu
+## and the four of the opening). Their models start being read on other threads before the first
+## of them is built: each one read in the middle of a build was a tenth of a second with the start
+## card standing still. Every model the districts used last time; all of them when nothing is known.
+static func read_ahead_start(districts: Array) -> int:
+	used_now = {}
+	var names := {}
+	# What the start itself used last time; failing that, what those districts used when visited.
+	# (Not "every model there is": that is 200 MB read to use a quarter of it.)
+	var f0 := FileAccess.open(Saves.u("props_start.txt"), FileAccess.READ)
+	if f0 != null:
+		for nm in f0.get_as_text().split("\n", false):
+			names[nm] = true
+	else:
+		for d in districts:
+			var f := FileAccess.open(Saves.u("props_%s.txt" % str(d)), FileAccess.READ)
+			if f != null:
+				for nm in f.get_as_text().split("\n", false):
+					names[nm] = true
+	var n := 0
+	for nm in names:
+		var path := MODELS % nm
+		if not _model_cache.has(nm) and not _wanted.has(nm) and own_place(nm) == "" and ResourceLoader.exists(path):
+			if ResourceLoader.load_threaded_request(path) == OK:
+				_wanted[nm] = true
+				n += 1
+	# (and the runners on show in New Domino: read with a plain load() in the middle of its build)
+	for path in START_ALSO:
+		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path) == OK:
+			_also.append(path)
+	return n
+
+
+const START_ALSO := ["res://assets/models/vehicles/runner_a.glb", "res://assets/models/vehicles/runner_b.glb",
+	"res://assets/models/people/duelist_m2.glb"]      # (the last one lends its motions to every face made at the start)
+static var _also: Array = []
+
+
+## The start is over: what it used is written down for the next one, and what was read and not
+## used is let go.
+static func start_done() -> void:
+	for path in _also:
+		ResourceLoader.load_threaded_get(path)      # (handed over: a read nobody collects is kept for ever)
+	_also.clear()
+	for nm in _wanted.keys():
+		if ResourceLoader.load_threaded_get_status(MODELS % nm) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(MODELS % nm)
+			_wanted.erase(nm)
+	if used_now.is_empty():
+		return
+	var names: Array = used_now.keys()
+	names.sort()
+	var f := FileAccess.open(Saves.u("props_start.txt"), FileAccess.WRITE)
+	if f != null:
+		f.store_string("\n".join(names))
+
+
 static func remember(district: String) -> void:
 	# (what was read ahead and not used this time is let go)
 	for nm in _wanted.keys():
@@ -2912,15 +2969,23 @@ func _screen_show(id: int) -> void:
 	_screen_mat.uv1_offset = Vector3(region.position.x / ts.x, region.position.y / ts.y, 0.0)
 
 
+static var _poster_ids: Array = []      # (worked out once: it is a walk through every card there is)
+
+
 func _tournament_dressing() -> void:
-	var ids: Array = []
-	for id in Collection.all_cards():
-		var d := CardData.get_card(id)
-		if d.get("kind", "") == "monster" and CardData.rarity(id) >= 2:
-			ids.append(id)
+	if _poster_ids.is_empty():
+		var n := 0
+		for id in Collection.all_cards():
+			n += 1
+			if n % 300 == 0:
+				Router.pulse()
+			var d := CardData.get_card(id)
+			if d.get("kind", "") == "monster" and CardData.rarity(id) >= 2:
+				_poster_ids.append(id)
+		_poster_ids.sort()
+	var ids: Array = _poster_ids.duplicate()
 	if ids.is_empty():
 		return
-	ids.sort()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 808
 	var iron := mat(Color(0.12, 0.13, 0.16), 0.5, 0.6)

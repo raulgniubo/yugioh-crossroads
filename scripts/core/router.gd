@@ -605,6 +605,15 @@ func _debug_args() -> void:
 			for id2 in have:
 				var d2 := CardData.get_card(int(id2))
 				print("FINAL ", dk, "|", d2.get("name", "?"), "|", have[id2], "|", d2.get("kind", "?"), "|", int(d2.get("level", 0)), "|", int(d2.get("atk", 0)))
+		elif a == "--turbo-deck-demo":
+			# (dev, 0.94.0) a Turbo deck in your list, picked to ride with: for a picture of the deck screen
+			await get_tree().create_timer(0.8).timeout      # (after the save has been read)
+			for id in CardData.SPEED_SPELLS:
+				Collection.owned[int(id)] = 3
+			var base: Array = Collection.main.duplicate()
+			if base.size() >= 40:
+				Collection._store_slot()
+				Collection.slots.append({"name": "Road deck", "main": base.slice(0, 40) + [CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[1], CardData.SPEED_SPELLS[5], CardData.SPEED_SPELLS[8]], "extra": Collection.extra.duplicate(), "side": [], "ride": true})
 		elif a.begins_with("--card-sheet="):
 			# (testing) card faces side by side, as the game draws them: --card-sheet=id,id,...
 			await get_tree().create_timer(1.0).timeout
@@ -909,6 +918,16 @@ func _debug_args() -> void:
 				menu.add_child(ps)
 				if what.length() == 6:
 					ps._show_tab.call_deferred(int(what.substr(5)))
+				if what.begins_with("packs:"):
+					# --open=packs:speed : that pack picked on the shelf (and opened, with "!" after it)
+					await get_tree().create_timer(0.6).timeout
+					for i in ps._packs.size():
+						if str(ps._packs[i]["key"]) == what.trim_prefix("packs:").trim_suffix("!"):
+							ps._select(i, true)
+							if what.ends_with("!"):
+								Collection.dp += 500
+								await get_tree().create_timer(0.4).timeout
+								ps._open(ps._packs[i])
 				if what == "packopen":
 					Collection.dp += 500
 					await get_tree().create_timer(0.6).timeout
@@ -1224,7 +1243,7 @@ func pulse() -> void:
 		var stk0 := get_stack()
 		for k in range(1, mini(stk0.size(), 5)):
 			site += "%s:%s:%d < " % [str(stk0[k]["source"]).get_file(), stk0[k]["function"], stk0[k]["line"]]
-		if now - _site_at > 60:
+		if now - _site_at > _stall_ms:
 			print("STALL %d ms  FROM %s  TO %s" % [now - _site_at, _site_last, site])
 		_site_last = site
 		_site_at = now
@@ -1245,6 +1264,7 @@ func pulse() -> void:
 
 
 var pulses := 0      # (dev: how many frames pulse() drew)
+var _stall_ms := int(OS.get_environment("STALL_MS")) if OS.get_environment("STALL_MS") != "" else 60
 var _gap_sites := OS.get_environment("GAP_SITES") != ""      # dev: STALL lines, the stretch between two calls of pulse() that took long
 var _site_last := ""
 var _site_at := 0

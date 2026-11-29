@@ -435,11 +435,24 @@ func _prepare_bands() -> void:
 	for i in WORLDS.size():
 		for key in WORLDS[i]["faces"]:
 			if Avatars.has_avatar(str(key)):
+				# (0.94.0) Not before the face is ready: asked for early, everything still to be done for it
+				# was done on the spot, half a second with the start card standing still. It is being got
+				# ready a step a frame (Avatars.ahead); this waits for that, at most a few seconds.
+				var waited := 0
+				while not Avatars.eased(str(key)) and Avatars.is_ahead(str(key)) and waited < 480:
+					await get_tree().process_frame
+					waited += 1
+					if not is_inside_tree():
+						return
+				Router.pulse()
 				Portraits.get_portrait(str(key))
+				Router.pulse()
 				await get_tree().process_frame
 				if not is_inside_tree():
 					return
+		Router.pulse()
 		_bands[i] = _make_band(i)
+		Router.pulse()
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
@@ -496,10 +509,14 @@ func _make_band(i: int) -> Control:
 	var faces_left := fx - 200.0 - 190.0 * maxf(0.0, faces.size() - 1.0) if not faces.is_empty() else size.x * 0.86
 	var room := faces_left - size.x * 0.18 - 40.0
 	var title := Loc.t(str(w["name"]))
+	# (measured once and scaled: asking the font for every size from 110 down drew the letters at
+	# each of them, a tenth of a second per world with the start card standing still)
 	var fs := 110
 	var tf := UITheme.title_font()
-	while fs > 48 and tf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
-		fs -= 2
+	var wide := tf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 110).x
+	if wide > room:
+		fs = clampi(int(110.0 * room / maxf(wide, 1.0)) / 2 * 2, 48, 110)
+	Router.pulse()
 	var name_l := UITheme.label(title, fs, Color.WHITE, tf)
 	name_l.position = Vector2(size.x * 0.18, 60.0 + (110 - fs) * 0.6)
 	band.add_child(name_l)

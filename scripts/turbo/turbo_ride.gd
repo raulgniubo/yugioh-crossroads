@@ -39,6 +39,11 @@ var _key_x := 0.0              # the bars as the keys give them, eased in
 var _last := {}                # where you were after the last step (to notice being put somewhere else)
 var _cam_at := Vector3.ZERO
 var _cam_look := Vector3.ZERO
+var _cam_back := 5.6            # (0.94.0) the camera's own eased state: how far back, which way from, where across, how high, its roll
+var _cam_dir := Vector3.RIGHT
+var _cam_d := 0.0
+var _cam_y := 0.0
+var _cam_roll := 0.0
 var _mark_from := Vector3.INF
 var _shake := 0.0
 var _map: Control
@@ -138,12 +143,17 @@ func _ready() -> void:
 	var came_back := false
 	if Router.story_result != "" and str(Router.roam.get("turbo_rival", "")) != "":
 		var who := str(Router.roam["turbo_rival"])
+		var prize := 0
 		if Router.story_result == "won":
 			_beaten[who] = true
 			_save()
+			prize = _speed_prize()      # (0.94.0) a rider you beat hands over a Speed Spell
 		came_back = true
 		var nm := str(Characters.get_char(who).get("short", who))
-		Router.toast.call_deferred((Loc.t("You beat %s!") % nm) if Router.story_result == "won" else (Loc.t("%s wins this time. Try again!") % nm))
+		if prize != 0:
+			Router.toast.call_deferred(Loc.t("You beat %s!   New Speed Spell: %s") % [nm, _speed_name(prize)], 4.5)
+		else:
+			Router.toast.call_deferred((Loc.t("You beat %s!") % nm) if Router.story_result == "won" else (Loc.t("%s wins this time. Try again!") % nm))
 		Router.story_result = ""
 		Router.roam["turbo_rival"] = ""
 	_build_world()
@@ -982,31 +992,41 @@ func _place_camera(w: float) -> void:
 		_cam.look_at(f * Vector3(float(e[3]) if e.size() > 3 else 0.0, 0.9, float(e[4]) if e.size() > 4 else 0.0), Vector3.UP)
 		_cam.fov = float(e[5]) if e.size() > 5 else 58.0
 		return
+	# (0.94.0) Further back and steadier. It was close (the runner a third of the picture) and held
+	# on a fixed length of string, so every twitch of the bars swung the whole view. Now: a third
+	# further back; the DISTANCE never lags (so it is never left behind), but which way it looks
+	# from, where it sits across the road and where it looks all follow gently.
 	var k := float(RideBike.tune["cam"])
-	var head := f.basis * Basis(Vector3.UP, -_me.phi * 0.6)
+	var snap := w >= 1.0 or _cam_at == Vector3.ZERO
 	var up := Vector3.UP.lerp(f.basis.y, 0.6).normalized()
-	var back := (4.2 + _speed * 0.02 - _me.brake * 0.5 + (0.6 if _me.boost > 0.0 else 0.0)) * k
-	# (high enough that the road ahead shows over the rider's head: that is where you look)
-	var want := f.origin - head.x * back + up * (1.9 + _speed * 0.011) * k      # (lower at a standstill, so the whole runner is in the picture on the grid)
-	_cam_at = want if w >= 1.0 or _cam_at == Vector3.ZERO else _cam_at.lerp(want, clampf(w * 1.5, 0.0, 1.0))
-	# (never left behind: at top speed a camera that trails is twice as far back, and the runner was a
-	# speck in the middle of the picture. It may hang back a little under a boost, no more.)
-	var off := _cam_at - f.origin
-	var reach := back * 1.04 + 0.5 + (0.5 if _me.boost > 0.0 and _me.boost_age < 0.6 else 0.0)
-	if off.length() > reach:
-		_cam_at = f.origin + off.normalized() * reach
-	var ahead := track.circ.at(_me.s + 13.0 + _speed * 0.3, _me.d * 0.85, 1.1 + _me.y * 0.5)
-	_cam_look = ahead if w >= 1.0 or _cam_look == Vector3.ZERO else _cam_look.lerp(ahead, clampf(w * 2.2, 0.0, 1.0))
+	var back := (5.6 + _speed * 0.03 - _me.brake * 0.4 + (0.6 if _me.boost > 0.0 else 0.0)) * k
+	var high := (2.2 + _speed * 0.012) * k        # (the road ahead shows over the rider's head: that is where you look)
+	var dir: Vector3 = (f.basis * Basis(Vector3.UP, -_me.phi * 0.5)).x
+	if snap:
+		_cam_back = back
+		_cam_dir = dir
+		_cam_d = _me.d
+		_cam_y = _me.y
+	else:
+		_cam_back = lerpf(_cam_back, back, clampf(w * 0.5, 0.0, 1.0))
+		_cam_dir = _cam_dir.lerp(dir, clampf(w * 0.9, 0.0, 1.0)).normalized()
+		_cam_d = lerpf(_cam_d, _me.d, clampf(w * 1.4, 0.0, 1.0))
+		_cam_y = lerpf(_cam_y, _me.y, clampf(w * 1.2, 0.0, 1.0))
+	_cam_at = track.circ.at(_me.s, _cam_d, _cam_y * 0.7) - _cam_dir * _cam_back + up * high
+	var ahead := track.circ.at(_me.s + 14.0 + _speed * 0.32, _me.d * 0.8, 1.0 + _me.y * 0.5)
+	_cam_look = ahead if snap else _cam_look.lerp(ahead, clampf(w * 1.3, 0.0, 1.0))
 	_shake = maxf(0.0, _shake - get_process_delta_time() * 2.6)
-	var sh := float(RideBike.tune["shake"]) * (_shake * 0.22 + (0.03 if _me.boost > 0.0 else 0.0) + clampf((_speed - 44.0) / 300.0, 0.0, 0.03))
+	var sh := float(RideBike.tune["shake"]) * (_shake * 0.14 + (0.02 if _me.boost > 0.0 else 0.0) + clampf((_speed - 44.0) / 400.0, 0.0, 0.02))
 	_cam.global_position = _cam_at + Vector3(randf_range(-sh, sh), randf_range(-sh, sh), randf_range(-sh, sh))
 	_cam.look_at(_cam_look, up)
 	var lean_shown := 0.0
 	var rn := track.rider_node(0)
 	if rn != null:
 		lean_shown = float(rn.get_meta("lean", 0.0))
-	_cam.rotate_object_local(Vector3.BACK, -lean_shown * 0.3)
-	_cam.fov = lerpf(_cam.fov, clampf(58.0 + (_speed - 20.0) * 0.32 + (6.0 if _me.boost > 0.0 else 0.0) - _me.brake * 3.0, 56.0, 80.0), clampf(w * 0.6, 0.0, 1.0))
+	_cam_roll = -lean_shown * 0.14 if snap else lerpf(_cam_roll, -lean_shown * 0.14, clampf(w * 1.0, 0.0, 1.0))
+	_cam.rotate_object_local(Vector3.BACK, _cam_roll)
+	var fov_want := clampf(58.0 + (_speed - 20.0) * 0.24 + (4.0 if _me.boost > 0.0 else 0.0) - _me.brake * 2.0, 56.0, 74.0)
+	_cam.fov = fov_want if snap else lerpf(_cam.fov, fov_want, clampf(w * 0.35, 0.0, 1.0))
 	_cam.h_offset = 0.0
 	_cam.v_offset = 0.0
 
@@ -1693,6 +1713,19 @@ func _eliminate() -> void:
 		_finish_race(1)
 
 
+## (0.94.0) A Speed Spell won on the highway: one more copy of one you hold fewer than three of.
+## Returns its id (0 when you hold three of every one).
+func _speed_prize() -> int:
+	var id := Collection.speed_copy()
+	if id != 0:
+		Collection.save()
+	return id
+
+
+func _speed_name(id: int) -> String:
+	return Loc.t(str(CardData.get_card(id).get("name", ""))).trim_prefix("Speed Spell - ")
+
+
 func _finish_race(place := 0) -> void:
 	var pos := place if place > 0 else _position()
 	_race = "done"
@@ -1716,10 +1749,12 @@ func _finish_race(place := 0) -> void:
 	if pos == 1:
 		Sfx.play("cheer", -4.0)
 	Music.play("victory" if pos == 1 else "turbo")
+	var card := _speed_prize() if pos == 1 else 0      # (0.94.0) winning a race pays a Speed Spell too
+	var extra := ("   " + Loc.t("New Speed Spell: %s") % _speed_name(card)) if card != 0 else ""
 	if _mode == "circuit":
-		Router.toast(Loc.t("Lap %s.   +%d Duel Points") % [_clock(_race_t), prize])
+		Router.toast(Loc.t("Lap %s.   +%d Duel Points") % [_clock(_race_t), prize] + extra, 4.5 if card != 0 else 1.8)
 	else:
-		Router.toast(Loc.t("%s: place %d.   +%d Duel Points") % [Loc.t(str(EVENTS[_mode]["name"])), pos, prize])
+		Router.toast(Loc.t("%s: place %d.   +%d Duel Points") % [Loc.t(str(EVENTS[_mode]["name"])), pos, prize] + extra, 4.5 if card != 0 else 1.8)
 	if _gp:
 		_gp = false
 		_gp_duel(pos)
@@ -1755,6 +1790,7 @@ func _finish_trial() -> void:
 	var better := _trial_best <= 0.0 or t < _trial_best
 	var paid := 0
 	var got := ""
+	var new_medals := 0
 	for m in MEDALS:
 		if t <= float(m[1]):
 			if got == "":
@@ -1762,6 +1798,7 @@ func _finish_trial() -> void:
 			if not _medals.has(m[0]):
 				_medals[m[0]] = true
 				paid += int(m[2])
+				new_medals += 1
 	if better:
 		_trial_best = t
 		_ghost = _ghost_rec.duplicate()
@@ -1780,7 +1817,15 @@ func _finish_trial() -> void:
 		line += "  " + Loc.t("New best: it rides with you next time.")
 	if paid > 0:
 		line += "  " + Loc.t("+%d Duel Points") % paid
-	Router.toast(line)
+	# (0.94.0) Each medal won for the first time pays a Speed Spell.
+	var cards: Array = []
+	for k in new_medals:
+		var card := _speed_prize()
+		if card != 0:
+			cards.append(_speed_name(card))
+	if not cards.is_empty():
+		line += "   " + Loc.t("New Speed Spell: %s") % ", ".join(cards)
+	Router.toast(line, 4.5 if not cards.is_empty() else 1.8)
 	await _after_race()
 
 
@@ -1927,7 +1972,7 @@ func _challenge(first := -1) -> void:
 		deck = ["yusei", "jaden", "kaiba", "yugi", "joey"][absi(key.hash()) % 5]
 	Router.match_state = {}
 	Router.duel_config = {
-		"opponent": key, "opponent_deck": DeckTiers.for_duel(deck, key, int(info["difficulty"]) + 1), "player_deck": Collection.active_deck(), "player_char": "player",
+		"opponent": key, "opponent_deck": DeckTiers.for_duel(deck, key, int(info["difficulty"]) + 1), "player_deck": Collection.turbo_deck(), "player_char": "player",
 		"difficulty": int(info["difficulty"]), "turbo": true, "story": true, "lose_ok": true, "return_to": Router.RIDE,
 		"continue_label": Loc.t("Back to the highway"),
 		"speed_start": [mine, theirs], "first_turn": 0 if worth[1] else 1,

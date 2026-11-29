@@ -2873,7 +2873,7 @@ func _start_duel(d: Dictionary) -> void:
 		d = d.merged(CampusCircle.duel(int(d["circle"]), str(d.get("opp_deck", ""))), true)
 	Router.roam["pos"] = scene._player.position
 	Router.roam["yaw"] = scene._yaw
-	var deck: String = Collection.active_deck()
+	var deck: String = Collection.turbo_deck() if bool(d.get("turbo", false)) else Collection.active_deck()
 	if not CardData.has_deck(deck):
 		deck = Collection.fallback_deck()
 	var opp_deck := str(d.get("opp_deck", d["opponent"]))
