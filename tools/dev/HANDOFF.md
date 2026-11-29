@@ -2210,3 +2210,27 @@ spirit with rings and rays added for each form, was not what he asked for.**
 - **NOT checked**: only looked at in the demo, one view; not in a played duel, not on Windows. The backs of the
   models are what the generator guessed from a front painting. Echo Twin and Echo Spirit were not re-filmed after
   the change of facing (their creation and facing are tested, not looked at).
+
+## 0.91.0 (Nov 28, 2026): which monster an Equip card is on, and a Replays screen you can search
+
+Two asks from Raul. His brother: two turns after equipping, nothing on the table says which monster the Equip
+Spell is on. Raul: with many favorites, the Replays screen has no way to search, narrow or sort.
+
+- **Equip links** (`DuelBoard`): static `equips_now(state)`, `equip_pairs(state, inst)`, `equip_note(state, inst)`
+  read `inst.equipped_to` (kept by the ocgcore bridge: messages 93 / 95 and the field refresh). While the pointer
+  is on an Equip card: a line of light to its monster and a ring at each end (`show_equip_links`, cleared by
+  `clear_equip_links` when the pointer leaves; a few beats then it holds). On a monster: lines to every card
+  equipped to it, the opponent's too. `DuelScene._on_board_card_hovered` calls both.
+- **Card panel** (`DuelHUD.inspect`, hook `hud.equip_note`): "Equipped to: X" on the Equip card, "Equipped with:
+  A, B" on the monster, in the gold note line (after Xyz Materials if there are any).
+- **Replays screen** (`ReplayList`): a search box (name of the replay, either duelist, the date; any word, no
+  accents or capitals needed), "Show" (all, favorites only, not favorites, victories, defeats, Turbo Duels, with a
+  name), "Order" (newest, oldest, opponent A to Z, fewest turns, most turns), "Showing N of M", and a "Show all
+  replays" button when nothing fits. `ReplayList.pick(rows, query, show, sort)` is static and tested. The choice
+  stays for the session (static vars), so coming back from watching a replay lands on the same list.
+- Dev: `/tmp/fxdemo.sh equip_link 2 0.8 0.3` (`FX_DEF=1`: pointer on the monster); `--open=replays
+  --replays-view=<show>,<order>,<search>,<stars>` for a picture. Test `_test_091`.
+- **NOT checked**: the equip link was looked at with cards placed by the demo, not in a played duel with the
+  engine doing the equipping (the field it reads is the one the equip beam of 0.6 s already used); with a
+  monster's hologram standing on the card; with a controller. The Replays screen was looked at in three pictures;
+  typing in the box and the dropdowns were not operated by hand. Nothing on Windows.

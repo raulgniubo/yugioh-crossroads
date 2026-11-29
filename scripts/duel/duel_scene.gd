@@ -138,6 +138,7 @@ func _ready() -> void:
 		if ocg != null:
 			ocg.use_pile_card(inst))
 	hud.hand_card_hovered.connect(func(inst): hud.inspect(inst))
+	hud.equip_note = func(inst): return DuelBoard.equip_note(state, inst)
 	hud.phase_button.connect(_on_phase_button)
 	hud.action_chosen.connect(_on_action)
 	hud.cancel_pressed.connect(_cancel_mode)
@@ -2718,8 +2719,11 @@ func _on_board_card_hovered(card: Card3D, inside: bool) -> void:
 	if mode == "attack" and card.inst != null and state.players[AI].field.has(card.inst):
 		board.set_aim_target(card if inside else null)
 	if not inside or card.inst == null:
+		if not inside:
+			board.clear_equip_links()
 		return
 	var inst = card.inst
+	board.show_equip_links(DuelBoard.equip_pairs(state, inst))
 	# Anything of theirs that is face-down (monsters, Set Spells and Traps) or in their hand stays secret.
 	var theirs: bool = state.players[AI].field.has(inst) or state.players[AI].spells.has(inst) or state.players[AI].field_spell == inst
 	var hidden: bool = ((theirs and not inst.face_up) or state.players[AI].hand.has(inst)) and not inst.tags.has("public")

@@ -673,6 +673,7 @@ func _process(delta: float) -> void:
 
 
 var speed_need := Callable()     # Turbo Duels: how many Speed Counters a Spell needs
+var equip_note := Callable()     # (0.91.0) what an Equip card is on / what a monster is equipped with, as a line of text
 var _gauges: Array = []          # one speedometer per player
 var _gauge_val := [0.0, 0.0]
 var _gauge_to := [0, 0]
@@ -1409,6 +1410,13 @@ func inspect(inst, hidden := false) -> void:
 		if body == "":
 			body = str(CardData.EXT.get(int(inst.id), {}).get("desc", ""))
 		_inspect_text.text = CardText.shown(str(d.get("name", "")), body)
+	# (0.91.0) Which monster an Equip card is on, and what a monster is equipped with: said here
+	# for as long as the card is looked at.
+	if equip_note.is_valid():
+		var eq: String = equip_note.call(inst)
+		if eq != "":
+			_inspect_note.text = (_inspect_note.text + "\n" + eq) if _inspect_note.visible else eq
+			_inspect_note.visible = true
 
 
 # ------------------------------------------------------------------ hand

@@ -54,6 +54,7 @@ func _ready() -> void:
 	_test_polish_088()
 	_test_089()
 	_test_090()
+	await _test_091()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12582,3 +12583,71 @@ class _FakeLumen:
 	var id := 99200003
 	var uid := 1
 
+
+
+## (0.91.0) Which monster an Equip card is on can be read at any time (the card panel says it and a
+## line of light joins the two while the pointer is on either); and the Replays screen can be
+## searched, narrowed and put in order.
+func _test_091() -> void:
+	var s := _main_ready(42)
+	var m := _fake(s, 0, "Knight", 1500, 1000, 0)
+	var other := _fake(s, 0, "Squire", 1000, 1000, 0)
+	# (set on the table by hand: which card is on which monster is kept by the duel engine)
+	var axe := _st(s, 0, "Axe of Despair", "field")
+	axe.face_up = true
+	axe.equipped_to = m
+	check(DuelBoard.equip_pairs(s, axe).size() == 1 and DuelBoard.equip_pairs(s, axe)[0][1] == m, "an Equip card knows its monster")
+	check(DuelBoard.equip_note(s, axe) == Loc.t("Equipped to: %s") % "Knight", "its panel says which monster it is on (%s)" % DuelBoard.equip_note(s, axe))
+	check(DuelBoard.equip_note(s, m) == Loc.t("Equipped with: %s") % "Axe of Despair", "the monster's panel says what it is equipped with (%s)" % DuelBoard.equip_note(s, m))
+	check(DuelBoard.equip_note(s, other) == "" and DuelBoard.equip_pairs(s, other).is_empty(), "a monster with nothing on it says nothing")
+	var axe2 := _st(s, 1, "Axe of Despair", "field")      # (the opponent's Equip card on your monster counts too)
+	axe2.face_up = true
+	axe2.equipped_to = m
+	var down := _st(s, 0, "Mirror Force", "field", "trap")
+	check(DuelBoard.equip_pairs(s, m).size() == 2 and DuelBoard.equip_note(s, m).count("Axe of Despair") == 2, "two Equip cards on one monster are both named")
+	check(DuelBoard.equip_note(s, down) == "", "a Set card that is no Equip says nothing")
+	for k in ["Equipped to: %s", "Equipped with: %s", "Search by name or duelist", "Favorites only", "Not favorites", "Newest first", "Oldest first",
+			"Opponent, A to Z", "Fewest turns", "Most turns", "Showing %d of %d", "All replays", "With a name", "Show all replays",
+			"No replay fits that. Change the search or what is shown."]:
+		check(EsStrings.ES.has(k), "it has its Spanish: %s" % k)
+	# On the table: a line and two rings per pair, there while asked for and gone after.
+	var b := DuelBoard.new()
+	add_child(b)
+	await get_tree().process_frame
+	var spots := [[axe, Vector3(-1, 0, 3)], [axe2, Vector3(1, 0, 3)], [m, Vector3(0, 0, 1.5)]]
+	for sp in spots:
+		var c3 := Card3D.new()
+		b.add_child(c3)
+		c3.position = sp[1]
+		b._cards[sp[0].uid] = c3
+	b.show_equip_links(DuelBoard.equip_pairs(s, axe))
+	check(b._eq_links.size() == 3, "looking at an Equip card draws its line to the monster and a ring at each end")
+	b.show_equip_links(DuelBoard.equip_pairs(s, m))
+	check(b._eq_links.size() == 6, "looking at the monster shows every card equipped to it")
+	b.clear_equip_links()
+	check(b._eq_links.is_empty(), "and they go when the pointer leaves")
+	b.queue_free()
+	# The Replays list.
+	var rows := [
+		{"when": 100, "date": "2026-11-01 10:00", "keep": true, "turbo": false, "title": "", "names": ["Raul", "Seto Kaiba"], "result": {"winner": 0, "turns": 12}},
+		{"when": 300, "date": "2026-11-03 10:00", "keep": false, "turbo": true, "title": "", "names": ["Raul", "Jaden Yuki"], "result": {"winner": 1, "turns": 7}},
+		{"when": 200, "date": "2026-11-02 10:00", "keep": true, "turbo": false, "title": "La final del campeón", "names": ["Raul", "Aster Phoenix"], "result": {"winner": 0, "turns": 20}},
+		{"when": 400, "date": "2026-11-04 10:00", "keep": false, "turbo": false, "title": "", "names": ["Raul", "Seto Kaiba"], "result": {"winner": 2, "turns": 3}}]
+	var whens := func(a: Array) -> Array:
+		var o: Array = []
+		for h in a:
+			o.append(int(h["when"]))
+		return o
+	check(whens.call(ReplayList.pick(rows, "", 0, 0)) == [400, 300, 200, 100], "the Replays list starts as it was: all of them, newest first")
+	check(whens.call(ReplayList.pick(rows, "", 1, 0)) == [200, 100], "favorites only")
+	check(whens.call(ReplayList.pick(rows, "", 2, 0)) == [400, 300], "the ones that are not favorites")
+	check(whens.call(ReplayList.pick(rows, "", 3, 0)) == [200, 100] and whens.call(ReplayList.pick(rows, "", 4, 0)) == [300], "victories, defeats")
+	check(whens.call(ReplayList.pick(rows, "", 5, 0)) == [300] and whens.call(ReplayList.pick(rows, "", 6, 0)) == [200], "Turbo Duels, the ones with a name")
+	check(whens.call(ReplayList.pick(rows, "KAIBA", 0, 0)) == [400, 100], "the search finds a duelist whatever the capitals")
+	check(whens.call(ReplayList.pick(rows, "campeon", 0, 0)) == [200] and whens.call(ReplayList.pick(rows, "final aster", 0, 0)) == [200], "and a name, without its accents, by any of its words")
+	check(whens.call(ReplayList.pick(rows, "kaiba", 1, 0)) == [100], "search and what is shown work together")
+	check(whens.call(ReplayList.pick(rows, "11-03", 0, 0)) == [300], "a date finds its duel")
+	check(whens.call(ReplayList.pick(rows, "", 0, 1)) == [100, 200, 300, 400], "oldest first")
+	check(whens.call(ReplayList.pick(rows, "", 0, 2)) == [200, 300, 400, 100], "by opponent, A to Z (the newer one first between two of the same)")
+	check(whens.call(ReplayList.pick(rows, "", 0, 3)) == [400, 300, 100, 200] and whens.call(ReplayList.pick(rows, "", 0, 4)) == [200, 100, 300, 400], "by turns, both ways")
+	check(ReplayList.pick(rows, "nobody", 0, 0).is_empty(), "a search nothing fits gives an empty list")

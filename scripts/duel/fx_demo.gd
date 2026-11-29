@@ -199,6 +199,37 @@ static func _play(scene, board, st, name: String) -> void:
 			await scene.get_tree().create_timer(0.5).timeout
 		# (0.84.0) The set pieces of the famous Spells and Traps: st_card, FX_CARD=<card name>. Three of
 		# theirs stand there (the middle one in Defense), one of them attacking; one of yours faces them.
+		"equip_link":
+			# (0.91.0) An Equip card and its monster, with the pointer on one of them (FX_DEF=1: on the monster).
+			var em = _mk(st, "Dark Magician", ME)
+			st.players[ME].field[1] = em
+			var emc: Card3D = board._new_card(em)
+			emc.transform = Transform3D(board.table_basis(ME, true, true), board.monster_zone_pos(ME, 1) + Vector3(0, 0.02, 0))
+			var em2 = _mk(st, "Celtic Guardian", ME)
+			st.players[ME].field[3] = em2
+			var emc2: Card3D = board._new_card(em2)
+			emc2.transform = Transform3D(board.table_basis(ME, true, true), board.monster_zone_pos(ME, 3) + Vector3(0, 0.02, 0))
+			var cards: Array = []
+			for spec in [["Axe of Despair", 3, em], ["Black Pendant", 0, em]]:
+				var eq = _mk(st, str(spec[0]), ME)
+				st.players[ME].spells[int(spec[1])] = eq
+				eq.equipped_to = spec[2]
+				var eqc: Card3D = board._new_card(eq)
+				eqc.transform = Transform3D(board.table_basis(ME, true, true), board.spell_zone_pos(ME, int(spec[1])) + Vector3(0, 0.02, 0))
+				cards.append(eqc)
+			await scene.get_tree().create_timer(0.4).timeout
+			scene._on_board_card_hovered(emc if OS.get_environment("FX_DEF") == "1" else cards[0], true)
+			print("EQUIP note: ", DuelBoard.equip_note(st, em), " | ", DuelBoard.equip_note(st, cards[0].inst), " links=", board._eq_links.size())
+		"equip_real":
+			# The same on a duel that was really played up to here (run with --autoplay and a --lay with
+			# an Equip Spell in hand): whatever the engine equipped, said and shown.
+			var all: Array = DuelBoard.equips_now(st)
+			print("EQUIPREAL pairs=", all.size())
+			for pr in all:
+				print("EQUIPREAL ", DuelBoard.equip_note(st, pr[0]), " | ", DuelBoard.equip_note(st, pr[1]), " card=", board.card_for(pr[0]) != null, " mon=", board.card_for(pr[1]) != null)
+			if not all.is_empty() and board.card_for(all[0][0]) != null:
+				scene._on_board_card_hovered(board.card_for(all[0][1] if OS.get_environment("FX_DEF") == "1" else all[0][0]), true)
+				print("EQUIPREAL links=", board._eq_links.size())
 		"st_card":
 			var sname := OS.get_environment("FX_CARD")
 			if sname == "":

@@ -2507,6 +2507,100 @@ func anim_bounce(inst) -> void:
 	c.queue_free()
 
 
+## (0.91.0) Which monster is this Equip card on? Raul's brother: two turns later nothing on the
+## table said. While the pointer is on an Equip card a line of light runs from it to its monster
+## and the monster is ringed; on a monster, lines run to every card equipped to it. They stay for
+## as long as the pointer does (the line drawn at the moment of equipping lasts half a second).
+var _eq_links: Array = []
+
+
+## Every card on the table that is equipped to a monster: [the Equip card, its monster].
+static func equips_now(st) -> Array:
+	var out: Array = []
+	if st == null:
+		return out
+	for pl in st.players:
+		for c in pl.spells:
+			if c != null and c.face_up and c.equipped_to != null:
+				out.append([c, c.equipped_to])
+	return out
+
+
+## The pairs this card is part of: its own monster if it is an Equip card, every card equipped to
+## it if it is a monster.
+static func equip_pairs(st, inst) -> Array:
+	var out: Array = []
+	for pr in equips_now(st):
+		if pr[0] == inst or pr[1] == inst:
+			out.append(pr)
+	return out
+
+
+## What the card panel says: "Equipped to: X" on the Equip card, "Equipped with: A, B" on the monster.
+static func equip_note(st, inst) -> String:
+	var mine: Array = []
+	for pr in equip_pairs(st, inst):
+		if pr[0] == inst:
+			return Loc.t("Equipped to: %s") % pr[1].cname()
+		mine.append(pr[0].cname())
+	return (Loc.t("Equipped with: %s") % ", ".join(mine)) if not mine.is_empty() else ""
+
+func show_equip_links(pairs: Array) -> void:
+	clear_equip_links()
+	for pr in pairs:
+		var ca := card_for(pr[0])
+		var cb := card_for(pr[1])
+		if ca == null or cb == null:
+			continue
+		var a: Vector3 = ca.position + Vector3(0, 0.12, 0)
+		var b: Vector3 = cb.position + Vector3(0, 0.16, 0)
+		var col := Color("7fd8ff")
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = col
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 3.5
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		var line := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.065, 0.05, a.distance_to(b))
+		line.mesh = bm
+		line.material_override = m
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(line)
+		line.position = (a + b) / 2.0
+		if a.distance_to(b) > 0.01:
+			line.look_at(b)
+		_eq_links.append(line)
+		# A ring on the floor at each end: a small one under the Equip card, a wide one round the monster.
+		for end in [[ca.position, 0.5], [cb.position, 0.78]]:
+			var ring := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = float(end[1]) - 0.035
+			tm.outer_radius = float(end[1])
+			tm.rings = 40
+			tm.ring_segments = 6
+			ring.mesh = tm
+			ring.material_override = m
+			ring.scale = Vector3(1, 0.2, 1)
+			ring.position = Vector3((end[0] as Vector3).x, 0.06, (end[0] as Vector3).z)
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(ring)
+			_eq_links.append(ring)
+		var tw := line.create_tween().set_loops(4)      # (a few soft beats, then it holds: nothing here goes on for ever)
+		tw.tween_property(m, "emission_energy_multiplier", 5.5, 0.35)
+		tw.tween_property(m, "emission_energy_multiplier", 3.0, 0.35)
+
+
+func clear_equip_links() -> void:
+	for n in _eq_links:
+		if is_instance_valid(n):
+			n.queue_free()
+	_eq_links.clear()
+
+
 ## A quick line of light between two points (equip links).
 func _link_beam(a: Vector3, b: Vector3, color: Color) -> void:
 	var mi := MeshInstance3D.new()

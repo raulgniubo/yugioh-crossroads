@@ -11,9 +11,88 @@ var _list: VBoxContainer
 var _count: Label
 var _ask: Control
 
+## (0.91.0) Finding one duel among many: a search box, what to show, and the order. Raul had a lot
+## of favorites and no way to get to one. What was chosen stays for the session (static), so coming
+## back from watching a replay lands on the same list.
+const SHOW := ["All replays", "Favorites only", "Not favorites", "Victories", "Defeats", "Turbo Duels", "With a name"]
+const SORT := ["Newest first", "Oldest first", "Opponent, A to Z", "Fewest turns", "Most turns"]
+static var _query := ""
+static var _show := 0
+static var _sort := 0
+var _search: LineEdit
+var _show_pick: OptionButton
+var _shown_note: Label
+
+
+## The rows to show, in order. By itself (no screen needed), so a test can call it.
+static func pick(rows: Array, query: String, show: int, sort: int) -> Array:
+	var q := _plain(query)
+	var words: PackedStringArray = q.split(" ", false)
+	var out: Array = []
+	for h in rows:
+		var res: Dictionary = h.get("result", {})
+		var winner := int(res.get("winner", 2))
+		match show:
+			1:
+				if not bool(h.get("keep", false)): continue
+			2:
+				if bool(h.get("keep", false)): continue
+			3:
+				if winner != 0: continue
+			4:
+				if winner != 1: continue
+			5:
+				if not bool(h.get("turbo", false)): continue
+			6:
+				if str(h.get("title", "")) == "": continue
+		if not words.is_empty():
+			var names: Array = h.get("names", ["", ""])
+			var hay := _plain("%s %s %s %s" % [str(h.get("title", "")), str(names[0]), str(names[1]), str(h.get("date", ""))])
+			var all := true
+			for w in words:
+				if hay.find(w) < 0:
+					all = false
+					break
+			if not all:
+				continue
+		out.append(h)
+	match sort:
+		1: out.sort_custom(func(a, b): return int(a["when"]) < int(b["when"]))
+		2: out.sort_custom(func(a, b):
+			var na := _plain(str(a["names"][1]))
+			var nb := _plain(str(b["names"][1]))
+			return na < nb if na != nb else int(a["when"]) > int(b["when"]))
+		3: out.sort_custom(func(a, b):
+			var ta := int((a["result"] as Dictionary).get("turns", 0))
+			var tb := int((b["result"] as Dictionary).get("turns", 0))
+			return ta < tb if ta != tb else int(a["when"]) > int(b["when"]))
+		4: out.sort_custom(func(a, b):
+			var ta := int((a["result"] as Dictionary).get("turns", 0))
+			var tb := int((b["result"] as Dictionary).get("turns", 0))
+			return ta > tb if ta != tb else int(a["when"]) > int(b["when"]))
+		_: out.sort_custom(func(a, b): return int(a["when"]) > int(b["when"]))
+	return out
+
+
+## Lower case and without accents, so "jaden" finds "Jaden" and "campeon" finds "Campeón".
+static func _plain(t: String) -> String:
+	var o := t.to_lower().strip_edges()
+	for pair in [["á", "a"], ["é", "e"], ["í", "i"], ["ó", "o"], ["ú", "u"], ["ü", "u"], ["ñ", "n"]]:
+		o = o.replace(pair[0], pair[1])
+	return o
+
 
 func _ready() -> void:
 	Router.busy()      # (a ring turns in the corner if this screen takes a moment to come up)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--replays-view="):      # dev, for a picture: show,order,search,how many to star first
+			var v := a.trim_prefix("--replays-view=").split(",")
+			_show = int(v[0])
+			_sort = int(v[1]) if v.size() > 1 else 0
+			_query = v[2] if v.size() > 2 else ""
+			var rows0 := Replays.list()
+			for k in mini(int(v[3]) if v.size() > 3 else 0, rows0.size()):
+				Replays.set_keep(str(rows0[k * 2 % rows0.size()]["path"]), true)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = UITheme.build()
@@ -52,6 +131,35 @@ func _ready() -> void:
 	var note := UITheme.label("Every duel is kept here by itself, the last 30. Mark one as a favorite (the star) to keep it for good. To share a duel, send its file from the Replays folder; a friend puts it in their own Replays folder and it appears in this list.", 15, UITheme.TEXT_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(note)
+	# (0.91.0) Search, what to show, the order.
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 12)
+	root.add_child(bar)
+	_search = LineEdit.new()
+	_search.placeholder_text = Loc.t("Search by name or duelist")
+	_search.text = _query
+	_search.clear_button_enabled = true
+	_search.custom_minimum_size = Vector2(380, 46)
+	_search.add_theme_font_size_override("font_size", 18)
+	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search.text_changed.connect(func(t: String):
+		_query = t
+		_fill())
+	bar.add_child(_search)
+	var show_box := _picker("Show", SHOW, _show, func(i: int):
+		_show = i
+		_fill())
+	_show_pick = show_box.get_child(1)
+	bar.add_child(show_box)
+	bar.add_child(_picker("Order", SORT, _sort, func(i: int):
+		_sort = i
+		_fill()))
+	_shown_note = UITheme.label("", 16, UITheme.TEXT_DIM)
+	_shown_note.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_shown_note.custom_minimum_size = Vector2(150, 0)
+	_shown_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shown_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(_shown_note)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.03, 0.05, 0.11, 0.86), 18, Color(UITheme.ACCENT, 0.2)))
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -72,6 +180,25 @@ func _ready() -> void:
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.18)
 	back.grab_focus()
+
+
+## A label and its dropdown, side by side.
+func _picker(title: String, items: Array, now: int, on_pick: Callable) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	var l := UITheme.label(title, 16, UITheme.TEXT_DIM)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(l)
+	var o := OptionButton.new()
+	for it in items:
+		o.add_item(Loc.t(str(it)))
+	o.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED      # (already put through Loc above)
+	o.select(clampi(now, 0, items.size() - 1))
+	o.custom_minimum_size = Vector2(210, 46)
+	o.add_theme_font_size_override("font_size", 17)
+	o.item_selected.connect(on_pick)
+	h.add_child(o)
+	return h
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -100,12 +227,38 @@ func _fill() -> void:
 	for c in _list.get_children():
 		_list.remove_child(c)
 		c.queue_free()
-	var rows := Replays.list()
+	var every := Replays.list()
 	var kept := 0
-	for h in rows:
+	for h in every:
 		if bool(h["keep"]):
 			kept += 1
-	_count.text = Loc.t("%d replays  ·  %d favorites") % [rows.size(), kept] if not rows.is_empty() else ""
+	_count.text = Loc.t("%d replays  ·  %d favorites") % [every.size(), kept] if not every.is_empty() else ""
+	var rows := pick(every, _query, _show, _sort)
+	if _shown_note != null:
+		_shown_note.text = (Loc.t("Showing %d of %d") % [rows.size(), every.size()]) if rows.size() != every.size() else ""
+	if rows.is_empty() and not every.is_empty():
+		# Nothing fits what was asked for: say so, and one press brings everything back.
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 14)
+		box.custom_minimum_size = Vector2(0, 220)
+		box.alignment = BoxContainer.ALIGNMENT_CENTER
+		var none := UITheme.label("No replay fits that. Change the search or what is shown.", 20, UITheme.TEXT_DIM)
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(none)
+		var all := Button.new()
+		all.text = "Show all replays"
+		all.custom_minimum_size = Vector2(240, 48)
+		all.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		all.pressed.connect(func():
+			_query = ""
+			_show = 0
+			_search.text = ""
+			if _show_pick != null:
+				_show_pick.select(0)
+			_fill())
+		box.add_child(all)
+		_list.add_child(box)
+		return
 	if rows.is_empty():
 		var empty := UITheme.label("No replays yet. Play a duel and it will be here when you come back.", 20, UITheme.TEXT_DIM)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
