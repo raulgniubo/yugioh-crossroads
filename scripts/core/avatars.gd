@@ -2943,6 +2943,14 @@ var _asked := 0          # (dev) how many times a portrait was asked for since t
 var _count_asks := "--portrait-count" in OS.get_cmdline_user_args()
 
 func portrait(key: String, hi := false) -> Texture2D:
+	var dev_t0 := Time.get_ticks_usec()
+	var dev_out := _portrait_now(key, hi)
+	if Router._frame_log and Time.get_ticks_usec() - dev_t0 > 12000:
+		print("PORTRAIT %s made in %.0f ms  t=%.1f" % [key, (Time.get_ticks_usec() - dev_t0) / 1000.0, Time.get_ticks_msec() / 1000.0])
+	return dev_out
+
+
+func _portrait_now(key: String, hi := false) -> Texture2D:
 	_asked += 1
 	key = dressed(key)
 	_asked_at[key] = Time.get_ticks_msec()

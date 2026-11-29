@@ -102,6 +102,7 @@ func _ready() -> void:
 			Avatars.warm(mk, false)
 	for mk in ["student_boy", "student_girl", "office_worker", "stylish_woman", "street_duelist", "shopkeeper"]:
 		Avatars.warm(mk, false)
+	CityBuilder.read_ahead(str(Router.roam.get("district", "domino")))
 	_build_world()
 	await _breath()
 	_build_player()
@@ -205,6 +206,7 @@ func _ready() -> void:
 		_wheel_test.call_deferred()
 	if "--task-check" in OS.get_cmdline_user_args():
 		_task_check.call_deferred()
+	_polish_world()
 	# Everything is built: make it cheap to draw (see PerfPass).
 	await _breath()
 	var saved = (await PerfPass.apply(self, _breath)) if not _skip("perf") else null
@@ -235,11 +237,50 @@ func _ready() -> void:
 		await _look_round()
 	set_physics_process(true)
 	set_process_unhandled_input(true)
+	CityBuilder.remember(str(Router.roam.get("district", "domino")))
 	Router.building = false
 	_probe.call_deferred()
 	(func():
 		_note_place()
 		Saves.autosave(true)).call_deferred()
+
+
+## (0.89.0) The small things along the foot of the buildings and on the roads (CityPolish), put down
+## last, when it is known where the doors are, where people stand and what there is to sit on.
+func _polish_world() -> void:
+	if city == null or _skip("polish") or str(Router.roam.get("story", "")) != "" or not (city is CityBuilder):
+		return
+	var clear: Array = []
+	if _player:
+		clear.append(_player.position)
+	for sp in _spots:
+		if (sp as Dictionary).get("pos") is Vector3:
+			clear.append(sp["pos"])
+	for n in _npcs:
+		if (n as Array).size() > 1 and is_instance_valid(n[1]):
+			clear.append((n[1] as Node3D).global_position)
+	for pl in (city as CityBuilder).places:
+		clear.append(pl[1])
+	for rk in _rooms:
+		var door = (_rooms[rk] as Dictionary).get("door")
+		if door is Vector3:
+			clear.append(door)
+	var w := Color.WHITE
+	match str(Router.roam.get("district", "domino")):
+		"domino":
+			CityPolish.domino(city)
+			CityPolish.along_walls(self, city, 60.0, [[0.0, 0.0, 13.0, 140.0], [0.0, 0.0, 140.0, 13.0]], clear,
+					[["pot#b5653a", w, 3.0], ["planter#7a4a2e", w, 2.0], ["crate#a07a4a", w, 2.0], ["vent#9aa0a8", w, 1.5], ["aboard#2a2f3a", w, 1.2], ["hydrant#c8372c", w, 1.0], ["binbox#3f5f4a", w, 1.3], ["flowers#b5653a", w, 1.5]], 150, 31)
+		"newdomino":
+			CityPolish.along_walls(self, city, 56.0, [[0.0, 0.0, 12.0, 100.0], [0.0, 4.0, 100.0, 10.0]], clear,
+					[["planter#e6eaf2", w, 4.0], ["pot#dfe5ee", w, 2.5], ["flowers#cfd8e6", w, 2.0], ["vent#c6ccd6", w, 1.0], ["aboard#1c2740", w, 1.0], ["binbox#7fa4c8", w, 1.0]], 130, 47)
+		"heartland":
+			CityPolish.heartland(city)
+			CityPolish.along_walls(self, city, 46.0, [], clear,
+					[["flowers#ffd0e0", w, 3.0], ["flowers#c8f0f0", w, 2.5], ["planter#fff0c8", w, 3.0], ["pot#ffe0a8", w, 2.0], ["aboard#ff8fc0", w, 1.0], ["binbox#8fd8e8", w, 0.8]], 120, 53)
+		"academy":
+			CityPolish.along_walls(self, city, 62.0, [], clear,
+					[["flowers#d8c8a8", w, 3.0], ["pot#c8a070", w, 2.5], ["planter#8a6a4a", w, 2.0], ["crate#a8845a", w, 0.8]], 110, 61)
 
 
 ## Dev: ROAM_SKIP=npcs,walkers,life,weather,partner,stars,perf,map leaves parts of the world out, to find

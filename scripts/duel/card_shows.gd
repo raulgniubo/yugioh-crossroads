@@ -374,6 +374,21 @@ static func _floor(v: Vector3) -> Vector3:
 	return Vector3(v.x, 0.03, v.z)
 
 
+## A colour bright enough to be seen as light. (0.89.0: the pieces are drawn by adding light, and a
+## card whose colours are dark, black feathers, a black horn, drew next to nothing.)
+static func _vis(col: Color) -> Color:
+	var l := col.get_luminance()
+	return col if l >= 0.4 else col.lerp(Color(0.8, 0.82, 1.0), clampf((0.4 - l) * 1.6, 0.0, 0.75))
+
+
+## What every piece that lands on a card has under it, so none of them is a faint line: the card
+## lights up and a ring runs out from it.
+static func _land(board: Node3D, f: Vector3, a: Color, b: Color, strong: bool) -> void:
+	DuelFx.glow(board, f + Vector3(0, 0.6, 0), a, 2.0 if strong else 1.4, 0.5, 0.9)
+	DuelFx.ring(board, f, b, 0.25, 1.9 if strong else 1.4, 0.5, 0.06, 0.0, 3.0)
+	DuelFx.glyph(board, f, a, 0.85, 0.8, {"rings": 1, "ticks": 20, "star": 3 if strong else 0, "energy": 2.6})
+
+
 static func _snd(name: String, db := -4.0, pitch := 1.0) -> void:
 	StrikeFx._snd(name, db, pitch)
 
@@ -385,8 +400,8 @@ static func play(board: Node3D, n: String, p: int, ctx := {}) -> bool:
 	var spec: Array = TABLE[n]
 	var kind := str(spec[0])
 	var style := int(spec[1])
-	var a := Color(str(spec[2]))
-	var b := Color(str(spec[3]))
+	var a := _vis(Color(str(spec[2])))
+	var b := _vis(Color(str(spec[3])))
 	var o := 1 - p
 	var mine: Vector3 = _floor(board.monster_zone_pos(p, 2))
 	var theirs: Vector3 = _floor(board.monster_zone_pos(o, 2))
@@ -440,7 +455,10 @@ static func play(board: Node3D, n: String, p: int, ctx := {}) -> bool:
 		"bury":
 			# A card of light drops from the Deck into the Graveyard, and the floor closes over it.
 			ElementFx.ribbon(board, deck + up * 0.8, gy + up * 0.1, 4, a, b, 0.3, 0.3, {"arc": 0.8, "fade": 0.25})
+			DuelFx.glow(board, deck + up * 0.8, a.lightened(0.4), 1.1, 0.35, 0.7)
 			ElementFx._later(board, 0.28, func():
+				DuelFx.glow(board, gy + up * 0.5, a.lightened(0.45), 1.3, 0.45, 0.6)
+				DuelFx.ring(board, gy, a.lightened(0.5), 0.2, 1.0, 0.4, 0.05)
 				DuelFx.pit(board, gy, 0.75, 0.7)
 				DuelFx.ring(board, gy, a, 1.1, 0.25, 0.45, 0.05)
 				ElementFx.puff(board, gy + up * 0.4, 4, a, b, 1.3, 0.6, -0.3))
@@ -451,6 +469,7 @@ static func play(board: Node3D, n: String, p: int, ctx := {}) -> bool:
 				for k in 3:
 					DuelFx.ring(board, deck + up * (1.4 - k * 0.55), a, 0.75, 0.55, 0.3, 0.035, k * 0.08)
 				DuelFx.glyph(board, deck, a, 0.75, 0.9, {"rings": 1, "ticks": 40, "star": 0, "dash": 6})
+				DuelFx.pillar(board, deck, a, 0.4, 2.6, 0.6, 0.0, 2.0)
 				ElementFx._later(board, 0.3, func():
 					DuelFx.glow(board, deck + up * 0.5, b, 1.0, 0.35, 0.8)
 					ElementFx.ribbon(board, deck + up * 0.5, hand + up * 0.2, 3, b, a, 0.2, 0.28, {"arc": 1.0, "fade": 0.22}))
@@ -536,16 +555,23 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 	var spec: Array = TABLE[n]
 	var kind := str(spec[0])
 	var style := int(spec[1])
-	var a := Color(str(spec[2]))
-	var b := Color(str(spec[3]))
+	var a := _vis(Color(str(spec[2])))
+	var b := _vis(Color(str(spec[3])))
 	var f := _floor(at)
 	var up := Vector3(0, 1, 0)
+	if kind == "weaken" or kind == "strike":
+		_land(board, f, a, b, kind == "strike")
 	match kind:
 		"equip":
 			match style:
 				0:
 					# A blade of light comes down point first and stands in the card.
 					ElementFx.lance(board, f, a, 2.6, 0.0)
+					# (0.89.0: seen in the reel, the blade alone was a thin line and a ring. It comes down a shaft
+					# of light now, and the card it lands on lights up.)
+					DuelFx.pillar(board, f, a, 0.14, 4.2, 0.5, 0.0, 2.8)
+					DuelFx.glow(board, f + up * 0.6, b, 1.5, 0.45, 0.9)
+					DuelFx.glyph(board, f, a, 0.8, 0.8, {"rings": 1, "ticks": 16, "star": 4, "energy": 2.6})
 					ElementFx._later(board, 0.16, func():
 						DuelFx.ring(board, f, a, 0.2, 1.1, 0.4, 0.05)
 						DuelFx.rays(board, f, b, 1.5, 0.35, 14)
@@ -554,8 +580,12 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 				1:
 					# An aura climbs it: a crown round its feet and rings going up.
 					ElementFx.crown(board, f, a, b, 0.62, 1.5, 0.85, 14.0)
+					# (0.89.0: it was nearly invisible. A column of its colour stands in the card and a whirl turns under it.)
+					DuelFx.pillar(board, f, a, 0.55, 2.8, 0.85, 0.0, 2.0)
+					DuelFx.spiral(board, f, a, b, 0.95, 0.9, {"arms": 3, "twist": 5.0, "hole": 0.25, "energy": 2.6})
+					DuelFx.glow(board, f + up * 0.7, b, 1.6, 0.6, 0.6)
 					for k in 3:
-						DuelFx.ring(board, f + up * (0.15 + k * 0.45), b, 0.7, 0.5, 0.4, 0.04, k * 0.1)
+						DuelFx.ring(board, f + up * (0.15 + k * 0.45), b, 0.7, 0.5, 0.4, 0.06, k * 0.1, 3.0)
 					DuelFx.embers(board, f, a, 0.55, 18, 0.9, 2.0, 0.05)
 					_snd("equip", -3.0, 1.15)
 					_snd("sparkle", -9.0)
@@ -564,13 +594,18 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 					for k in 4:
 						var ang := TAU * k / 4.0 + 0.4
 						var from := f + Vector3(cos(ang) * 1.6, 0.8, sin(ang) * 1.6)
-						ElementFx.ribbon(board, from, f + up * 0.7, 3, a, b, 0.4, 0.2, {"hold": 0.2, "fade": 0.25})
+						ElementFx.ribbon(board, from, f + up * 0.7, 3, a, b, 0.4, 0.2, {"hold": 0.2, "fade": 0.25, "energy": 2.4})
+					# (0.89.0: the plates were four faint lines. A six-sided seal is drawn under it as they close.)
+					DuelFx.glyph(board, f, a, 0.95, 0.9, {"rings": 2, "ticks": 12, "star": 6, "energy": 2.8})
 					ElementFx._later(board, 0.2, func():
-						DuelFx.rect(board, f, a, 1.7, 1.0, 0.3)
-						DuelFx.glow(board, f + up * 0.7, b, 1.5, 0.35, 0.8))
+						DuelFx.rect(board, f, a, 1.9, 1.0, 0.35, false, 3.2)
+						DuelFx.pillar(board, f, b, 0.6, 1.6, 0.45, 0.0, 2.2)
+						DuelFx.rays(board, f, a, 1.4, 0.35, 12)
+						DuelFx.glow(board, f + up * 0.7, b, 1.7, 0.4, 0.9))
 					_snd("equip", -2.0, 0.85)
 					_snd("set", -6.0)
 		"weaken":
+			DuelFx.pillar(board, f, a, 0.3, 2.4, 0.6, 0.0, 1.8)
 			match style:
 				0:
 					# A veil falls over it and the light under it goes dull.
@@ -598,6 +633,7 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 		"strike":
 			match style:
 				0:
+					DuelFx.pillar(board, f, Color(1.0, 0.97, 0.75), 0.13, 7.0, 0.4, 0.0, 3.2)
 					StrikeFx._bolt(board, f)
 					ElementFx._later(board, 0.07, func(): StrikeFx._bolt(board, f + Vector3(0.25, 0, -0.15)))
 					board._flash(f + up * 0.5, a)
@@ -606,6 +642,7 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 					board.shake(0.6)
 					_snd("el_thunder_hit", -3.0)
 				1:
+					DuelFx.pillar(board, f, a, 0.75, 2.4, 0.5, 0.0, 2.6)
 					ElementFx.puff(board, f + up * 0.7, 0, a, b, 2.1, 0.75, 0.35, 0.0, 1.15)
 					ElementFx.puff(board, f + Vector3(0.35, 1.0, 0.1), 0, a, b, 1.3, 0.6, 0.5, 0.08, 1.2)
 					ElementFx.decal(board, f, 0, a, b, 2.6, 1.6)
@@ -639,7 +676,7 @@ static func play_on(board: Node3D, n: String, _p: int, at: Vector3) -> void:
 					_snd("el_wind_hit", -3.0)
 				_:
 					DuelFx.pit(board, f, 0.95, 0.9)
-					DuelFx.spiral(board, f, a, b, 1.2, 0.9, {"arms": 3, "twist": 7.0, "hole": 0.1})
+					DuelFx.spiral(board, f, a, b, 1.5, 0.95, {"arms": 3, "twist": 7.0, "hole": 0.1, "energy": 3.0})
 					ElementFx.puff(board, f + up * 0.6, 4, a, b, 1.7, 0.7, -0.5)
 					ElementFx._later(board, 0.45, func():
 						DuelFx.ring(board, f, a, 1.4, 0.15, 0.3, 0.06)

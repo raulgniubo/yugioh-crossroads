@@ -193,6 +193,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _ready() -> void:
 	apply_own_icon.call_deferred()
+	if OS.get_environment("DEV_FREEZE") != "":
+		# (dev) DEV_FREEZE=Avatars,Pad,scene: 24 s in, those stop being processed. To find which
+		# of them a slow frame that keeps coming back belongs to.
+		get_tree().create_timer(24.0).timeout.connect(func():
+			for nm in OS.get_environment("DEV_FREEZE").split(","):
+				var n: Node = get_tree().current_scene if nm == "scene" else get_tree().root.get_node_or_null(nm)
+				if n != null:
+					n.process_mode = Node.PROCESS_MODE_DISABLED
+					print("DEV_FREEZE ", nm))
 	# (a note next to the saves: did the rules engine load on this computer?)
 	get_tree().create_timer(1.5).timeout.connect(func():
 		if not "--no-report" in OS.get_cmdline_user_args():
@@ -1008,7 +1017,7 @@ func go(path: String) -> void:
 	# turning. Read here it stopped the card for most of a second (the world's script is 3,000 lines
 	# and brings a hundred others with it). Without a card, or if that fails, it is read the old way.
 	var packed: PackedScene = null
-	if loading and DisplayServer.get_name() != "headless" and ResourceLoader.load_threaded_request(path) == OK:
+	if loading and (DisplayServer.get_name() != "headless" or _fake_load) and ResourceLoader.load_threaded_request(path) == OK:
 		var t_load := Time.get_ticks_msec()
 		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() - t_load < 20000:
 			await get_tree().process_frame
@@ -1206,7 +1215,11 @@ func pulse() -> void:
 	if now - _pulse_last < _pulse_gap:
 		return
 	if _frame_log and now - _pulse_seen > maxi(80, _pulse_gap * 2):
-		print("DRAWGAP %d ms (pulse)  %s" % [now - _pulse_seen, str(get_stack()[1]).substr(0, 110) if get_stack().size() > 1 else ""])
+		var who := ""
+		var stk := get_stack()
+		for k in range(1, mini(stk.size(), 5)):
+			who += "%s:%s:%d < " % [str(stk[k]["source"]).get_file(), stk[k]["function"], stk[k]["line"]]
+		print("DRAWGAP %d ms (pulse)  %s" % [now - _pulse_seen, who])
 	_card.tick(minf((now - _pulse_seen) / 1000.0, 0.1))
 	_pulse_draw(now)
 	if OS.get_environment("PULSE_SHOT") != "" and pulses % 25 == 5:

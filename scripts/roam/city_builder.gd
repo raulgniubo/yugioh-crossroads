@@ -615,6 +615,47 @@ func solid_cyl(r: float, h: float, pos: Vector3) -> void:
 
 const MODELS := "res://assets/models/city/%s.glb"
 static var _model_cache := {}
+## (0.89.0) The models a place used the last time you were there start being read on other threads
+## the moment it begins to load, so the loading card does not stop for each of them (each was a
+## tenth of a second or more with the card standing still). The list is written when the place is
+## built: the first visit ever is as before.
+static var _wanted := {}       # name -> a read on another thread has been asked for
+static var used_now := {}      # the models this build has used
+
+
+static func read_ahead(district: String) -> int:
+	used_now = {}
+	var f := FileAccess.open(Saves.u("props_%s.txt" % district), FileAccess.READ)
+	if f == null:
+		return 0
+	var n := 0
+	for nm in f.get_as_text().split("\n", false):
+		var path := MODELS % nm
+		if not _model_cache.has(nm) and not _wanted.has(nm) and own_place(nm) == "" and ResourceLoader.exists(path):
+			if ResourceLoader.load_threaded_request(path) == OK:
+				_wanted[nm] = true
+				n += 1
+	return n
+
+
+static func remember(district: String) -> void:
+	# (what was read ahead and not used this time is let go)
+	for nm in _wanted.keys():
+		if ResourceLoader.load_threaded_get_status(MODELS % nm) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(MODELS % nm)
+			_wanted.erase(nm)
+	if used_now.is_empty():
+		return
+	var names: Array = used_now.keys()
+	names.sort()
+	var text := "\n".join(PackedStringArray(names))
+	var old := FileAccess.get_file_as_string(Saves.u("props_%s.txt" % district)) if FileAccess.file_exists(Saves.u("props_%s.txt" % district)) else ""
+	if old == text:
+		return
+	var f := FileAccess.open(Saves.u("props_%s.txt" % district), FileAccess.WRITE)
+	if f:
+		f.store_string(text)
+		f.close()
 
 
 func has_model(name: String) -> bool:
@@ -811,8 +852,18 @@ func prop(name: String, pos: Vector3, rot: float, size: float, by_height := fals
 			return null
 		var ps: PackedScene = _model_cache.get(name)
 		if ps == null:
-			ps = load(MODELS % name)
+			if _wanted.has(name):
+				_wanted.erase(name)
+				# Not read yet: the card keeps turning while it is (a plain load would stand still).
+				var t_wait := Time.get_ticks_msec()
+				while ResourceLoader.load_threaded_get_status(MODELS % name) == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() - t_wait < 8000:
+					Router.pulse()
+					OS.delay_msec(3)
+				ps = ResourceLoader.load_threaded_get(MODELS % name) as PackedScene
+			if ps == null:
+				ps = load(MODELS % name)
 			_model_cache[name] = ps
+		used_now[name] = true
 		inst = ps.instantiate()
 		if not ("--two-sided" in OS.get_cmdline_user_args()):
 			one_sided(name, inst)

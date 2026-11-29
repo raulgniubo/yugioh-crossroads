@@ -122,6 +122,8 @@ static func _play(scene, board, st, name: String) -> void:
 				var side := ME if k3 < 5 else AI
 				var zone := k3 if k3 < 5 else (1 + (k3 - 5) * 2)
 				var lm = _mk_id(st, lid, side)
+				if k3 == 1 or k3 == 6:
+					lm.attack_pos = false      # (two of them in Defense Position)
 				st.players[side].field[zone] = lm
 				var lc: Card3D = board._new_card(lm)
 				lc.transform = Transform3D(board.table_basis(side, true, true), board.monster_zone_pos(side, zone) + Vector3(0, 0.02, 0))
@@ -140,6 +142,42 @@ static func _play(scene, board, st, name: String) -> void:
 			st.players[ME].field[4] = null
 			board.sync_holos(st)
 			await scene.get_tree().create_timer(1.5).timeout
+		# (0.89.0) Every CardShows piece, three pictures of each: shows_reel, FX_FROM / FX_TO pick a
+		# stretch of the list. /tmp/show_<n>_<0..2>.png. Three of theirs stand there and one of yours.
+		"shows_reel":
+			for z in [1, 2, 3]:
+				var tm2 = _mk(st, "Dark Magician", AI)
+				st.players[AI].field[z] = tm2
+				var tc2: Card3D = board._new_card(tm2)
+				tc2.transform = Transform3D(board.table_basis(AI, true, true), board.monster_zone_pos(AI, z) + Vector3(0, 0.02, 0))
+			var mine2 = _mk(st, "Dark Magician", ME)
+			st.players[ME].field[2] = mine2
+			var mc2: Card3D = board._new_card(mine2)
+			mc2.transform = Transform3D(board.table_basis(ME, true, true), board.monster_zone_pos(ME, 2) + Vector3(0, 0.02, 0))
+			await scene.get_tree().create_timer(0.4).timeout
+			var one_each := {}
+			for nm in CardShows.TABLE:
+				var key := "%s%d" % [CardShows.TABLE[nm][0], CardShows.TABLE[nm][1]]
+				if not one_each.has(key):
+					one_each[key] = nm
+			var keys: Array = one_each.keys()
+			keys.sort()
+			var lo := int(OS.get_environment("FX_FROM")) if OS.has_environment("FX_FROM") else 0
+			var hi := int(OS.get_environment("FX_TO")) if OS.has_environment("FX_TO") else keys.size()
+			for n in range(lo, mini(hi, keys.size())):
+				var card_name := str(one_each[keys[n]])
+				print("SHOW ", n, " ", keys[n], " ", card_name)
+				var aimed := CardShows.aims(card_name)
+				var target: Vector3 = board.monster_zone_pos(ME, 2) if str(CardShows.TABLE[card_name][0]) == "equip" else board.monster_zone_pos(AI, 2)
+				CardShows.play(board, card_name, ME, {})
+				for shot in 3:
+					await scene.get_tree().create_timer(0.27).timeout
+					if aimed and shot == 0:
+						CardShows.play_on(board, card_name, ME, target + Vector3(0, 0.02, 0))
+						await scene.get_tree().create_timer(0.12).timeout
+					await RenderingServer.frame_post_draw
+					scene.get_viewport().get_texture().get_image().save_png("/tmp/show_%02d_%d.png" % [n, shot])
+				await scene.get_tree().create_timer(0.5).timeout
 		"holo_front":
 			for spec in [[AI, 1], [AI, 2], [AI, 3], [ME, 1], [ME, 3]]:
 				var hm = _mk(st, "Dark Magician", spec[0])

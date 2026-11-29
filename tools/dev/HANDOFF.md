@@ -2136,3 +2136,50 @@ polished.
   not card by card, and not inside a real duel with a real target. Lumen 3D was looked at in the demo, not in a
   played duel, and not in Defense Position. Domino and Heartland were measured, not redecorated. The threaded scene
   load and the background save copy were not exercised on Windows.
+
+## 0.89.0 (Nov 28, 2026): the loading card keeps moving, street pieces in every world, the card looks reviewed
+
+Raul, after 0.88.0: "del 1 al 5 ahora en el proximo build", and the isolated slow frames if their cause turns up.
+
+- **The loading card's stalls** (Academy, headless, frames the card stood still over 80 ms: 31 -> 8; build 12.9 s
+  -> 10.4 s):
+  - `CityBuilder.read_ahead(district)` / `remember(district)`: the prop models a place used the last time are
+    asked for on other threads the moment it starts loading (`<user>/props_<district>.txt`, written when the place
+    is built). `prop()` takes the threaded one; if it is not read yet it WAITS WITH `Router.pulse()`, so the card
+    turns while it waits (a plain `load()` stands still). The first visit ever is as before.
+  - The scene itself is read on a thread (0.88.0) and that is now measured: the 690 ms stop at the scene change
+    is gone.
+  - What is left: one 450 ms stop before the card shop's counter in the Academy's hall (not found: not the
+    counter's own boxes) and 110 to 160 ms for each person's model (`Avatars.load_model`, on the main thread).
+- **The isolated slow frames** (item 6). An empty Godot project on this machine has none in a minute, so they are
+  the game's. Found one for sure: **on the main menu**, every 3.4 s the line-up of duelists swaps one bust, and
+  building a duelist's portrait for the first time (`Avatars.portrait`) takes 75 to 140 ms on the main thread
+  (`PORTRAIT ... made in N ms` under `--frame-log`). Not fixed: it stops by itself once everybody in the pools
+  has been shown, and building them all ahead would keep some twenty live viewports. **In the worlds** the three
+  or four slow frames per walk do NOT line up with figures, portraits or the physics step (all timed now: `FIGURE`,
+  `PORTRAIT`, `PHYS` lines), and the engine reports 3 to 7 ms of script time for them. My reading, not proven:
+  the loader threads fighting the main thread for this machine's two cores. `DEV_FREEZE=Avatars,scene,...` (stops
+  those nodes' processing 24 s in) and `/tmp/idle.sh <tag> "<list>"` are the tools; freezing each group alone did
+  not single one out.
+- **CityPolish, round two** (`RoamScene._polish_world`, run last, when doors, seats and where people stand are
+  known; skipped in story chapters):
+  - `along_walls(scene, c, radius, roads, clear, look)`: finds the buildings by their collision boxes
+    (`buildings()`), and sets planters, pots, flowers, crates, vents, A-boards, hydrants and bins along their
+    foot, facing out, in the world's tones ("planter#c9783e": the piece and the colour of its painted part).
+    Never on a road, within 2.6 m of a door / seat / person, or where the way past is under 1.5 m. Not solid.
+  - `domino()`: repairs and seams in the tar, manholes, drains, relaid slabs. `heartland()`: rings of pastel
+    paving round the fountain, spokes, stars set in the floor.
+  - It is still small things. A world does not change character with them the way Satellite did with its
+    heaps and outskirts: for that a world needs pieces of its own (facades, a skyline), one world at a time.
+- **CardShows reviewed** three frames a piece (`--fxdemo=shows_reel`, `/tmp/showsreel.sh <from> <to>`).
+  Ten of the 23 were weak on the table (the three equips, the three weakens, bolt / blast / cross strikes, bury;
+  and any card with dark colours, since the pieces are drawn by adding light). Now: `_vis()` lifts a dark colour
+  to something that shows, `_land()` puts a lit base (glow, ring, glyph) under every piece that lands on a card,
+  and the equips have a shaft / column / seal of their own.
+- **Lumen 3D** checked with two of her forms in Defense Position (demo `lumen3d`). Two whole autoplay duels with
+  the Echo deck ran without script errors, but the log does not say whether she was summoned in them, so that is
+  not a check of her in a played duel.
+- **NOT checked**: nothing on Windows or a real GPU. The read-ahead of models and the threaded scene load were
+  measured headless only. The wall-side pieces were looked at in New Domino and Domino from one or two views each,
+  not walked past; the Academy was not re-toured after they were added. The strengthened pieces were re-filmed
+  only in part. The menu's 3.4 s hitch is still there.

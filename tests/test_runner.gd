@@ -52,6 +52,7 @@ func _ready() -> void:
 	await _test_music_switch_087()
 	await _test_088()
 	_test_polish_088()
+	_test_089()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12456,6 +12457,78 @@ func _test_polish_088() -> void:
 	check(legs == 1, "somebody standing has one pair of legs, their own (%d)" % legs)
 	check(DuelArena.CROWD_SH.contains("clap") and DuelArena.CROWD_SH.contains("turn") and DuelArena.CROWD_SH.contains("lean") and DuelArena.CROWD_SH.contains("br = "), "they breathe, look about, lean and clap")
 	arena.free()
+
+
+## (0.89.0) The things along the foot of the buildings keep off roads, doors and people and are
+## not solid; Domino's roads have their wear; a place's models are read ahead the second time.
+func _test_089() -> void:
+	for kind in ["planter#c9783e", "pot#b5653a", "flowers#ffd0e0", "crate#a07a4a", "vent#9aa0a8", "aboard#2a2f3a", "hydrant#c8372c", "binbox#3f5f4a", "patch"]:
+		var probe := CityBuilder.new()
+		var me := CityPolish.mesh(kind, probe)
+		var arr := me.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var turned := 0
+		for i in range(0, verts.size() - 2, 3):
+			if (verts[i + 1] - verts[i]).cross(verts[i + 2] - verts[i]).dot(norms[i] + norms[i + 1] + norms[i + 2]) > 0.0001:
+				turned += 1
+		check(verts.size() >= 12 and turned == 0, "the street piece %s is a right-way-round mesh (%d turned)" % [kind, turned])
+		probe.free()
+	var host := CityBuilder.new()
+	add_child(host)
+	# Two buildings 20 m apart on a road that runs between them, a door on one and somebody by the other.
+	for bx: float in [-14.0, 14.0]:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(10, 12, 10)
+		cs.shape = sh
+		body.add_child(cs)
+		body.position = Vector3(bx, 6, 0)
+		host.add_child(body)
+	var builds: Array = CityPolish.buildings(host, 50.0)
+	check(builds.size() == 2, "the two buildings are found by their collision boxes (%d)" % builds.size())
+	var door := Vector3(-14, 0, 5.4)
+	var person := Vector3(14, 0, -5.4)
+	var made := CityPolish.along_walls(host, host, 50.0, [[0.0, 0.0, 12.0, 100.0]], [door, person], [["pot#b5653a", Color.WHITE, 1.0], ["planter#7a4a2e", Color.WHITE, 1.0]], 60, 5)
+	var ok := made >= 8
+	var solid := 0
+	for ch in host.get_children():
+		if ch is MultiMeshInstance3D and ch.has_meta("polish"):
+			var mm := (ch as MultiMeshInstance3D).multimesh
+			for i in mm.instance_count:
+				var at := mm.get_instance_transform(i).origin if DisplayServer.get_name() != "headless" else Vector3.INF
+				if at != Vector3.INF and (absf(at.x) < 6.4 or at.distance_to(door) < 2.5 or at.distance_to(person) < 2.5):
+					ok = false
+		elif ch is StaticBody3D and ch.get_child_count() == 0:
+			solid += 1
+	check(ok and solid == 0 and CityPolish.last_count == made, "things stand along the walls (%d), none of them solid" % made)
+	# (the placing rule itself, without the engine's transforms: headless does not keep them)
+	var b0: Array = builds[0]
+	check(CityPolish._inside(b0, b0[0], 0.0) and not CityPolish._inside(b0, (b0[0] as Vector2) + Vector2(9, 0), 0.2), "a point is told inside a building from outside it")
+	host.queue_free()
+	var road := CityBuilder.new()
+	add_child(road)
+	CityPolish.domino(road)
+	var kinds := {}
+	for ch in road.get_children():
+		if ch is MultiMeshInstance3D and ch.has_meta("polish"):
+			kinds[str(ch.get_meta("polish"))] = (ch as MultiMeshInstance3D).multimesh.instance_count
+	check(kinds.has("patch") and kinds.has("manhole") and kinds.has("grate") and int(kinds.get("tile", 0)) > 100, "Domino's roads have repairs, seams, manholes and drains, its pavement relaid slabs")
+	road.queue_free()
+	# The models of a place are read ahead from the list written the last time.
+	CityBuilder.used_now = {"bench": true, "street_lamp": true}
+	CityBuilder.remember("test_place_089")
+	var listed := FileAccess.get_file_as_string(Saves.u("props_test_place_089.txt"))
+	check(listed.contains("bench") and listed.contains("street_lamp"), "the models a place used are written down")
+	CityBuilder._model_cache.erase("bench")
+	var asked: int = CityBuilder.read_ahead("test_place_089")
+	check(CityBuilder.used_now.is_empty() and (asked >= 1 or not ResourceLoader.exists(CityBuilder.MODELS % "bench")), "and asked for on other threads the next time (%d)" % asked)
+	for nm in CityBuilder._wanted.keys():
+		ResourceLoader.load_threaded_get(CityBuilder.MODELS % nm)
+	CityBuilder._wanted.clear()
+	DirAccess.remove_absolute(Saves.u("props_test_place_089.txt"))
+	check(FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd").contains("_polish_world()") and FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd").contains("CityBuilder.read_ahead("), "the world is dressed last and its models read ahead first")
 
 
 class _FakeLumen:
