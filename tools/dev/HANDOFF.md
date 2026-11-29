@@ -2234,3 +2234,81 @@ Spell is on. Raul: with many favorites, the Replays screen has no way to search,
   engine doing the equipping (the field it reads is the one the equip beam of 0.6 s already used); with a
   monster's hologram standing on the card; with a controller. The Replays screen was looked at in three pictures;
   typing in the box and the dropdowns were not operated by hand. Nothing on Windows.
+
+## 0.92.0 (Nov 29, 2026): the start of the game and the loading card looked at again, big pieces for New Domino and the Academy, a replay's decks
+
+Raul, after 0.91.0: of the things I offered he wanted the big pieces for New Domino and the Academy and the jerks
+that were left. In the worlds the walking is fine now ("1 o 2 así random"). What he still sees: the loading card
+"a veces baja un poco y se nota como que se traba", and at the start of the game, before the flight over the
+four worlds, "baja como a 2 FPS, a 5" for a few seconds. While I worked he added: the Replays screen should say
+more without having to watch the duel (the decks' names, maybe the cards).
+
+**The start of the game.** Measured headless with `--frame-log`: with the studio's name on screen the opening
+built its four worlds (`IntroCinema.build_all`, one frame each of half a second to a second here) and then made
+a dozen portraits one frame after another (100 to 180 ms each: models read on the main thread). That is his
+2 to 5 FPS.
+- `FirstStart.hold` / `prepare()` / `begin()`: `MainMenu._ready` now decides which opening is due BEFORE the
+  boot card goes, makes it early, awaits `prepare()` (the four worlds, the faces) behind the card, and calls
+  `begin()` after `Router.boot_end()`. The card stays up a little longer; the show then starts whole.
+- `prepare()` first asks for every face with `Avatars.prepare_face` (their files are read on threads while the
+  worlds are built).
+
+**Portraits (the menu's jerk every 3.4 s, and any face shown for the first time).** `Avatars.ahead(key)`,
+`eased(key)`, `_ahead_step()`: a face is made ready one step a frame (file on a thread, then the model, then each
+borrowed motion in a frame of its own: `_borrow_clips(g, file, one := true)`). `prepare_face` is now `ahead`.
+The menu's lineup uses `ahead` / `eased`. Here: 50 to 80 ms per new face before, 1 to 2 ms after (16 ms for one
+that changes into a dorm jacket). `_own_kept` takes a model made ahead (`made`).
+**Not solved, and I cannot measure it here**: one of his OWN duelist files (50 MB with its textures) is still
+built on the main thread (`GLTFDocument.generate_scene`) the first time; my stand-ins are small, so I do not
+know what that costs on his PC. That is what the journal is for.
+
+**The loading card.** `GAP_SITES=1` with `--frame-log` prints `STALL n ms FROM <site> TO <site>`: the stretch
+between two calls of `Router.pulse()` (the old DRAWGAP only said where it ended). `/tmp/loadgaps.sh <tag>
+<districts>` runs a world headless and sums the gaps. Found and fixed:
+- `ShopInterior._dress`: the best card of three sets was found by SORTING each whole set (0.33 to 0.47 s each,
+  three times, in every card shop). Now one pass.
+- `ShopFittings.faces()`: went through all 12,759 cards to set the monsters apart, then made twenty faces, no
+  pulse (0.4 s: the "stall before the shop counter" of 0.89.0). Now picks straight from the list, a pulse a face.
+- `Avatars._scene_now`: a person's bundled model that nobody had read ahead was `load()`ed on the spot (0.15 to
+  0.2 s each, several per world). Behind the card it is now read on a thread and waited for with pulses.
+- Second visit, longest stretch without the card moving: Academy 413 → 127 ms, Domino 466 → 103 ms (this
+  machine, headless). What is left is around 100 ms here: `PerfPass.settle`'s start, one person at a time in
+  `WorldLife`, the Academy hall's furniture.
+
+**PerfJournal** (`scripts/core/perf_journal.gd`, new class): always on, one clock reading a frame. Every frame
+over 70 ms and every stand-still of the loading card over 250 ms becomes a line (when, how long, behind the
+card or in front of you, and what was being made: `PerfJournal.note()` is called for portraits, models, scenes,
+people). A sum per place. Written to `Crossroads Data/Crash reports/performance.txt` when the place changes and
+when the game closes. **Ask Raul for that file**: it is the first real measurement from his PC.
+
+**Replays.** A replay's first lines now keep `deck_names` (as the decks were called when it was played);
+`Replays.deck_names(d)` falls back to the deck keys for older files ("" for a deck of your own). The row says
+"Decks: A vs B" and the search matches them. The eye button opens `_details(h)`: result, turns, LP, starting LP,
+who went first, difficulty, date and version; for each duelist the deck's name, its make-up, six cards it is
+known by (`top_cards`, thumbnails) and "See the whole deck" (`DeckPeek.of_lists`, the existing deck viewer given
+a list). Only that one file is read, when asked.
+
+**The big pieces** (`scripts/roam/world_marks.gd`, `WorldMarks`; `scripts/roam/loop_train.gd`, `LoopTrain`). Each
+is ONE mesh with a colour on every corner (`SatScrap.MB`) plus one per colour of light; all our own designs.
+- New Domino (`WorldMarks.new_domino`, called at the end of `NewDominoBuilder.build`): the highway ring dressed
+  (flared pillars with a collar of light, parapets and posts, a line of light under the deck, portals over the
+  lanes every 13 m, lane signs on every other one); the Skyline, a three-car train on a beam above the highway
+  (it goes round, slows into its station on the south road, waits six seconds, leaves); three towers beyond the
+  backdrop, at the end of the long views: the Spire (north, 176 m), the Twins (east), the Sail (west).
+- The Academy (`WorldMarks.academy`, in `_build_street_furniture` before the polish): a harbour west of the
+  pier (boardwalk with a rope rail, boathouse and slip, rowing boats on the sand, three boats at moorings that
+  ride the swell with the ferry, a breakwater of boulders with a beacon, flag mast in the three dorm colours);
+  the Champions' Walk on the south-west lawn (paved round, dais, three banners, seven plinths each with a card
+  of light turning: frames of light, no pictures); the Observatory Rock in the sea to the west (a crag, a domed
+  observatory, a jetty and steps: scenery, not reachable) and eight rocks standing in the water.
+- Dev: `/tmp/topview.sh <district> <tag> "<name:x,y,z,lookx,looky,lookz;...>"` for pictures from any point.
+- Tests: `_test_092`. CI: 0 failures, 3 of 3 replays matched.
+- **NOT checked**: nothing was run on Windows or on a real graphics card, so how the start of the game FEELS now
+  is not something I have seen: the claim is where the work happens (behind the card), seen in the log and in
+  screenshots of the sequence (card, studio name, worlds). The whole opening of a brand-new duelist
+  (`opening == 1`) and the language-pick start were not run after the change. The loading card was measured
+  without drawing (headless). His own duelist models are not on this machine. The big pieces were looked at in
+  daylight with rain only, not at night; the train was seen standing at its platform (held there for the
+  picture), its going round is tested by numbers, not watched. The Observatory Rock was seen from the pier and
+  from the Champions' Walk, not close up. The replay details were looked at in one picture; "See the whole deck"
+  from it was tested (the viewer builds with the right number of cards) but not looked at.

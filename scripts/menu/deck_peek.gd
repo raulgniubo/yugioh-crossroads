@@ -18,6 +18,26 @@ func _init(who_key: String, deck_key: String) -> void:
 	_deck = deck_key
 
 
+## (0.92.0) The same screen for a deck given card by card (the deck somebody played in a replay).
+var _given := false
+var _given_main: Array[int] = []
+var _given_extra: Array = []
+var _given_title := ""
+var _given_name := ""
+
+
+static func of_lists(who_key: String, title: String, deck_label: String, main: Array, extra: Array) -> DeckPeek:
+	var dp := DeckPeek.new(who_key, "")
+	dp._given = true
+	for id in main:
+		dp._given_main.append(int(id))
+	for id in extra:
+		dp._given_extra.append(int(id))
+	dp._given_title = title
+	dp._given_name = deck_label
+	return dp
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -53,15 +73,16 @@ func _ready() -> void:
 	cols.add_child(left)
 	var head := HBoxContainer.new()
 	left.add_child(head)
-	var title := UITheme.label(Loc.t("%s'S DECK") % str(info.get("short", info.get("name", _who))).to_upper(), 42, Color.WHITE, UITheme.title_font())
+	var title := UITheme.label(Loc.t("%s'S DECK") % (_given_title if _given else str(info.get("short", info.get("name", _who)))).to_upper(), 42, Color.WHITE, UITheme.title_font())
+	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close_b := Button.new()
 	close_b.text = "Close"
 	close_b.pressed.connect(close)
 	head.add_child(close_b)
-	var main: Array[int] = CardData.deck_list(_deck)
-	var extra: Array = CardData.extra_list(_deck)
+	var main: Array[int] = _given_main if _given else CardData.deck_list(_deck)
+	var extra: Array = _given_extra if _given else CardData.extra_list(_deck)
 	var mons := 0
 	var spells := 0
 	var traps := 0
@@ -74,7 +95,7 @@ func _ready() -> void:
 			_:
 				mons += 1
 	left.add_child(UITheme.label(Loc.t("%s Deck   ·   %d cards: %d monsters, %d Spells, %d Traps   ·   %d in the Extra Deck") % [
-		CardData.deck_name(_deck), main.size(), mons, spells, traps, extra.size()], 18, col.lightened(0.4), UITheme.semi_font()))
+		(_given_name if _given else CardData.deck_name(_deck)), main.size(), mons, spells, traps, extra.size()], 18, col.lightened(0.4), UITheme.semi_font()))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

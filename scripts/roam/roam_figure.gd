@@ -37,6 +37,7 @@ var _started := false
 func setup(char_key: String, color: Color, display_name := "", show_name := true) -> void:
 	var dev_t0 := Time.get_ticks_usec()
 	_setup_now(char_key, color, display_name, show_name)
+	PerfJournal.note("person " + char_key, (Time.get_ticks_usec() - dev_t0) / 1000.0)
 	if Router._frame_log and Time.get_ticks_usec() - dev_t0 > 12000:
 		print("FIGURE %s made in %.0f ms  t=%.1f" % [char_key, (Time.get_ticks_usec() - dev_t0) / 1000.0, Time.get_ticks_msec() / 1000.0])
 

@@ -47,7 +47,8 @@ static func pick(rows: Array, query: String, show: int, sort: int) -> Array:
 				if str(h.get("title", "")) == "": continue
 		if not words.is_empty():
 			var names: Array = h.get("names", ["", ""])
-			var hay := _plain("%s %s %s %s" % [str(h.get("title", "")), str(names[0]), str(names[1]), str(h.get("date", ""))])
+			var dk: Array = h.get("decks", ["", ""])
+			var hay := _plain("%s %s %s %s %s %s" % [str(h.get("title", "")), str(names[0]), str(names[1]), str(h.get("date", "")), str(dk[0]), str(dk[1])])
 			var all := true
 			for w in words:
 				if hay.find(w) < 0:
@@ -278,6 +279,11 @@ func _fill() -> void:
 				return
 			t0 = Time.get_ticks_msec()
 		_list.add_child(_row(rows[k]))
+	if "--replay-detail" in OS.get_cmdline_user_args() and not _dev_once:
+		_dev_once = true      # dev: the details of the first one, for a picture
+		_details(rows[0])
+		if "--replay-deck" in OS.get_cmdline_user_args():
+			add_child(DeckPeek.of_lists("player", str(rows[0]["names"][0]), "Dragon", (Replays.read(str(rows[0]["path"]))["setup"]["decks"] as Array)[0], (Replays.read(str(rows[0]["path"]))["setup"]["extras"] as Array)[0]))
 	if "--replay-rename" in OS.get_cmdline_user_args() and not _dev_once:
 		_dev_once = true      # dev: the naming box, for a picture
 		_ask_name(str(rows[0]["path"]), "%s vs %s" % [str(rows[0]["names"][0]), str(rows[0]["names"][1])])
@@ -349,7 +355,11 @@ func _row(h: Dictionary) -> Control:
 	# (a replay with a name of its own still says who played)
 	var who := ("%s vs %s   ·   " % [str(names[0]), str(names[1])]) if given != "" else ""
 	line.add_child(UITheme.label(who + Loc.t("%d turns") % int(res.get("turns", 0)) + "   ·   " + Loc.t("LP %d - %d") % [int(lp[0]), int(lp[1])], 16, UITheme.TEXT))
-	var when := UITheme.label(str(h["date"]), 15, UITheme.TEXT_DIM)
+	# (0.92.0) The decks that were played, said here: no need to open the duel to know.
+	var when := UITheme.label(str(h["date"]) + _decks_line(h.get("decks", ["", ""])), 15, UITheme.TEXT_DIM)
+	when.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	when.clip_text = true
+	when.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	mid.add_child(when)
 	# What you can do with it.
 	var acts := HBoxContainer.new()
@@ -381,6 +391,13 @@ func _row(h: Dictionary) -> Control:
 	watch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	watch.pressed.connect(func(): _watch(path))
 	acts.add_child(watch)
+	# The details: both decks, who went first, how it ended. Read from the file only when asked for.
+	var eye := RoundButton.new("eye", Comic.BLUE, 54.0)
+	eye.tooltip_text = Loc.t("Details: the decks and how it went")
+	eye.focus_mode = Control.FOCUS_ALL
+	eye.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eye.pressed.connect(func(): _details(h))
+	acts.add_child(eye)
 	# Its name: the pencil. The name is the file's name in the Replays folder.
 	var pen := RoundButton.new("pencil", Comic.BLUE, 54.0)
 	pen.tooltip_text = Loc.t("Name this replay")
@@ -406,6 +423,212 @@ func _row(h: Dictionary) -> Control:
 	del.pressed.connect(func(): _confirm_delete(path, names_label))
 	acts.add_child(del)
 	return box
+
+
+## "   ·   Decks: A vs B" for a row ("" when neither is known: an old replay played with a deck of your own).
+static func _decks_line(decks: Array) -> String:
+	var a := str(decks[0]) if decks.size() > 0 else ""
+	var b := str(decks[1]) if decks.size() > 1 else ""
+	if a == "" and b == "":
+		return ""
+	var own := Loc.t("own deck")
+	return "   ·   " + Loc.t("Decks: %s vs %s") % [a if a != "" else own, b if b != "" else own]
+
+
+## The cards a deck is known by: its strongest monsters first, one of each, `n` at most.
+static func top_cards(main: Array, extra: Array, n := 6) -> Array:
+	var seen := {}
+	var ids: Array = []
+	for id in extra + main:
+		if not seen.has(int(id)):
+			seen[int(id)] = true
+			ids.append(int(id))
+	var score := func(id: int) -> int:
+		var d := CardData.get_card(id)
+		if str(d.get("kind", "monster")) != "monster":
+			return CardData.rarity(id)
+		return 100000 + CardData.rarity(id) * 10000 + int(d.get("atk", 0))
+	ids.sort_custom(func(a, b): return score.call(a) > score.call(b))
+	return ids.slice(0, n)
+
+
+## Monsters, Spells, Traps in a list of cards.
+static func kinds(main: Array) -> Array:
+	var out := [0, 0, 0]
+	for id in main:
+		match str(CardData.get_card(int(id)).get("kind", "monster")):
+			"spell": out[1] += 1
+			"trap": out[2] += 1
+			_: out[0] += 1
+	return out
+
+
+## (0.92.0) One replay looked at closely, without playing it: how it ended, who went first, and each
+## duelist's deck (its name, what it is made of, the cards it is known by, and the whole list one
+## press away). Only this one file is read, and only now; twelve small card pictures are shown.
+func _details(h: Dictionary) -> void:
+	var data := Replays.read(str(h["path"]))
+	if data.is_empty():
+		Router.toast(Loc.t("That replay could not be opened."))
+		return
+	if _ask != null and is_instance_valid(_ask):
+		_ask.queue_free()
+	_ask = Control.new()
+	_ask.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_ask)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.66)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.add_child(shade)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.add_child(cc)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(1180, 0)
+	p.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.05, 0.08, 0.16, 0.98), 18, Color(1, 1, 1, 0.2)))
+	cc.add_child(p)
+	var pm := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		pm.add_theme_constant_override("margin_" + side, 26)
+	p.add_child(pm)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	pm.add_child(v)
+	var names: Array = h["names"]
+	var res: Dictionary = h["result"]
+	var winner := int(res.get("winner", 2))
+	var col: Color = UITheme.TEXT_DIM if winner > 1 else (Color("5fe39a") if winner == 0 else Color("ff6a7c"))
+	var given := str(h.get("title", ""))
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	var big := UITheme.label(given if given != "" else "%s  vs  %s" % [str(names[0]), str(names[1])], 34, Color.WHITE, UITheme.title_font())
+	big.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	big.clip_text = true
+	big.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	big.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(big)
+	if bool(h["keep"]):
+		head.add_child(_chip(Loc.t("Favorite"), UITheme.GOLD))
+	# How it went, in one line of chips and one of words.
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 10)
+	v.add_child(chips)
+	var how := Loc.t("Tied duel") if winner > 1 else (Loc.t("Victory") if winner == 0 else Loc.t("Defeat"))
+	if bool(res.get("surrendered", false)):
+		how = Loc.t("Surrendered")
+	chips.add_child(_chip(how, col))
+	if bool(h["turbo"]):
+		chips.add_child(_chip(Loc.t("Turbo Duel"), Color("ffb347")))
+	var lp: Array = res.get("lp", [0, 0])
+	var start_lp: Array = data.get("lp", [8000, 8000])
+	var setup: Dictionary = data.get("setup", {})
+	var first := int(setup.get("first", 0))
+	var cfg: Dictionary = data.get("cfg", {})
+	var facts: Array = [Loc.t("%d turns") % int(res.get("turns", 0)), Loc.t("LP %d - %d") % [int(lp[0]), int(lp[1])],
+			Loc.t("Started at %d LP") % int(start_lp[0]), Loc.t("%s went first") % str(names[clampi(first, 0, 1)])]
+	if cfg.has("difficulty") and str(cfg.get("opponent", "")) != "" and not str(cfg.get("opponent", "")).begins_with("net:"):
+		facts.append(Loc.t("Difficulty: %s") % Loc.t(["Easy", "Normal", "Hard"][clampi(int(cfg["difficulty"]), 0, 2)]))
+	var fl := UITheme.label("   ·   ".join(facts), 17, UITheme.TEXT)
+	fl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	fl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chips.add_child(fl)
+	var reason := str(res.get("reason", ""))
+	var sub := UITheme.label(((Loc.t(reason) + "   ·   ") if reason != "" else "") + str(h["date"]) + "   ·   " + Loc.t("Version %s") % str(h.get("game", "?")), 15, UITheme.TEXT_DIM)
+	sub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(sub)
+	# The two decks, side by side.
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
+	v.add_child(cols)
+	var decks: Array = setup.get("decks", [[], []])
+	var extras: Array = setup.get("extras", [[], []])
+	var dnames: Array = Replays.deck_names(data)
+	var faces: Array = [str(cfg.get("player_char", "player")), str(h.get("opponent", ""))]
+	for side in 2:
+		var main: Array = decks[side] if decks.size() > side else []
+		var extra: Array = extras[side] if extras.size() > side else []
+		var box := PanelContainer.new()
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var won_side := winner == side
+		var sb := UITheme.panel_box(Color(0.035, 0.06, 0.13, 0.95), 14, Color(Color("5fe39a") if won_side else Color(1, 1, 1), 0.5 if won_side else 0.14))
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
+		sb.content_margin_top = 12
+		sb.content_margin_bottom = 14
+		box.add_theme_stylebox_override("panel", sb)
+		cols.add_child(box)
+		var bv := VBoxContainer.new()
+		bv.add_theme_constant_override("separation", 8)
+		box.add_child(bv)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 10)
+		bv.add_child(top)
+		var who := UITheme.label(str(names[side]), 24, Color.WHITE, UITheme.title_font())
+		who.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		who.clip_text = true
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(who)
+		if won_side:
+			top.add_child(_chip(Loc.t("Winner"), Color("5fe39a")))
+		if first == side:
+			top.add_child(_chip(Loc.t("Went first"), UITheme.ACCENT))
+		var dn := str(dnames[side]) if str(dnames[side]) != "" else Loc.t("own deck")
+		var k := kinds(main)
+		var whole_line: String = Loc.t("%s Deck   ·   %d cards: %d monsters, %d Spells, %d Traps   ·   %d in the Extra Deck") % [dn, main.size(), k[0], k[1], k[2], extra.size()]
+		var cut := whole_line.find("   ·   ")
+		var dname := UITheme.label(whole_line.substr(0, cut) if cut > 0 else dn, 19, UITheme.GOLD, UITheme.semi_font())
+		dname.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		dname.clip_text = true
+		bv.add_child(dname)
+		var dl := UITheme.label(whole_line.substr(cut + 7) if cut > 0 else "", 15, UITheme.TEXT_DIM)
+		dl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		dl.clip_text = true
+		dl.custom_minimum_size = Vector2(500, 0)
+		bv.add_child(dl)
+		var strip := HBoxContainer.new()
+		strip.add_theme_constant_override("separation", 6)
+		bv.add_child(strip)
+		for id in top_cards(main, extra, 6):
+			var tr := TextureRect.new()
+			tr.texture = Cards.get_thumb(int(id))
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.custom_minimum_size = Vector2(80, 117)
+			tr.tooltip_text = str(CardData.get_card(int(id)).get("name", ""))
+			strip.add_child(tr)
+		var whole := Button.new()
+		whole.text = Loc.t("See the whole deck")
+		whole.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		whole.custom_minimum_size = Vector2(0, 46)
+		whole.disabled = main.is_empty()
+		var face_key: String = faces[side] if (Avatars.has_avatar(faces[side]) or not Characters.get_char(faces[side]).is_empty()) else Replays.STAND_IN
+		var side_name := str(names[side])
+		whole.pressed.connect(func():
+			var dp := DeckPeek.of_lists(face_key, side_name, dn, main, extra)
+			dp.z_index = 20
+			add_child(dp))
+		bv.add_child(whole)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 12)
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(bar)
+	var no := Button.new()
+	no.text = "Close"
+	no.custom_minimum_size = Vector2(170, 52)
+	no.pressed.connect(func(): _ask.queue_free())
+	bar.add_child(no)
+	if not bool(h.get("newer", false)):
+		var yes := Button.new()
+		yes.text = "Watch"
+		yes.custom_minimum_size = Vector2(200, 52)
+		UITheme.paint_button(yes, UITheme.ACCENT)
+		var path := str(h["path"])
+		yes.pressed.connect(func(): _watch(path))
+		bar.add_child(yes)
+	no.grab_focus()
 
 
 func _chip(text: String, col: Color) -> Control:

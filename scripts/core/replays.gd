@@ -49,6 +49,7 @@ static func save(rec: Dictionary, result: Dictionary) -> String:
 		"format": FORMAT, "game": game_version(), "when": int(Time.get_unix_time_from_system()),
 		"date": "%04d-%02d-%02d %02d:%02d" % [when["year"], when["month"], when["day"], when["hour"], when["minute"]],
 		"keep": false, "names": rec["setup"]["names"], "result": result,
+		"deck_names": _deck_names_now(rec.get("cfg", {})),      # (0.92.0: said in the list without opening the duel)
 		"cfg": rec.get("cfg", {}), "lp": rec.get("lp", [8000, 8000]), "steps": (rec.get("tape", []) as Array).size(),
 		"setup": rec["setup"], "answers": rec["answers"], "tape": rec.get("tape", []), "cards": rec.get("cards", {}),
 	}
@@ -77,7 +78,39 @@ static func _trim() -> void:
 ## thousands of small numbers and has to give them back exactly.) It is written in two parts: first
 ## the few lines a list shows (who, when, how it ended), then the duel itself, so that the Replays
 ## screen only reads the top of each file.
-const HEAD := ["format", "game", "when", "date", "keep", "names", "result", "cfg", "lp", "steps"]
+const HEAD := ["format", "game", "when", "date", "keep", "names", "result", "cfg", "lp", "steps", "deck_names"]
+
+
+## The two decks' names as they are called right now, on the machine the duel was played on
+## (your own deck's name is only known here and now: it can be renamed or rebuilt later).
+static func _deck_names_now(cfg: Dictionary) -> Array:
+	var out: Array = []
+	for k in ["player_deck", "opponent_deck"]:
+		var key := str(cfg.get(k, ""))
+		if key == "" and k == "opponent_deck":
+			key = str(Characters.get_char(str(cfg.get("opponent", ""))).get("deck", ""))
+		var nm := CardData.deck_name(key) if key != "" else ""
+		out.append("" if nm == "?" else nm)
+	return out
+
+
+## The two decks' names of a replay: what was written down with it, and for an older replay what
+## its deck keys still say (a deck of your own from back then has no name left: "").
+static func deck_names(d: Dictionary) -> Array:
+	var given = d.get("deck_names")
+	if given is Array and (given as Array).size() == 2:
+		return [str(given[0]), str(given[1])]
+	var cfg: Dictionary = d.get("cfg", {})
+	var out: Array = []
+	for k in ["player_deck", "opponent_deck"]:
+		var key := str(cfg.get(k, ""))
+		if key == "" and k == "opponent_deck":
+			key = str(Characters.get_char(str(cfg.get("opponent", ""))).get("deck", ""))
+		var nm := ""
+		if key != "" and key != "custom" and not key.begins_with("slot:"):
+			nm = CardData.deck_name(key)
+		out.append("" if nm == "?" else nm)
+	return out
 
 static func _write(path: String, data: Dictionary) -> bool:
 	var f := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
@@ -144,7 +177,7 @@ static func list() -> Array:
 		out.append({"path": d["path"], "file": fn, "when": int(d.get("when", 0)), "date": str(d.get("date", "")), "game": str(d.get("game", "?")),
 			"keep": bool(d.get("keep", false)), "names": d.get("names", ["?", "?"]), "result": d.get("result", {}),
 			"opponent": str((d.get("cfg", {}) as Dictionary).get("opponent", "")), "looks": str((d.get("cfg", {}) as Dictionary).get("opponent_model", "")),
-			"me": str((d.get("cfg", {}) as Dictionary).get("player_char", "player")),
+			"me": str((d.get("cfg", {}) as Dictionary).get("player_char", "player")), "decks": deck_names(d),
 			"turbo": bool((d.get("cfg", {}) as Dictionary).get("turbo", false)), "steps": int(d.get("steps", 0)), "newer": bool(d.get("newer", false)), "title": title_of(fn)})
 	out.sort_custom(func(a, b): return int(a["when"]) > int(b["when"]))
 	return out

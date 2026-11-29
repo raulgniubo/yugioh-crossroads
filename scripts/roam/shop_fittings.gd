@@ -19,17 +19,22 @@ static func faces() -> Array:
 		_faces = []
 		var ids: Array = Collection.all_cards().duplicate()
 		ids.sort()
-		var monsters: Array = ids.filter(func(id): return CardData.get_card(id).get("kind", "") == "monster")
-		if monsters.size() >= FACES:
-			ids = monsters
+		Router.pulse()
+		# (0.92.0) Twenty monsters picked straight from the list. It used to look at every one of
+		# the 12,000 cards first to set the monsters apart, and then make the twenty faces, all
+		# without the loading card moving once (0.4 s: the stall at the Academy's and Domino's shop).
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 2026
 		var picked := {}
 		var tries := 0
-		while picked.size() < mini(FACES, ids.size()) and tries < 400:
-			picked[ids[rng.randi() % ids.size()]] = true
+		while picked.size() < mini(FACES, ids.size()) and tries < 1200:
+			var cand = ids[rng.randi() % ids.size()]
 			tries += 1
+			if tries < 900 and CardData.get_card(cand).get("kind", "") != "monster":
+				continue      # (monsters first; anything, if the list has hardly any)
+			picked[cand] = true
 		for id in picked:
+			Router.pulse()
 			var m := StandardMaterial3D.new()
 			m.albedo_texture = Cards.get_face(id)
 			m.roughness = 0.35

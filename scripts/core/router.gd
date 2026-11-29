@@ -63,9 +63,14 @@ func _process(delta: float) -> void:
 			_busy_end()
 	if _frame_log and loading and Time.get_ticks_msec() - _pulse_last > 80:
 		print("DRAWGAP %d ms (frame)" % (Time.get_ticks_msec() - _pulse_last))
+	if loading and _pulse_seen > 0:
+		PerfJournal.gap(float(Time.get_ticks_msec() - _pulse_seen))
 	_pulse_last = Time.get_ticks_msec()
 	_pulse_seen = _pulse_last
 	_stall_watch(delta)
+	# (0.92.0) What was slow, kept for the machine it was slow on (see PerfJournal).
+	var scene_now := get_tree().current_scene
+	PerfJournal.frame((str(scene_now.name) + ((" " + str(roam.get("district", ""))) if scene_now.name == &"RoamScene" else "")) if scene_now != null else "start", loading)
 	if _frame_log:
 		# (by the clock, not by delta: the engine caps delta, so a 2 second frame read as 130 ms)
 		var now_us := Time.get_ticks_usec()
@@ -963,6 +968,7 @@ func go(path: String) -> void:
 	if _busy:
 		return
 	_busy = true
+	PerfJournal.save()
 	Pad.hint("")                       # each screen sets its own controller hint, if it has one
 	Settings.hold_gave_up = false      # a new place: "hold the frame rate" may try again there
 	_fade.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1212,6 +1218,16 @@ func pulse() -> void:
 	if not loading or _card == null or not _card.visible:
 		return
 	var now := Time.get_ticks_msec()
+	var site := ""
+	if _frame_log and _gap_sites:
+		# (dev: where each call came from, so a stall can be put between two of them)
+		var stk0 := get_stack()
+		for k in range(1, mini(stk0.size(), 5)):
+			site += "%s:%s:%d < " % [str(stk0[k]["source"]).get_file(), stk0[k]["function"], stk0[k]["line"]]
+		if now - _site_at > 60:
+			print("STALL %d ms  FROM %s  TO %s" % [now - _site_at, _site_last, site])
+		_site_last = site
+		_site_at = now
 	if now - _pulse_last < _pulse_gap:
 		return
 	if _frame_log and now - _pulse_seen > maxi(80, _pulse_gap * 2):
@@ -1220,6 +1236,8 @@ func pulse() -> void:
 		for k in range(1, mini(stk.size(), 5)):
 			who += "%s:%s:%d < " % [str(stk[k]["source"]).get_file(), stk[k]["function"], stk[k]["line"]]
 		print("DRAWGAP %d ms (pulse)  %s" % [now - _pulse_seen, who])
+	if _pulse_seen > 0:      # (not the time before the game's first frame)
+		PerfJournal.gap(float(now - _pulse_seen))
 	_card.tick(minf((now - _pulse_seen) / 1000.0, 0.1))
 	_pulse_draw(now)
 	if OS.get_environment("PULSE_SHOT") != "" and pulses % 25 == 5:
@@ -1227,6 +1245,9 @@ func pulse() -> void:
 
 
 var pulses := 0      # (dev: how many frames pulse() drew)
+var _gap_sites := OS.get_environment("GAP_SITES") != ""      # dev: STALL lines, the stretch between two calls of pulse() that took long
+var _site_last := ""
+var _site_at := 0
 
 
 # ---- (0.72.3) a ring in the corner while a screen is being got ready

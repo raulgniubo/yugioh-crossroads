@@ -55,6 +55,7 @@ func _ready() -> void:
 	_test_089()
 	_test_090()
 	await _test_091()
+	await _test_092()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12651,3 +12652,161 @@ func _test_091() -> void:
 	check(whens.call(ReplayList.pick(rows, "", 0, 2)) == [200, 300, 400, 100], "by opponent, A to Z (the newer one first between two of the same)")
 	check(whens.call(ReplayList.pick(rows, "", 0, 3)) == [400, 300, 100, 200] and whens.call(ReplayList.pick(rows, "", 0, 4)) == [200, 100, 300, 400], "by turns, both ways")
 	check(ReplayList.pick(rows, "nobody", 0, 0).is_empty(), "a search nothing fits gives an empty list")
+
+
+## (0.92.0) The opening is made ready behind the card the game starts with; a face is made ready in
+## small steps; the game keeps a journal of what was slow; a replay says its decks and can be looked
+## at closely; New Domino and the Academy have big pieces of their own.
+func _test_092() -> void:
+	# The opening waits when it is told to, and starts when told.
+	var fs := FirstStart.new()
+	fs.short = true
+	fs.hold = true
+	add_child(fs)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(fs.hold and fs._logo.modulate.a == 0.0 and not fs._prepared and not fs._cine.built, "an opening made early waits behind the card: nothing shown, nothing built yet")
+	check(fs.has_method("prepare") and fs.has_method("begin"), "it can be prepared and then begun")
+	fs.queue_free()
+	Music.set_boost(0.0)
+	# A face made ready ahead of time, a step a frame.
+	var key := ""
+	for k in ["joey", "chazz", "yusei", "jack", "alexis"]:
+		if Avatars.has_avatar(k) and Avatars.path_for(k).begins_with("res://") and not Avatars._stages.has(k):
+			key = k
+			break
+	if key != "":
+		Avatars.ahead(key)
+		check(not Avatars.eased(key), "a face asked for ahead of time is not ready the same instant")
+		var frames := 0
+		while not Avatars.eased(key) and frames < 400:
+			await get_tree().process_frame
+			frames += 1
+		check(Avatars.eased(key) and frames >= 2, "it is made ready over several frames (%d), not in one" % frames)
+		var probe: Node = Avatars._load_glb(Avatars.path_for(key))
+		check(probe != null and not Avatars._borrow_clips(probe, Avatars.path_for(key), true), "by then every motion it borrows is fitted: nothing is left for the frame its portrait is shown")
+		if probe != null:
+			probe.free()
+	# The journal of what was slow.
+	PerfJournal._lines.clear()
+	PerfJournal._last_us = 0
+	for i in 5:
+		PerfJournal.frame("Test place", false)
+	PerfJournal._lines.clear()      # (the sum of the place the tests were in until now)
+	PerfJournal.note("portrait somebody", 120.0)
+	PerfJournal.note("too small to say", 2.0)
+	OS.delay_msec(int(PerfJournal.SLOW_MS) + 30)
+	PerfJournal.frame("Test place", false)
+	check(PerfJournal._lines.size() == 1 and PerfJournal._lines[0].contains("IN FRONT OF YOU") and PerfJournal._lines[0].contains("portrait somebody 120 ms") and not PerfJournal._lines[0].contains("too small"),
+			"a slow frame is written down with what was being made in it (%s)" % (PerfJournal._lines[0] if PerfJournal._lines.size() > 0 else "nothing"))
+	PerfJournal.frame("Test place", true)
+	check(PerfJournal._lines.size() == 1, "a quick frame is not")
+	PerfJournal.gap(PerfJournal.GAP_MS + 100.0)
+	PerfJournal.gap(40.0)
+	check(PerfJournal._lines.size() == 2 and PerfJournal._lines[1].contains("the loading card stood still"), "the loading card standing still is")
+	PerfJournal.frame("Another place", false)
+	check(PerfJournal._lines.size() == 3 and PerfJournal._lines[2].contains("== Test place") and PerfJournal._lines[2].contains("1 over"), "leaving a place adds its sum")
+	check(PerfJournal.text().contains("performance journal") and PerfJournal.text().contains(Replays.game_version()), "the file says which version wrote it")
+	PerfJournal._lines.clear()
+	# Replays: the decks, in the list and up close.
+	check("deck_names" in Replays.HEAD, "a replay's first lines keep the names of its decks")
+	check(Replays.deck_names({"deck_names": ["Dragons", "Machines"]}) == ["Dragons", "Machines"], "they are read back as written")
+	var old_names: Array = Replays.deck_names({"cfg": {"player_deck": "custom", "opponent_deck": "kaiba"}})
+	check(old_names[0] == "" and old_names[1] == CardData.deck_name("kaiba") and old_names[1] != "?", "an older replay says what its deck keys still say (%s), and nothing for a deck of your own" % str(old_names))
+	check(ReplayList._decks_line(["", ""]) == "" and ReplayList._decks_line(["Dragons", ""]).contains("Dragons") and ReplayList._decks_line(["Dragons", ""]).contains(Loc.t("own deck")), "the row says the decks it knows")
+	var rows := [{"when": 1, "date": "d", "keep": false, "turbo": false, "title": "", "names": ["A", "B"], "decks": ["Blue-Eyes", "Machines"], "result": {"winner": 0, "turns": 5}},
+			{"when": 2, "date": "d", "keep": false, "turbo": false, "title": "", "names": ["A", "C"], "decks": ["Toons", ""], "result": {"winner": 1, "turns": 5}}]
+	check(ReplayList.pick(rows, "machines", 0, 0).size() == 1 and ReplayList.pick(rows, "blue eyes", 0, 0).size() == 1 and ReplayList.pick(rows, "toons", 0, 0).size() == 1 and ReplayList.pick(rows, "dragons", 0, 0).size() == 0, "the search finds a replay by a deck's name")
+	var deck: Array = CardData.deck_list("kaiba")
+	var extra: Array = CardData.extra_list("kaiba")
+	var tops: Array = ReplayList.top_cards(deck, extra, 6)
+	var uniq := {}
+	for id in tops:
+		uniq[id] = true
+	check(tops.size() == 6 and uniq.size() == 6 and str(CardData.get_card(int(tops[0])).get("kind", "")) == "monster", "the cards a deck is known by: six different ones, a monster first")
+	var kk: Array = ReplayList.kinds(deck)
+	check(int(kk[0]) + int(kk[1]) + int(kk[2]) == deck.size() and int(kk[0]) > 0, "its monsters, Spells and Traps are counted (%s)" % str(kk))
+	var dp := DeckPeek.of_lists("kaiba", "Somebody", "Their deck", deck, extra)
+	add_child(dp)
+	await get_tree().process_frame
+	var cards_shown := 0
+	for b in dp.find_children("*", "Button", true, false):
+		if (b as Button).custom_minimum_size == Vector2(104, 152):
+			cards_shown += 1
+	var kinds_in := {}
+	for id in deck + extra:
+		kinds_in[int(id)] = true
+	check(cards_shown == kinds_in.size() and cards_shown > 10, "the whole deck of a replay opens in the deck viewer (%d cards)" % cards_shown)
+	dp.queue_free()
+	for k in ["own deck", "Decks: %s vs %s", "Details: the decks and how it went", "Started at %d LP", "%s went first", "Difficulty: %s", "Winner", "Went first", "See the whole deck"]:
+		check(EsStrings.ES.has(k), "it has its Spanish: %s" % k)
+	# The shop counter's cards: twenty, picked without going through every card.
+	ShopFittings._faces = []
+	var t0 := Time.get_ticks_msec()
+	var faces: Array = ShopFittings.faces()
+	check(faces.size() == ShopFittings.FACES, "a shop counter shows twenty cards (%d, %d ms)" % [faces.size(), Time.get_ticks_msec() - t0])
+	# New Domino's big pieces.
+	var host := CityBuilder.new()
+	add_child(host)
+	WorldMarks.new_domino(host)
+	var marks := {}
+	var tris := 0
+	var bodies := 0
+	var train: LoopTrain = null
+	for ch in host.find_children("*", "", true, false):
+		if ch is StaticBody3D:
+			bodies += 1
+		if ch is LoopTrain:
+			train = ch
+		if ch is MeshInstance3D and ch.has_meta("mark"):
+			marks[str(ch.get_meta("mark"))] = true
+			tris += int((ch as MeshInstance3D).mesh.get_faces().size() / 3)
+	check(marks.has("ND highway dressing") and marks.has("ND skyline line") and marks.has("ND landmark towers") and marks.has("ND tower lights") and marks.has("ND skyline glass"), "New Domino has its highway dressed, the Skyline and its towers (%d pieces)" % marks.size())
+	check(tris > 3000 and tris < 60000 and marks.size() <= 20 and bodies == 0, "they are few meshes and not heavy (%d meshes, %d triangles), and nothing to walk into" % [marks.size(), tris])
+	check(train != null and train.cars.size() == 3 and train.corners.size() == 4, "the Skyline train has three cars on a loop of four corners")
+	if train != null:
+		var stopped := 0
+		var off_line := 0
+		var moved := 0.0
+		var last: Vector3 = (train.cars[0] as Node3D).position
+		var apart_ok := true
+		for i in 3000:
+			train._process(0.05)
+			var p: Vector3 = (train.cars[0] as Node3D).position
+			moved += p.distance_to(last)
+			last = p
+			if train._held > 0.0:
+				stopped += 1
+			if not (is_equal_approx(absf(p.x), 60.0) or is_equal_approx(p.z, 54.0) or is_equal_approx(p.z, -62.0)) or not is_equal_approx(p.y, WorldMarks.ND_RAIL):
+				off_line += 1
+			var d01: float = p.distance_to((train.cars[1] as Node3D).position)
+			if d01 > train.gap + 0.01 or d01 < train.gap * 0.6:
+				apart_ok = false
+		check(moved > 372.0 and stopped > 60 and off_line == 0 and apart_ok, "it goes round (%.0f m), stays on its beam, keeps its cars together and stops at its station" % moved)
+	host.queue_free()
+	# The Academy's.
+	var isle := CityBuilder.new()
+	add_child(isle)
+	WorldMarks.academy(isle)
+	var amarks := {}
+	var atris := 0
+	var cards := 0
+	var boats := 0
+	var abodies := 0
+	for ch in isle.find_children("*", "", true, false):
+		if ch is StaticBody3D:
+			abodies += 1
+		if ch is MeshInstance3D and ch.has_meta("mark"):
+			var nm := str(ch.get_meta("mark"))
+			amarks[nm] = true
+			atris += int((ch as MeshInstance3D).mesh.get_faces().size() / 3)
+			if nm == "AC walk card":
+				cards += 1
+			if nm == "AC moored boat":
+				boats += 1
+	check(amarks.has("AC harbour") and amarks.has("AC champions walk") and amarks.has("AC observatory rock") and cards == 7 and boats == 3, "the Academy has its harbour, the Champions' Walk with seven cards of light, the Observatory Rock and three boats at their moorings")
+	check(atris > 3000 and atris < 60000 and abodies >= 9, "not heavy either (%d triangles); the boathouse, the boats on the sand, the plinths and the dais are solid (%d bodies)" % [atris, abodies])
+	for ch in isle.find_children("*", "StaticBody3D", true, false):
+		var bp: Vector3 = (ch as Node3D).position
+		check(Vector2(bp.x, bp.z).length() < 70.5 and not (absf(bp.x) < 3.4 and bp.z > 6.0), "nothing solid stands in the sea or on the main path (%.0f, %.0f)" % [bp.x, bp.z])
+	isle.queue_free()

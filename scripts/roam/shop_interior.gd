@@ -140,10 +140,22 @@ static func _dress(city: CityBuilder, o: Vector3) -> void:
 	city.box(Vector3(1.56, 0.05, 0.76), case_at + Vector3(0, 1.72, 0), brass, false)
 	var best: Array = []
 	for era in ["Duel Monsters", "GX", "5D's"]:
-		var pool: Array = Collection.pool(era).duplicate()
-		pool.sort_custom(func(a, b): return CardData.rarity(a) * 10000 + int(CardData.get_card(a).get("atk", 0)) > CardData.rarity(b) * 10000 + int(CardData.get_card(b).get("atk", 0)))
-		if not pool.is_empty():
-			best.append(pool[0])
+		# (0.92.0) The best card of the set, found by going through it once. It used to sort the
+		# whole set to take the first: a third of a second for each of the three, with the loading
+		# card standing still (the stall "before the shop counter").
+		var top_id := 0
+		var top_score := -1
+		var seen := 0
+		for cid in Collection.pool(era):
+			var score: int = CardData.rarity(cid) * 10000 + int(CardData.get_card(cid).get("atk", 0))
+			if score > top_score:
+				top_score = score
+				top_id = int(cid)
+			seen += 1
+			if seen % 400 == 0:
+				Router.pulse()
+		if top_id != 0:
+			best.append(top_id)
 	for i in best.size():
 		var holder := Node3D.new()
 		holder.position = case_at + Vector3(-0.45 + i * 0.45, 1.33, 0)

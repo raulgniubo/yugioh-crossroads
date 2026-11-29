@@ -169,7 +169,8 @@ func _ready() -> void:
 	pres.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_logo.add_child(pres)
 	Music.set_boost(-9.0)
-	_start.call_deferred()
+	if not hold:
+		_start.call_deferred()
 	if "--intro-answer" in OS.get_cmdline_user_args():
 		# Dev: skip to the question and answer it, to see the creator open on this stage.
 		get_tree().create_timer(1.0).timeout.connect(_skip)
@@ -252,19 +253,47 @@ func _wait(sec: float, run: int) -> bool:
 	return is_inside_tree() and run == _run and not _skipped
 
 
+## (0.92.0) Made early, behind the card the game starts with: `hold` is set before it enters the
+## tree, the menu awaits prepare() while the card is still up and calls begin() when it has gone.
+## The four worlds and the duelists' pictures used to be made with the studio's name on screen:
+## four frames of half a second or more and a dozen of a tenth each (Raul: "baja a 2 FPS, a 5,
+## antes de la animación de los 4 mundos"). Behind the card that work keeps the card's light moving,
+## and the show then starts whole.
+var hold := false
+var _prepared := false
+
+
+func prepare() -> void:
+	if _prepared:
+		return
+	# The duelists' models are read on other threads from now, while the worlds are built here.
+	for w in WORLDS:
+		for key in w["faces"]:
+			Avatars.prepare_face(str(key))
+	await _cine.build_all()
+	if not is_inside_tree():
+		return
+	await _prepare_bands()
+	_prepared = true
+
+
+func begin() -> void:
+	if hold:
+		hold = false
+		_start()
+
+
 ## The worlds are built first, while the screen is still dark; then the show starts.
 func _start() -> void:
 	var t0 := Time.get_ticks_msec()
 	create_tween().tween_property(_logo, "modulate:a", 1.0, 0.45)
 	if not short:
 		Voices.say("narrator", "Atlas Peak Games presents.", true, true)
-	await get_tree().create_timer(0.5).timeout
-	if not is_inside_tree():
-		return
-	await _cine.build_all()
-	if not is_inside_tree():
-		return
-	await _prepare_bands()
+	if not _prepared:
+		await get_tree().create_timer(0.5).timeout
+		if not is_inside_tree():
+			return
+		await prepare()
 	if not is_inside_tree():
 		return
 	if _skipped:

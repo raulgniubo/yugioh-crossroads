@@ -36,6 +36,7 @@ func build(t: Dictionary, time_of_day: String) -> void:
 	_edges()
 	_identity()
 	CityPolish.new_domino(self, PLAZA)      # (0.88.0: kerbs, inlaid paving, markings, bollards)
+	WorldMarks.new_domino(self)             # (0.92.0: the highway dressed, the Skyline train, three towers)
 	apply_tod(time_of_day)
 
 

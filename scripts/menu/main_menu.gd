@@ -57,27 +57,39 @@ func _ready() -> void:
 		_chip.focus_neighbor_bottom = _chip.get_path_to(_home_cont)
 		_chip.focus_mode = Control.FOCUS_ALL
 	_build_footer()
+	# A new duelist: the opening is up before the menu is ever seen (it used to flash by first).
+	var first_menu := not Router.opening_shown    # the first time the menu is up since the game started
+	# Which opening, if any: 2 the short one (every start after the first), 1 the whole one (a new duelist).
+	var opening := 0
+	if "--intro-short" in OS.get_cmdline_user_args():
+		opening = 2              # dev: the short opening, whoever you are
+	elif _language_due():
+		opening = 0
+	elif _opening_due():
+		opening = 1
+	elif first_menu and _replay_due():
+		opening = 2
 	if boot:
+		if opening > 0:
+			# (0.92.0) Its four worlds and its faces are made now, behind the card, not in front of you.
+			_first_start(opening == 2, true)
+			await _first.prepare()
+			if not is_inside_tree():
+				return
 		Router.prepare()
 		process_mode = Node.PROCESS_MODE_INHERIT
 		await Router.boot_end()
 		if not is_inside_tree():
 			return
-	# A new duelist: the opening is up before the menu is ever seen (it used to flash by first).
-	var first_menu := not Router.opening_shown    # the first time the menu is up since the game started
 	Router.opening_shown = true
-	var replay := false
-	if "--intro-short" in OS.get_cmdline_user_args():
-		replay = true            # dev: the short opening, whoever you are
-		_first_start(true)
-	elif _language_due():
+	var replay := opening == 2
+	if opening == 0 and _language_due():
 		_pick_language()
-	elif _opening_due():
-		_first_start()
-	elif first_menu and _replay_due():
-		# Every start after the first: the short opening (the worlds and the title), then the menu.
-		replay = true
-		_first_start(true)
+	elif opening > 0:
+		if _first != null and is_instance_valid(_first) and _first.hold:
+			_first.begin()
+		else:
+			_first_start(opening == 2)
 	_intro()
 	if not replay:
 		if first_menu and Profile.created and Router.menu_open == "":
@@ -625,7 +637,7 @@ func _build_featured() -> void:
 		_set_lineup(i, str((_line[i]["pool"] as Array)[0]), true)
 	for i in LINEUP:
 		if (_line[i]["pool"] as Array).size() > 1:
-			Avatars.warm(str((_line[i]["pool"] as Array)[1]))
+			Avatars.ahead(str((_line[i]["pool"] as Array)[1]))
 	var t := Timer.new()
 	t.wait_time = 3.4
 	t.autostart = true
@@ -638,10 +650,10 @@ func _build_featured() -> void:
 			if pool.size() < 2:
 				continue
 			var coming := str(pool[(int(slot["at"]) + 1) % pool.size()])
-			if not Avatars.ready_now(coming):
-				# Their model is still being read in the background: somebody else takes this
-				# turn, and nothing on screen waits for a file.
-				Avatars.warm(coming)
+			if not Avatars.eased(coming):
+				# Their model is still being read or made ready in the background: somebody else
+				# takes this turn, and nothing on screen waits for it.
+				Avatars.ahead(coming)
 				continue
 			slot["at"] = (int(slot["at"]) + 1) % pool.size()
 			_set_lineup(_line.find(slot), coming, false)
@@ -650,7 +662,7 @@ func _build_featured() -> void:
 		for sl in _line:
 			var pl: Array = (sl as Dictionary)["pool"]
 			if pl.size() > 1:
-				Avatars.warm(str(pl[(int((sl as Dictionary)["at"]) + 1) % pl.size()])))
+				Avatars.ahead(str(pl[(int((sl as Dictionary)["at"]) + 1) % pl.size()])))
 	add_child(t)
 
 
@@ -868,7 +880,7 @@ func _replay_due() -> bool:
 	if Router.menu_open != "" or Saves.crashed_last or Saves.just_loaded != "":
 		return false
 	for a in OS.get_cmdline_user_args():
-		if not (a.begins_with("--assets=") or a.begins_with("--lang=") or a.begins_with("--intro")):
+		if not (a.begins_with("--assets=") or a.begins_with("--lang=") or a.begins_with("--intro") or a == "--frame-log"):
 			return false
 	return true
 
@@ -884,11 +896,12 @@ func _opening_done() -> void:
 		_items[0].grab_focus()
 
 
-func _first_start(short := false) -> void:
+func _first_start(short := false, hold := false) -> void:
 	if _first != null and is_instance_valid(_first):
 		return
 	_first = FirstStart.new()
 	_first.short = short
+	_first.hold = hold
 	if short:
 		_first.done.connect(_opening_done)
 	_first.z_index = 90
@@ -1331,6 +1344,7 @@ func _on_settings() -> void:
 
 
 func _on_quit() -> void:
+	PerfJournal.save(true)
 	get_tree().quit()
 
 

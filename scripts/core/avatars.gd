@@ -305,6 +305,24 @@ func _reap_warm() -> void:
 
 
 ## `cap`: the size its color texture is held to as the file is read (0: everything as it is).
+## A bundled model's scene. Behind the loading card it is read on another thread and waited for
+## with the card moving (0.92.0: a person whose model nobody had read ahead stopped the card for a
+## fifth of a second, and a world has several of those); anywhere else, read here and now.
+func _scene_now(path: String):
+	if not Router.loading or ResourceLoader.has_cached(path):
+		return load(path)
+	var st := ResourceLoader.load_threaded_get_status(path)
+	if st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		if ResourceLoader.load_threaded_request(path) != OK:
+			return load(path)
+	var t0 := Time.get_ticks_msec()
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS and Time.get_ticks_msec() - t0 < 4000:
+		Router.pulse()
+		OS.delay_msec(2)
+	_res_reading.erase(path)
+	return ResourceLoader.load_threaded_get(path)
+
+
 func _load_glb(path: String, cap := 0) -> Node:
 	if path.begins_with("res://"):
 		# (0.72.4) A bundled model's scene is kept (within the same budget as the dropped-in ones):
@@ -312,10 +330,11 @@ func _load_glb(path: String, cap := 0) -> Node:
 		# them from the disk again, a tenth of a second each.
 		var t: Dictionary = _tpl.get(path, {})
 		var t0 := Time.get_ticks_usec()
-		var ps = t["scene"] if not t.is_empty() else load(path)
+		var ps = t["scene"] if not t.is_empty() else _scene_now(path)
 		if not (ps is PackedScene):
 			return null
 		var made: Node = (ps as PackedScene).instantiate()
+		PerfJournal.note("scene %s" % path.get_file(), (Time.get_ticks_usec() - t0) / 1000.0)
 		if t.is_empty():
 			if _laps:
 				print("SCENE %s: %.0f ms  %s" % [path.get_file(), (Time.get_ticks_usec() - t0) / 1000.0, "behind the card" if Router.loading else "IN THE WORLD"])
@@ -448,10 +467,14 @@ func _first_skeleton(n: Node) -> Skeleton3D:
 ## A dropped-in model that is rigged but has no idle / walk / run / victory of its own gets
 ## the game's. Auto-riggers give every character the same skeleton, so the bundled clips fit
 ## any model whose bones carry the same names; anything else is left alone.
-func _borrow_clips(g: Node, file := "") -> void:
+## `one` (0.92.0): fit at most ONE motion that is not in memory yet and keep it there, without
+## touching the model; true when it did that work (there may be more), false when nothing is left.
+## A face made ready ahead of time asks this once a frame, so the four motions of a model never
+## land in the same frame (50 ms together on a slow machine, the menu's jerk every few seconds).
+func _borrow_clips(g: Node, file := "", one := false) -> bool:
 	var skel := _first_skeleton(g)
 	if skel == null:
-		return
+		return false
 	var ap := anim_player(g)
 	var missing: Array = []
 	for m: String in MOTIONS:
@@ -463,34 +486,42 @@ func _borrow_clips(g: Node, file := "") -> void:
 		if not have:
 			missing.append(m)
 	if missing.is_empty():
-		return
+		return false
 	if _donor == null or not is_instance_valid(_donor):
 		var ps = load(DONOR)
 		if not (ps is PackedScene):
-			return
+			return false
 		_donor = ps.instantiate()
 	var dap := anim_player(_donor)
 	var dskel := _first_skeleton(_donor)
 	if dap == null or dskel == null:
-		return
+		return false
 	# Only when the skeletons really are the same family.
 	var shared := 0
 	for b in dskel.get_bone_count():
 		if skel.find_bone(dskel.get_bone_name(b)) >= 0:
 			shared += 1
 	if shared < int(dskel.get_bone_count() * 0.8):
-		return
-	if ap == null:
-		ap = AnimationPlayer.new()
-		ap.name = "AnimationPlayer"
-		g.add_child(ap)
-		ap.add_animation_library("", AnimationLibrary.new())
-	elif ap.get_animation_library_list().is_empty():
-		ap.add_animation_library("", AnimationLibrary.new())
-	var lib := ap.get_animation_library(ap.get_animation_library_list()[0])
-	var root := ap.get_node_or_null(ap.root_node)
+		return false
+	var lib: AnimationLibrary = null
+	var root: Node = g
+	if one:
+		if file == "":
+			return false
+		if ap != null:
+			root = ap.get_node_or_null(ap.root_node)
+	else:
+		if ap == null:
+			ap = AnimationPlayer.new()
+			ap.name = "AnimationPlayer"
+			g.add_child(ap)
+			ap.add_animation_library("", AnimationLibrary.new())
+		elif ap.get_animation_library_list().is_empty():
+			ap.add_animation_library("", AnimationLibrary.new())
+		lib = ap.get_animation_library(ap.get_animation_library_list()[0])
+		root = ap.get_node_or_null(ap.root_node)
 	if root == null:
-		return
+		return false
 	var skel_path := str(root.get_path_to(skel))
 	# Taller or shorter than the donor: scale how far the hips travel to match.
 	var ratio := 1.0
@@ -504,12 +535,21 @@ func _borrow_clips(g: Node, file := "") -> void:
 			if String(n).to_lower().contains(m):
 				src_name = n
 				break
-		if src_name == "" or lib.has_animation(m):
+		if src_name == "" or (lib != null and lib.has_animation(m)):
 			continue
 		# (0.72.3: fitted once per model file and kept, in memory and on disk. It used to be worked out
 		# again for every copy of a model, every time: 50 to 170 ms per person put into a world.)
 		var ck := "%s|%s|borrow|%s" % [file, skel_path, m]
 		var fitted: Animation = _gest_cache.get(ck) if file != "" else null
+		if one:
+			if fitted != null:
+				continue
+			fitted = _fit_load(ck, g, file)
+			if fitted == null:
+				fitted = _retarget(dap.get_animation(src_name), dskel, skel, skel_path, ratio)
+				_fit_save(ck, g, fitted, file)
+			_gest_cache[ck] = fitted
+			return true
 		if fitted == null and file != "":
 			fitted = _fit_load(ck, g, file)
 		if fitted == null:
@@ -519,6 +559,7 @@ func _borrow_clips(g: Node, file := "") -> void:
 		if file != "":
 			_gest_cache[ck] = fitted
 		lib.add_animation(m, fitted)
+	return false
 
 
 ## Re-make a donor clip for another skeleton of the same family. The two can be bound in
@@ -2180,7 +2221,7 @@ func _own_copy(key: String, path: String, sharp: bool) -> Node:
 
 
 ## The kept model of a dropped-in file, read and finished now if it is not there yet.
-func _own_kept(key: String, path: String, sharp: bool) -> Dictionary:
+func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dictionary:
 	var tk := "%s|%d" % [path, int(sharp)]
 	var stamp := int(FileAccess.get_modified_time(path))
 	var t: Dictionary = _tpl.get(tk, {})
@@ -2188,7 +2229,7 @@ func _own_kept(key: String, path: String, sharp: bool) -> Dictionary:
 		# (a file that was replaced while the game runs is read again)
 		_tpl_drop(tk)
 		var t0 := Time.get_ticks_usec()
-		var g := _load_glb(path, 2048 if sharp else 1024)
+		var g := made if made != null else _load_glb(path, 2048 if sharp else 1024)
 		if g == null:
 			return {}
 		var t1 := Time.get_ticks_usec()
@@ -2200,6 +2241,8 @@ func _own_kept(key: String, path: String, sharp: bool) -> Dictionary:
 		if ap:
 			_calm_idle(ap)
 		t = {"node": g, "stamp": stamp, "mb": _weight_mb(g)}
+		PerfJournal.note("model %s built" % path.get_file(), (t1 - t0) / 1000.0)
+		PerfJournal.note("model %s motions" % path.get_file(), (Time.get_ticks_usec() - t2) / 1000.0)
 		if _laps:
 			print("MODEL %s%s: read+build %.0f ms, textures %.0f ms, motions %.0f ms, %.0f MB kept" % [path.get_file(), " (sharp)" if sharp else "",
 					(t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (Time.get_ticks_usec() - t2) / 1000.0, float(t["mb"])])
@@ -2216,13 +2259,68 @@ var _face_wanted := {}        # key -> true
 
 
 func prepare_face(key: String) -> void:
+	ahead(key)
+
+
+# ---- (0.92.0) A face made ready in small steps, one a frame: its file read on another thread,
+# then the model itself, then each motion it borrows from the game, each in a frame of its own.
+# Asked for after that, its portrait costs a few milliseconds. (It used to be: the file ahead of
+# time, and everything else in the frame the portrait was first shown, 50 to 130 ms.)
+var _ahead := {}        # key -> {"probe": the model while its motions are being fitted, or null}
+
+
+func ahead(key: String) -> void:
 	key = key.get_slice("@", 0)
-	if key == "" or not has_avatar(key) or _stages.has(key):
+	if key == "" or key == "lumen" or _ahead.has(key) or _stages.has(key) or not has_avatar(key):
+		return
+	if not path_for(key).ends_with(".glb"):
 		return
 	warm(key)
-	var path := path_for(key)
-	if not path.begins_with("res://") and path.ends_with(".glb") and not _kept(path, true):
-		_face_wanted[key] = true
+	_ahead[key] = {"probe": null}
+
+
+## Nothing is left to prepare for this face: asking for its portrait now stops nothing.
+func eased(key: String) -> bool:
+	key = key.get_slice("@", 0)
+	return not _ahead.has(key) and ready_now(key)
+
+
+func _ahead_end(key: String) -> void:
+	var e: Dictionary = _ahead.get(key, {})
+	if e.get("probe") != null and is_instance_valid(e["probe"]):
+		(e["probe"] as Node).queue_free()
+	_ahead.erase(key)
+
+
+## One step for one face. True when it did something that takes time.
+func _ahead_step() -> bool:
+	for key in _ahead.keys():
+		var e: Dictionary = _ahead[key]
+		var path := path_for(key)
+		if path == "" or _stages.has(key):
+			_ahead_end(key)
+			continue
+		if not ready_now(key):
+			warm(key)      # (still being read; asked again in case its read was let go)
+			continue
+		var own := not path.begins_with("res://")
+		if e["probe"] == null:
+			if own and _kept(path, true):
+				_ahead_end(key)
+				continue
+			e["probe"] = _load_glb(path, 2048 if own else 0)
+			if e["probe"] == null:
+				_ahead_end(key)
+				continue
+			return true
+		if _borrow_clips(e["probe"], path, true):
+			return true
+		if own:
+			_own_kept(key, path, true, e["probe"])
+			e["probe"] = null      # (the kept model is that one now)
+		_ahead_end(key)
+		return true
+	return false
 
 
 func _faces_step() -> void:
@@ -2373,16 +2471,22 @@ func _load_plain(key: String, sharp := false) -> Node3D:
 	if path.ends_with(".glb"):
 		# (0.72.4) A model dropped into the card folder is read from its file once and copied from
 		# then on (see _own_copy); a bundled one already was (the engine keeps its scene).
+		var lp0 := Time.get_ticks_usec()
 		var g: Node = _own_copy(key, path, sharp) if not path.begins_with("res://") else _load_glb(path)
 		if g == null:
 			return null
+		var lp1 := Time.get_ticks_usec()
 		# A rigged model without an idle, walk, run or victory of its own gets the game's
 		# (yours, and the bundled ones that came from the rigger with no clips).
 		if path.begins_with("res://"):
 			_borrow_clips(g, path)
+		var lp2 := Time.get_ticks_usec()
 		var r := Node3D.new()
 		r.set_meta("file", path)
 		r.set_meta("human_bones", _guess_human_map(g))
+		if _laps:
+			print("PLAINLAPS %s: get %.0f ms, clips %.0f ms, bones %.0f ms" % [key, (lp1 - lp0) / 1000.0, (lp2 - lp1) / 1000.0, (Time.get_ticks_usec() - lp2) / 1000.0])
+		var lp3 := Time.get_ticks_usec()
 		r.set_meta("animated", anim_player(g) != null)
 		r.add_child(g)
 		var ap := anim_player(g)
@@ -2421,6 +2525,8 @@ func _load_plain(key: String, sharp := false) -> Node3D:
 			apply_uniform(g, COATS[key])
 		keep_whole(r)
 		even_light(r)
+		if _laps:
+			print("PLAINLAPS %s: the rest %.0f ms" % [key, (Time.get_ticks_usec() - lp3) / 1000.0])
 		return r
 	_register()
 	var gltf := GLTFDocument.new()
@@ -2945,6 +3051,7 @@ var _count_asks := "--portrait-count" in OS.get_cmdline_user_args()
 func portrait(key: String, hi := false) -> Texture2D:
 	var dev_t0 := Time.get_ticks_usec()
 	var dev_out := _portrait_now(key, hi)
+	PerfJournal.note("portrait " + key, (Time.get_ticks_usec() - dev_t0) / 1000.0)
 	if Router._frame_log and Time.get_ticks_usec() - dev_t0 > 12000:
 		print("PORTRAIT %s made in %.0f ms  t=%.1f" % [key, (Time.get_ticks_usec() - dev_t0) / 1000.0, Time.get_ticks_msec() / 1000.0])
 	return dev_out
@@ -2960,11 +3067,14 @@ func _portrait_now(key: String, hi := false) -> Texture2D:
 		if hi:
 			_sharpen(key)
 		return (_stages[key] as SubViewport).get_texture()
+	var lap0 := Time.get_ticks_usec()
 	var model := _load_plain(key.get_slice("@", 0), true)
 	if model == null:
 		return null
+	var lap1 := Time.get_ticks_usec()
 	if "@" in key and key.get_slice("@", 1) != "plain":
 		wear(model, key.get_slice("@", 0), Color.html(key.get_slice("@", 1)))
+	var lap2 := Time.get_ticks_usec()
 	var vp := SubViewport.new()
 	vp.size = stage_size()
 	vp.transparent_bg = true
@@ -2976,6 +3086,8 @@ func _portrait_now(key: String, hi := false) -> Texture2D:
 	stage.set_script(preload("res://scripts/core/avatar_stage.gd"))
 	vp.add_child(stage)
 	stage.call("setup", model)
+	if _laps:
+		print("PORTRAITLAPS %s: model %.0f ms, clothes %.0f ms, stage %.0f ms  (%s)" % [key, (lap1 - lap0) / 1000.0, (lap2 - lap1) / 1000.0, (Time.get_ticks_usec() - lap2) / 1000.0, path_for(key.get_slice("@", 0)).get_file()])
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	_stages[key] = vp
 	_stage_path[key] = path_for(key.get_slice("@", 0))
@@ -3149,6 +3261,11 @@ func _process(_delta: float) -> void:
 		_warm_step()
 	if not _face_wanted.is_empty() and _tick % 4 == 0:
 		_faces_step()
+	if not _ahead.is_empty():
+		# One step a frame in front of you; behind the loading card, as many as fit in 12 ms.
+		var a0 := Time.get_ticks_usec()
+		while _ahead_step() and Router.loading and Time.get_ticks_usec() - a0 < 12000:
+			pass
 	if not _fit_tasks.is_empty() and _tick % 30 == 0:
 		_fit_wait()
 	if _tick % 90 == 0:

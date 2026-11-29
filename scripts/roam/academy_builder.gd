@@ -407,6 +407,8 @@ func _build_street_furniture() -> void:
 	_build_new_places()
 	_dress_dorms()
 	_school_colors()
+	# (0.92.0) The big pieces: a harbour at the pier, the Champions' Walk, the Observatory Rock out west.
+	WorldMarks.academy(self)
 	# (0.88.0) What the tide leaves on the shore, longer grass in the lawn, edging stones along the paths.
 	CityPolish.academy(self, SHORE - 8.0, SHORE + 4.0, [[0.0, 17.0 + PIER / 2.0, 5.0, 62.0 + PIER], [0.0, -20.0, 5.0, 24.0], [-19.0, 6.0, 34.0, 4.0], [20.0, -4.0, 36.0, 4.0],
 			[-30.0, -6.0, 4.0, 22.0], [30.0, 30.0, 26.0, 4.0], [19.0, 17.0, 4.0, 30.0], [-40.0, 24.0, 4.0, 28.0], [-30.0, 38.0, 22.0, 4.0], [30.0, 46.0, 22.0, 4.0],
