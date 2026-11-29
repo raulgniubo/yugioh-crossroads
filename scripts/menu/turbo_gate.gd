@@ -207,18 +207,13 @@ func _runner_view(parent: Control, w: int, h: int) -> Control:
 	var paint := TurboGarage.paint(Profile.color())
 	var frame := TurboGarage.frame()
 	var runners: Array = TurboTrack.RUNNERS
-	var own := CityBuilder.own_instance("runner_" + "abcdefgh"[frame % 8])
-	var ps = load(runners[frame % runners.size()])
 	var holder := Node3D.new()
 	_stand.add_child(holder)
-	if own != null or ps is PackedScene:
-		var bike: Node3D = own if own != null else ps.instantiate()
-		holder.add_child(bike)
-		var box := _aabb(bike, Transform3D())
-		var s := 2.55 / maxf(0.01, maxf(box.size.x, box.size.z))
-		bike.scale = Vector3.ONE * s
-		bike.rotation.y = PI if box.size.x >= box.size.z else PI / 2.0
-		bike.position = Vector3(box.get_center().x * s, -box.position.y * s, box.get_center().z * s)
+	var made_bike := RiderFit.add_bike(holder, frame)
+	if not made_bike.is_empty():
+		var bike: Node3D = made_bike[0]
+		var box: AABB = made_bike[1]
+		var s: float = made_bike[2]
 		var coat := StandardMaterial3D.new()
 		coat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		coat.albedo_color = Color(paint, 0.34)
@@ -242,12 +237,9 @@ func _runner_view(parent: Control, w: int, h: int) -> Control:
 				ml.rotation.y = 0.0 if sz > 0.0 else PI
 				holder.add_child(ml)
 	var fig := RoamFigure.new()
-	fig.rotation.y = PI / 2.0
-	fig.position = Vector3(-0.2, 0.0, 0.0)
-	fig.scale = Vector3.ONE * 1.08
-	holder.add_child(fig)
+	RiderFit.seat(holder, fig, frame)
 	fig.setup("player", paint, "", false)
-	fig.ride_pose.call_deferred()
+	fig.ride_pose.call_deferred(RiderFit.fit_of(holder, frame))
 	# A ring of light on the floor under the stand, in the color of its trail.
 	var disc := MeshInstance3D.new()
 	var cm := CylinderMesh.new()

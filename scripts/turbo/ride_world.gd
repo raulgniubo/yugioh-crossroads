@@ -625,6 +625,14 @@ func place_bike(i: int, b: RideBike, delta: float) -> void:
 	if fg is Node3D and is_instance_valid(fg):
 		var fn := fg as Node3D
 		var tk := float(h.get_meta("tuck", 0.0))
+		# (0.95.0) A fitted rider bends at the back and leans with the shoulders, the hands still
+		# on the grips and the feet on the pegs. (Riders far off keep the pose they had.)
+		var tk_now := lerpf(float(fn.get_meta("tk_now", 0.0)), tk, clampf(delta * 6.0, 0.0, 1.0))
+		var ln_now := lerpf(float(fn.get_meta("ln_now", 0.0)), shown, clampf(delta * 7.0, 0.0, 1.0))
+		fn.set_meta("tk_now", tk_now)
+		fn.set_meta("ln_now", ln_now)
+		if fn is RoamFigure and (fn as RoamFigure).ride_move(tk_now, ln_now):
+			return
 		if not fn.has_meta("home"):
 			fn.set_meta("home", fn.position)
 		fn.rotation.x = lerpf(fn.rotation.x, TUCK_SIGN * tk * 0.2, clampf(delta * 6.0, 0.0, 1.0))

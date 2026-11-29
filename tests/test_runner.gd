@@ -58,6 +58,7 @@ func _ready() -> void:
 	await _test_092()
 	await _test_093()
 	await _test_094()
+	await _test_095()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -13095,3 +13096,138 @@ func _test_094() -> void:
 	check(Avatars.has_method("is_ahead") and not Avatars.is_ahead("nobody_at_all"), "a face can be asked whether it is still being made ready")
 	await get_tree().process_frame
 
+
+
+## 0.95.0: the rider sits on each runner as that runner asks: the hips on its saddle, the hands
+## on its grips with the elbows bent, the feet on its pegs, the knees outside its tank.
+func _test_095() -> void:
+	check(RiderFit.FITS.size() == TurboTrack.RUNNERS.size(), "a fit for every frame")
+	var seats := {}
+	for f: Dictionary in RiderFit.FITS:
+		seats[str(f["seat"]) + str(f["grip"])] = true
+		check((f["grip"] as Vector3).x > (f["seat"] as Vector2).x + 0.4, "the grips are ahead of the saddle")
+		check((f["peg"] as Vector3).y < (f["seat"] as Vector2).y - 0.2, "and the pegs below it")
+	check(seats.size() == RiderFit.FITS.size(), "no two frames share one seat and one pair of grips")
+	var stage := Node3D.new()
+	add_child(stage)
+	# ---- a runner the table does not know is measured: tried on our own eight, the measure
+	# lands near what was written down for them by eye
+	var guesses := []
+	for fi in 8:
+		var gh := Node3D.new()
+		stage.add_child(gh)
+		var gm := RiderFit.add_bike(gh, fi)
+		var t0g := Time.get_ticks_usec()
+		var g := RiderFit.guess(gm[0])
+		var gms := (Time.get_ticks_usec() - t0g) / 1000.0
+		var f := RiderFit.fit(fi)
+		guesses.append("%d seat %s/%s grip %s/%s lean %.0f/%.0f %.0f ms" % [fi, str((g["seat"] as Vector2).snappedf(0.01)), str(f["seat"]), str((g["grip"] as Vector3).snappedf(0.01)), str(f["grip"]), float(g["lean"]), float(f["lean"]), gms])
+		check(absf((g["seat"] as Vector2).y - (f["seat"] as Vector2).y) < 0.1 and absf((g["seat"] as Vector2).x - (f["seat"] as Vector2).x) < 0.16, "frame %d: the measured saddle is near the written one (%s against %s)" % [fi, str(g["seat"]), str(f["seat"])])
+		check(absf((g["grip"] as Vector3).y - (f["grip"] as Vector3).y) < 0.14 and absf((g["grip"] as Vector3).x - (f["grip"] as Vector3).x) < 0.2, "frame %d: and the measured grips (%s against %s)" % [fi, str(g["grip"]), str(f["grip"])])
+		gh.queue_free()
+	print("RIDER FIT guesses:\n  ", "\n  ".join(guesses))
+	var worst := {"hand": 0.0, "foot": 0.0, "elbow": 0.0, "knee": 9.0, "hips_x": 0.0}
+	var spent := 0
+	var moves := 0
+	var leans := []
+	for key: String in ["player", "duelist_f1", "duelist_m2", "bruno", "crane", "dante", "duelist_m1", "duelist_f2"]:
+		for fi in 8:
+			var holder := Node3D.new()
+			stage.add_child(holder)
+			holder.position = Vector3(fi * 4.0, 0.0, 3.0)
+			holder.rotation.y = 0.7 + fi
+			var made := RiderFit.add_bike(holder, fi)
+			check(not made.is_empty(), "frame %d has its model" % fi)
+			var fig := RoamFigure.new()
+			RiderFit.seat(holder, fig, fi)
+			fig.setup(key, Color.WHITE, "", false)
+			fig.ride_pose.call_deferred(RiderFit.fit(fi))
+			for i in 4:
+				await get_tree().process_frame
+			if fig._model == null or Avatars._skeleton(fig._model) == null:
+				holder.queue_free()
+				continue
+			check(fig._ride_fitted, "%s is fitted to frame %d" % [key, fi])
+			var fit := RiderFit.fit(fi)
+			for pose: Array in [[0.0, 0.0], [1.0, 0.0], [0.6, 0.9], [0.3, -0.9]]:
+				if pose != [0.0, 0.0]:
+					var t0 := Time.get_ticks_usec()
+					check(fig.ride_move(pose[0], pose[1]), "and moves as fitted")
+					spent += Time.get_ticks_usec() - t0
+					moves += 1
+				var m := RiderFit.measure(fig, fig._model, fit)
+				check(not m.is_empty(), "measured")
+				if m.is_empty():
+					continue
+				var who := "%s on frame %d (tuck %.1f, lean %.1f)" % [key, fi, pose[0], pose[1]]
+				check(float(m["hand"]) < 0.03, "%s: the hands are on the grips (%.3f m off)" % [who, float(m["hand"])])
+				check(float(m["foot"]) < 0.03, "%s: the feet are on the pegs (%.3f m off)" % [who, float(m["foot"])])
+				check(float(m["elbow"]) < 172.0, "%s: the elbows are bent (%.0f degrees)" % [who, float(m["elbow"])])
+				check(float(m["hips_x"]) < float(fit.get("fore", 0.12)) + 0.02 and float(m["hips_up"]) > 0.05 and float(m["hips_up"]) < 0.3, "%s: the hips are on the saddle (%.2f up)" % [who, float(m["hips_up"])])
+				check(float(m["knee"]) > float(fit["knee"]) - 0.04 - absf(pose[1]) * 0.1, "%s: the knees are outside the tank (%.2f out, %.2f asked)" % [who, float(m["knee"]), float(fit["knee"])])
+				check(float(m["knee_bend"]) > 28.0, "%s: the knees are not folded flat (%.0f degrees)" % [who, float(m["knee_bend"])])
+				if pose == [0.0, 0.0]:
+					check(float(m["size"]) <= 1.4 and float(m["size"]) >= 1.07, "%s: the rider keeps a believable size (%.2f)" % [who, float(m["size"])])
+					check(float(m["lean"]) <= 70.0, "%s: and is not lying flat (%.0f degrees)" % [who, float(m["lean"])])
+				if pose == [0.0, 0.0]:
+					leans.append("%s/%d %.0f %.2f e%.0f a%.2f %s" % [key.left(4), fi, float(m["lean"]), float(m["size"]), float(m["elbow"]), float(m["long"]), str(m["raw"]) if fi == 0 else ""])
+				worst["hand"] = maxf(worst["hand"], m["hand"])
+				worst["foot"] = maxf(worst["foot"], m["foot"])
+				worst["elbow"] = maxf(worst["elbow"], m["elbow"])
+				worst["knee"] = minf(worst["knee"], m["knee"])
+			holder.queue_free()
+	print("RIDER FIT worst: ", worst, " leans ", leans, "  one move: %.2f ms (%d moves)" % [spent / 1000.0 / maxf(1.0, moves), moves])
+	check(moves > 0 and spent / 1000.0 / maxf(1.0, moves) < 1.5, "posing a rider again costs little (%.2f ms)" % (spent / 1000.0 / maxf(1.0, moves)))
+	# ---- a rig with fingers closes its hands on the grips
+	var holder2 := Node3D.new()
+	stage.add_child(holder2)
+	var fig2 := Node3D.new()
+	fig2.rotation.y = PI / 2.0
+	holder2.add_child(fig2)
+	var model := Node3D.new()
+	fig2.add_child(model)
+	var sk := Skeleton3D.new()
+	model.add_child(sk)
+	var bones := [
+		["Hips", "", Vector3(0, 0.95, 0)], ["Spine", "Hips", Vector3(0, 0.12, 0)], ["Chest", "Spine", Vector3(0, 0.16, 0)], ["Neck", "Chest", Vector3(0, 0.2, 0)], ["Head", "Neck", Vector3(0, 0.08, 0)],
+	]
+	for s: String in ["Left", "Right"]:
+		var x := 1.0 if s == "Left" else -1.0
+		bones.append_array([
+			[s + "UpperArm", "Chest", Vector3(0.17 * x, 0.16, 0)], [s + "LowerArm", s + "UpperArm", Vector3(0.27 * x, 0, 0)], [s + "Hand", s + "LowerArm", Vector3(0.25 * x, 0, 0)],
+			[s + "UpperLeg", "Hips", Vector3(0.09 * x, -0.05, 0)], [s + "LowerLeg", s + "UpperLeg", Vector3(0, -0.42, 0)], [s + "Foot", s + "LowerLeg", Vector3(0, -0.4, 0)], [s + "Toes", s + "Foot", Vector3(0, -0.07, 0.13)],
+		])
+		var zs := [0.03, 0.01, -0.01, -0.03]
+		for j in 4:
+			var fn: String = RiderFit.FINGERS[j]
+			bones.append_array([
+				[s + fn + "Proximal", s + "Hand", Vector3(0.09 * x, 0, zs[j])], [s + fn + "Intermediate", s + fn + "Proximal", Vector3(0.035 * x, 0, 0)],
+				[s + fn + "Distal", s + fn + "Intermediate", Vector3(0.025 * x, 0, 0)], [s + fn + "Tip", s + fn + "Distal", Vector3(0.02 * x, 0, 0)],
+			])
+	for bn: Array in bones:
+		var i := sk.add_bone(bn[0])
+		if bn[1] != "":
+			sk.set_bone_parent(i, sk.find_bone(bn[1]))
+		sk.set_bone_rest(i, Transform3D(Basis(), bn[2]))
+	sk.reset_bone_poses()
+	await get_tree().process_frame
+	var fit2 := RiderFit.fit(0)
+	check(RiderFit.pose(fig2, model, fit2), "a hand-made rig with fingers is posed")
+	var st: Dictionary = model.get_meta("ride_state", {})
+	check((st.get("fingers", {}) as Dictionary).size() == 2, "its fingers are found on both hands")
+	var to := holder2.global_transform.affine_inverse() * sk.global_transform
+	for s: String in ["Left", "Right"]:
+		var zs2 := -1.0 if s == "Left" else 1.0
+		var grip_at := Vector3((fit2["grip"] as Vector3).x, (fit2["grip"] as Vector3).y, zs2 * (fit2["grip"] as Vector3).z)
+		var knuckle: Vector3 = to * sk.get_bone_global_pose(sk.find_bone(s + "MiddleProximal")).origin
+		var tip: Vector3 = to * sk.get_bone_global_pose(sk.find_bone(s + "MiddleTip")).origin
+		var wrist: Vector3 = to * sk.get_bone_global_pose(sk.find_bone(s + "Hand")).origin
+		check(tip.y < knuckle.y - 0.02, "%s hand: the fingers curl down over the grip (tip %.3f under knuckle %.3f)" % [s, tip.y, knuckle.y])
+		check(tip.distance_to(grip_at) < 0.09, "%s hand: and close around it (%.3f m from the grip's middle)" % [s, tip.distance_to(grip_at)])
+		check(knuckle.x > wrist.x + 0.04, "%s hand: the knuckles are ahead of the wrist" % s)
+		var idx: Vector3 = to * sk.get_bone_global_pose(sk.find_bone(s + "IndexProximal")).origin
+		var lit: Vector3 = to * sk.get_bone_global_pose(sk.find_bone(s + "LittleProximal")).origin
+		check((lit.z - idx.z) * zs2 > 0.02, "%s hand: palm down, the little finger on the outside" % s)
+	var m2 := RiderFit.measure(fig2, model, fit2)
+	check(float(m2.get("hand", 1.0)) < 0.03 and float(m2.get("foot", 1.0)) < 0.03, "and its hands and feet are where they belong")
+	stage.queue_free()

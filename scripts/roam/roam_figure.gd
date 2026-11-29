@@ -69,6 +69,8 @@ func _setup_now(char_key: String, color: Color, display_name := "", show_name :=
 		_find_face()
 		Avatars.request_lods(_model)
 		ready_to_show = true
+		if _riding:
+			ride_pose()          # (again, now that the model has been turned to face forward)
 		if extra_layers != 0:
 			_apply_layers(self)
 	else:
@@ -419,19 +421,43 @@ func _live(delta: float) -> void:
 			_hold = 6.5
 
 
-## Sit this person on a duel runner: knees up, leaning forward, hands on the bars. The pose
-## is set once on the skeleton and the walk and idle animations are switched off.
-func ride_pose() -> void:
+## Sit this person on a duel runner. With a `fit` (RiderFit: where this frame's saddle, grips
+## and pegs are) the body is posed to reach them; without one, or for a model with no bones to
+## pose, the old all-purpose crouch is used. The walk and idle animations are switched off.
+var _ride_fit := {}
+var _ride_fitted := false
+var _ride_size := 0.0
+var _ride_last := Vector3(-9, -9, -9)
+
+
+func ride_pose(fit: Dictionary = _ride_fit) -> void:
 	_riding = true
+	_ride_fit = fit
+	_ride_fitted = false
 	if _model == null:
 		return
 	var ap := Avatars.anim_player(_model)
 	if ap:
 		ap.stop()
 		ap.active = false
+	if _look:
+		_look.active = false
 	var sk := Avatars._skeleton(_model)
 	if sk == null:
 		return
+	if not fit.is_empty() and get_parent() is Node3D:
+		sk.reset_bone_poses()
+		_model.position = Vector3.ZERO
+		# (measured afresh each time: the first call comes before the model is turned to face forward)
+		if _ride_size <= 0.0:
+			_ride_size = scale.x
+		scale = Vector3.ONE * _ride_size
+		if _model.has_meta("ride_state"):
+			_model.remove_meta("ride_state")
+		if RiderFit.pose(self, _model, fit):
+			_ride_fitted = true
+			_ride_last = Vector3.ZERO
+			return
 	sk.reset_bone_poses()
 	var map: Dictionary = _model.get_meta("human_bones", {})
 	var turn := func(human: String, axis: Vector3, deg: float):
@@ -472,6 +498,20 @@ func ride_pose() -> void:
 		aim.call(side + "LowerLeg", Vector3(0.0, -0.6, -0.8))
 	# Sit down onto the saddle.
 	_model.position.y = -0.2
+
+
+## While riding: down on the tank (`tuck` 0..1) and into the corner (`lean`, about -1..1, the
+## way the runner is shown leaning). The hands stay on the grips and the feet on the pegs.
+## Returns false for a figure with no fitted pose (the caller then moves it whole, as before).
+func ride_move(tuck: float, lean: float) -> bool:
+	if not _ride_fitted or _model == null:
+		return false
+	var now := Vector3(snappedf(tuck, 0.04), snappedf(lean, 0.03), 0.0)
+	if now == _ride_last:
+		return true
+	_ride_last = now
+	RiderFit.pose(self, _model, _ride_fit, now.x, -now.y * 0.26, now.y * 0.09)
+	return true
 
 
 ## Somebody who sits needs something to sit on. Looks under them once the room is built and,

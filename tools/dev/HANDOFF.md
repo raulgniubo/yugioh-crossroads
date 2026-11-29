@@ -2460,3 +2460,51 @@ half what it was, the field of view moves less and slower, the shake is smaller.
   Windows. Old Turbo replays were recorded with the seven added cards and will not play back the same.
 - Dev: `/tmp/bootwork.sh <tag>` (KEEP=1 for a second start with the lists written), `--turbo-deck-demo`,
   `--open=packs:speed!`, `--card-sheet=<ids>`.
+
+## 0.95.0 (Nov 29, 2026): the rider sits on each runner as that runner asks
+
+Raul, after 0.94.0, with three photos of the garage (Street frame, Apex, Phantom): "con muchos modelos de motos
+no se ve bien", and "las manos igual quedan estiradas y tiesas y en muchos se notan cantidad". Every frame used
+one seat (`fig.position = (-0.2, 0, 0)`, scale 1.08) and one pose (`RoamFigure.ride_pose`: fixed directions for
+the arms and legs), so the arms stood straight out with the hands in the air and the legs went through the
+taller frames. The eight models' saddles are between 0.59 m and 1.04 m off the ground.
+
+- **`RiderFit`** (`scripts/turbo/rider_fit.gd`). `FITS`: for each frame, in the runner's own space at its 2.55 m
+  length (+X the way it rides, +Y up, +Z the rider's right): `seat` (top of the saddle), `grip` and `peg`
+  (x, y, half the spacing), `knee` (how far out a knee must stay to clear the tank), `lean` (least forward lean,
+  degrees), `fore` (how far forward of `seat` the saddle still lets a short-armed rider sit). Read off flat
+  pictures of each model over a 10 cm grid (the dev view below).
+- `RiderFit.pose(fig, model, fit, tuck, roll, slide)`: the hips onto the saddle, the back leaned (shared between
+  the hip bone and the spine bones, taken from the skeleton's own hierarchy), the head lifted back to look down
+  the road, each arm solved shoulder-elbow-wrist to the grip (elbow down and out), the hand laid palm down along
+  the grip (told from the rig's rest pose, so it works with or without finger bones; fingers, where a rig has
+  them, are closed on the grip), each leg solved hip-knee-ankle to the peg with the knee picked outside the tank,
+  the foot level. All in real transforms (holder to skeleton), so a model turned by `_face_plus_z` or scaled
+  by the profile's height is fine.
+- Once per rider and runner (`ride_state` meta on the model): the size (every rider is brought near one height
+  and leg length, `TALL` 1.8 and `LEG` 0.98 in the runner's meters, figure scale kept between about 1.08 and
+  1.34: the runners are drawn about 1.24 times life size), then the cheapest way to have the elbows bent
+  (lean a little more, sit a little forward), and for drawn people with short arms: arms up to 1.28 times
+  longer (bone pose scale on the upper arm, undone on the hand), then the whole rider up to 4% larger, then the
+  back on down. `RiderFit.measure()` gives the result in numbers.
+- While riding: `RoamFigure.ride_move(tuck, lean)` poses again (0.07 ms) instead of tipping the whole figure,
+  so the hands stay on the grips and the feet on the pegs in a tuck and in a corner (`RideWorld.place_bike`,
+  `TurboTrack._process`). A figure with no bones to pose keeps the old crouch and the old tipping.
+- `RiderFit.add_bike(holder, frame)` is the one place a runner's model is put down (ride, Turbo Duel track,
+  the Turbo screen's stand). A runner file of the player's own gets a fit measured from its shape
+  (`RiderFit.guess`: the dip in the top line is the saddle, the lower of the widest things up front are the bar
+  ends); tried on our eight it lands within about 10 cm of the written fits.
+- Dev: `-- --rider-fit="<frame>[:key[:tuck[:lean]]]+..." --fit-out=/tmp/x` saves one flat picture per shot (side,
+  behind, above, 10 cm grid, the fit's points marked; key `none` for the bare runner). `/tmp/fit.sh <tag> <spec>`.
+- Tests: `_test_095` (8 people on 8 frames, each still, tucked, and leaned both ways: hands within 3 cm of the
+  grips, feet within 3 cm of the pegs, elbows bent, hips on the saddle, knees outside the tank, size and lean
+  within bounds; a hand-made rig with fingers closes its hands; the measured fit against the written ones).
+- Seen in pictures: all eight frames with the player's figure flat over the grid; five other people on five
+  frames; the garage in the ride on Street frame, Apex and Phantom (the three in Raul's photos); riding close up
+  in a hard corner on Apex, Phantom and Long frame; the Turbo screen; a Turbo Duel's start.
+- **NOT checked**: Raul's own duelist model (red spiky hair, white jacket) is not on this machine: the fit is
+  solved from any rig's bones and was tried on eight different people here, but his was not seen; a rig with
+  finger bones exists here only as the hand-made test skeleton (no model on this machine has fingers), so
+  closed hands were measured, never seen; a runner file of his own, if he has one, gets the measured fit, which
+  was only tried on our eight; the tuck and the corner lean in motion (pictures only); the arms drawn longer
+  (up to 28%) were seen on two people and looked right, not on all; nothing on Windows.

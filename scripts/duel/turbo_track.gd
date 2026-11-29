@@ -1255,17 +1255,11 @@ func _make_rider(index: int, key: String, at: Vector3, color: Color, look: Dicti
 	add_child(holder)
 	var fi: int = int(look.get("frame", index % 2)) % RUNNERS.size()
 	var trail_col: Color = look.get("trail", color)
-	var ps = load(RUNNERS[fi])
-	var own_bike := CityBuilder.own_instance("runner_" + "abcdefgh"[fi])
-	if own_bike != null or ps is PackedScene:
-		var bike: Node3D = own_bike if own_bike != null else ps.instantiate()
-		holder.add_child(bike)
-		var box := _aabb(bike, Transform3D())
-		var s := 2.55 / maxf(0.01, maxf(box.size.x, box.size.z))
-		bike.scale = Vector3.ONE * s
-		# The models are built nose toward -X: turn them to face down the road.
-		bike.rotation.y = PI if box.size.x >= box.size.z else PI / 2.0
-		bike.position = Vector3(box.get_center().x * s, -box.position.y * s, box.get_center().z * s)
+	var made_bike := RiderFit.add_bike(holder, fi)
+	if not made_bike.is_empty():
+		var bike: Node3D = made_bike[0]
+		var box: AABB = made_bike[1]
+		var s: float = made_bike[2]
 		# Each rider's runner wears their color: a thin coat over the model's own paint.
 		var coat := StandardMaterial3D.new()
 		coat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1291,12 +1285,9 @@ func _make_rider(index: int, key: String, at: Vector3, color: Color, look: Dicti
 				ml.rotation.y = 0.0 if sz > 0.0 else PI
 				holder.add_child(ml)
 	var fig := RoamFigure.new()
-	fig.rotation.y = PI / 2.0
-	fig.position = Vector3(-0.2, 0.0, 0.0)
-	fig.scale = Vector3.ONE * 1.08
-	holder.add_child(fig)
+	RiderFit.seat(holder, fig, fi)
 	fig.setup(key, color, "", false)
-	fig.ride_pose.call_deferred()
+	fig.ride_pose.call_deferred(RiderFit.fit_of(holder, fi))
 	# Light under the runner and a trail behind it.
 	var under := OmniLight3D.new()
 	under.light_color = color
@@ -1875,6 +1866,11 @@ func _process(delta: float) -> void:
 			if fg is Node3D and is_instance_valid(fg):
 				var tk := float(h.get_meta("tuck", 0.0))
 				var fn := fg as Node3D
+				# (0.95.0) A fitted rider bends at the back with the hands still on the grips.
+				var tk_now := lerpf(float(fn.get_meta("tk_now", 0.0)), tk, clampf(delta * 6.0, 0.0, 1.0))
+				fn.set_meta("tk_now", tk_now)
+				if fn is RoamFigure and (fn as RoamFigure).ride_move(tk_now, 0.0):
+					continue
 				if not fn.has_meta("home"):
 					fn.set_meta("home", fn.position)
 				fn.rotation.x = lerpf(fn.rotation.x, TUCK_SIGN * tk * 0.2, clampf(delta * 6.0, 0.0, 1.0))

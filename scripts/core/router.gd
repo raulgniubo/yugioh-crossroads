@@ -614,6 +614,12 @@ func _debug_args() -> void:
 			if base.size() >= 40:
 				Collection._store_slot()
 				Collection.slots.append({"name": "Road deck", "main": base.slice(0, 40) + [CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[0], CardData.SPEED_SPELLS[1], CardData.SPEED_SPELLS[5], CardData.SPEED_SPELLS[8]], "extra": Collection.extra.duplicate(), "side": [], "ride": true})
+		elif a.begins_with("--rider-fit="):
+			# (testing) a runner and its rider over a grid: --rider-fit=<frame>[:key[:tuck[:lean]]]
+			await get_tree().create_timer(1.0).timeout
+			var rv := RiderFitView.new()
+			rv.setup(a.substr(12))
+			add_child(rv)
 		elif a.begins_with("--card-sheet="):
 			# (testing) card faces side by side, as the game draws them: --card-sheet=id,id,...
 			await get_tree().create_timer(1.0).timeout
