@@ -118,11 +118,17 @@ static func _play(scene, board, st, name: String) -> void:
 		"lumen3d":
 			var lcards: Array = []
 			var k3 := 0
-			for lid in [99200001, 99200002, 99200003, 99200004, 99200005, 99200006, 99200007]:
+			# (0.90.0: FX_IDS=id,id,... picks who stands there: the first five are yours, the rest theirs)
+			var lids: Array = [99200006, 99200007, 99200024, 99200025, 99200022, 99200002, 99200003, 99200004, 99200005, 99200021]
+			if OS.has_environment("FX_IDS"):
+				lids = []
+				for one_id in OS.get_environment("FX_IDS").split(","):
+					lids.append(int(one_id))
+			for lid in lids:
 				var side := ME if k3 < 5 else AI
-				var zone := k3 if k3 < 5 else (1 + (k3 - 5) * 2)
+				var zone := k3 if k3 < 5 else (k3 - 5)
 				var lm = _mk_id(st, lid, side)
-				if k3 == 1 or k3 == 6:
+				if OS.has_environment("FX_DEF") and (k3 == 1 or k3 == 6):
 					lm.attack_pos = false      # (two of them in Defense Position)
 				st.players[side].field[zone] = lm
 				var lc: Card3D = board._new_card(lm)
@@ -137,7 +143,8 @@ static func _play(scene, board, st, name: String) -> void:
 			tw3.tween_property(up, "position:y", up.position.y + 0.6, 0.25)
 			tw3.tween_interval(0.5)
 			tw3.tween_property(up, "position:y", up.position.y, 0.25)
-			board.holo_for(lcards[5][0]).hit()
+			if lcards.size() > 5:
+				board.holo_for(lcards[5][0]).hit()
 			await scene.get_tree().create_timer(1.2).timeout
 			st.players[ME].field[4] = null
 			board.sync_holos(st)

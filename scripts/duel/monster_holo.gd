@@ -302,24 +302,74 @@ static func height_for(data: Dictionary) -> float:
 	return 0.94 + clampf(lvl - 1.0, 0.0, 11.0) / 11.0 * 0.42 + clampf((atk - 1000.0) / 3000.0, 0.0, 1.0) * 0.26
 
 
-## (0.88.0) Lumen's own monsters stand on the field as she is: not a picture over the card but the
-## spirit herself, in the shape of that card (Raul: "como tenemos los 3d ya... podemos poner el
-## monstruo como tal 3d para los lumens"). card id -> the form LumenSpirit builds.
+## (0.88.0) Lumen's own monsters stand on the field in 3D instead of as a picture over the card.
+## (0.90.0) Raul, on seeing it: every Echo monster, not only her forms; each one THE figure on its
+## card, not the little spirit with things added ("Lumen Echo Aurora luce como Lumen normal, no como
+## la foto de la carta"); and facing the opponent, not the player. So:
+##   - the ten cards that have a painting have a model made from that painting
+##     (assets/models/echo/<card id>.glb, Meshy image-to-3D from assets/originals/<id>.png);
+##   - Lumen, Echo Spirit is the spirit herself (LumenSpirit, the one that walks with you);
+##   - Echo Twin is two of her, side by side.
+## LUMEN_3D is what a card falls back to if its model file is not there.
 const LUMEN_3D := {99200001: 0, 99200002: 1, 99200003: 2, 99200004: 3, 99200005: 4, 99200006: 8, 99200007: 9}
+const ECHO_MODEL := "res://assets/models/echo/%d.glb"
+const ECHO_TWIN := 99200023
+var _three_d := false         # this one is a figure in 3D (everything below)
 var _spirit: LumenSpirit
-var _pivot: Node3D            # she hangs from this: it faces the camera, leans, darts, shrinks
+var _spirit2: LumenSpirit     # (Echo Twin's other half)
+var _model: Node3D            # a made model, when the card has one
+var _pivot: Node3D            # it hangs from this: it faces the opponent, leans, darts, shrinks
 var _recoil := 0.0
 var _idle_in := 4.0
-var _struck := false          # (the spin of an attack is thrown once per attack)
+var _struck := false          # (the turn of an attack is thrown once per attack)
 var _mood_for := 0.0
 var _away := 0.0              # 0 here .. 1 gone (leaving the field)
+var _mt := 0.0                # a model's own clock, hop, turn and tear (a spirit has her own)
+var _m_hop := 0.0
+var _m_turn := 0.0
+var _m_tear := 0.0
+var _m_scale := 1.0
 
 
 static func is_spirit(card_id: int) -> bool:
-	return LUMEN_3D.has(card_id) and int(Settings.gfx.get("detail", 2)) >= 1
+	if int(Settings.gfx.get("detail", 2)) < 1:
+		return false
+	return LUMEN_3D.has(card_id) or card_id == ECHO_TWIN or ResourceLoader.exists(ECHO_MODEL % card_id)
+
+
+func _hop3() -> void:
+	if _spirit:
+		_spirit.hop()
+	if _spirit2:
+		_spirit2.hop()
+	_m_hop = 1.0
+
+
+func _turn3() -> void:
+	if _spirit:
+		_spirit.spin()
+	if _spirit2:
+		_spirit2.spin()
+	_m_turn = 1.0
+
+
+func _tear3(sec: float) -> void:
+	if _spirit:
+		_spirit.glitch(sec)
+	if _spirit2:
+		_spirit2.glitch(sec)
+	_m_tear = sec
+
+
+func _mood3(m: String) -> void:
+	if _spirit:
+		_spirit.mood = m
+	if _spirit2:
+		_spirit2.mood = m
 
 
 func _setup_spirit(color: Color) -> void:
+	_three_d = true
 	var sig: Array = SummonShow.SIGNATURE.get(str(inst.data.get("name", "")), [])
 	var color2 := color.lightened(0.45)
 	if sig.size() >= 3:
@@ -329,15 +379,35 @@ func _setup_spirit(color: Color) -> void:
 	height = height_for(inst.data)
 	_pivot = Node3D.new()
 	add_child(_pivot)
-	_spirit = LumenSpirit.new()
-	_spirit.form = int(LUMEN_3D[int(inst.id)])
-	_spirit.size = height * 0.92
-	_spirit.bright = 0.3
-	_spirit.bonds = 5 if _spirit.form > 0 else StoryProgress.bonds()
-	_pivot.add_child(_spirit)
+	var id := int(inst.id)
+	var path := ECHO_MODEL % id
+	if ResourceLoader.exists(path):
+		_model = (load(path) as PackedScene).instantiate() as Node3D
+		_pivot.add_child(_model)
+		_fit_model(height * 1.12)
+	elif id == ECHO_TWIN:
+		for k in 2:
+			var tw := LumenSpirit.new()
+			tw.size = height * 0.74
+			tw.bright = 0.3
+			tw.bonds = 0
+			tw.position = Vector3(-0.2 if k == 0 else 0.2, 0.0, 0.05 if k == 0 else -0.05)
+			_pivot.add_child(tw)
+			if k == 0:
+				_spirit = tw
+			else:
+				_spirit2 = tw
+				tw._recolor(Color("fff0fa"), Color("ff8fd6"), Color("d8b8ff"), 0.6 * tw.bright, Color("ffb0e0"))
+	else:
+		_spirit = LumenSpirit.new()
+		_spirit.form = int(LUMEN_3D.get(id, 0))
+		_spirit.size = height * 0.92
+		_spirit.bright = 0.3
+		_spirit.bonds = 5 if _spirit.form > 0 else StoryProgress.bonds()
+		_pivot.add_child(_spirit)
 	_pivot.scale = Vector3.ONE * 0.01
-	# The pool of light she floats over. (Not the wide circle of a signature monster: with two or
-	# three of her forms side by side the circles ran into each other and the row was all rings.)
+	# The pool of light it floats over. (Not the wide circle of a signature monster: with two or
+	# three of them side by side the circles ran into each other and the row was all rings.)
 	if _pool_sh == null:
 		_pool_sh = Shader.new()
 		_pool_sh.code = POOL
@@ -362,13 +432,50 @@ func _setup_spirit(color: Color) -> void:
 		global_position = card.global_position
 
 
+## A made model is brought to the height the monster stands at, its feet on the floor and its middle
+## over the card, and painted as it is on its card: its own colours, not lit by the table's lamps
+## (they are several times too strong for it and washed it white).
+func _fit_model(tall: float) -> void:
+	var box := AABB()
+	var first := true
+	for n in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var t := Transform3D.IDENTITY
+		var up: Node = mi
+		while up != null and up != _model:
+			t = (up as Node3D).transform * t
+			up = up.get_parent()
+		var bb := t * mi.mesh.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for si in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(si) as BaseMaterial3D
+			if src == null:
+				continue
+			var own := StandardMaterial3D.new()
+			own.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			own.albedo_texture = src.albedo_texture
+			own.albedo_color = Color(0.94, 0.94, 0.94)
+			own.cull_mode = BaseMaterial3D.CULL_DISABLED
+			own.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			mi.set_surface_override_material(si, own)
+	if first or box.size.y <= 0.001:
+		return
+	_m_scale = tall / box.size.y
+	_model.scale = Vector3.ONE * _m_scale
+	_model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z) * _m_scale
+
+
 func _process_spirit(delta: float) -> void:
 	if _delay > 0.0:
 		_delay -= delta
 		if _delay <= 0.0:
-			# She arrives: out of a point of light, turning once, with a little jump at the end.
-			_spirit.spin()
-			_spirit.glitch(0.18)
+			# It arrives: out of a point of light, turning once, with a little jump at the end.
+			_turn3()
+			_tear3(0.18)
 			var b := get_parent()
 			if b != null and b.has_method("_ring_fx"):
 				b._ring_fx(global_position + Vector3(0, 0.05, 0), Color("ffffff"), 0.9, 0.0, 0.9)
@@ -376,49 +483,65 @@ func _process_spirit(delta: float) -> void:
 	var was := _appear
 	_appear = minf(1.0, _appear + delta / maxf(0.05, Settings.t(0.5)))
 	if was < 1.0 and _appear >= 1.0:
-		_spirit.hop()
+		_hop3()
 	_flash = maxf(0.0, _flash - delta * 3.5)
 	_recoil = maxf(0.0, _recoil - delta * 3.2)
 	_dim = lerpf(_dim, _want_dim, clampf(delta * 8.0, 0.0, 1.0))
-	var cam := get_viewport().get_camera_3d()
 	if is_instance_valid(card):
 		var cp := card.global_position
 		var lifted := clampf((cp.y - _rest_y - 0.12) / 0.4, 0.0, 1.0)
 		_power = lerpf(_power, lifted, clampf(delta * 14.0, 0.0, 1.0))
 		global_position = Vector3(cp.x, _rest_y, cp.z)
-	# An attack: she turns once as she goes in, bright and glad.
+	# An attack: it turns once as it goes in.
 	if _power > 0.5 and not _struck:
 		_struck = true
-		_spirit.spin()
-		_spirit.mood = "happy"
+		_turn3()
+		_mood3("happy")
 		_mood_for = 1.2
 	elif _power < 0.1:
 		_struck = false
 	if _mood_for > 0.0:
 		_mood_for -= delta
 		if _mood_for <= 0.0:
-			_spirit.mood = "calm"
-	# Now and then, on her own: a little jump, or a look round.
+			_mood3("calm")
+	# Now and then, on its own: a little jump, or a turn on the spot.
 	_idle_in -= delta
 	if _idle_in <= 0.0 and _away <= 0.0:
 		_idle_in = randf_range(5.0, 9.0)
 		if _dim < 0.5 and _power < 0.1:
-			if randf() < 0.6:
-				_spirit.hop()
+			if randf() < 0.65:
+				_hop3()
 			else:
-				_spirit.spin()
-	# She faces the people watching (the camera), leaning back so her face shows from up there.
-	var yaw := 0.0
-	if cam != null:
-		var to := cam.global_position - global_position
-		yaw = atan2(to.x, to.z)
+				_turn3()
+	# A model's own life (a spirit has hers): it floats, sways and breathes.
+	_mt += delta
+	_m_hop = maxf(0.0, _m_hop - delta * 2.4)
+	_m_turn = maxf(0.0, _m_turn - delta * 1.5)
+	_m_tear = maxf(0.0, _m_tear - delta)
+	var float_y := 0.0
+	var turn := 0.0
+	var sway := 0.0
+	if _model != null:
+		float_y = sin(_mt * 2.1) * 0.04 + absf(sin(_m_hop * PI)) * 0.22
+		turn = (1.0 - _m_turn) * TAU if _m_turn > 0.0 else 0.0
+		sway = sin(_mt * 1.3) * 0.04
+		var br := 1.0 + sin(_mt * 2.1 + 1.2) * 0.02
+		var tear_x := (1.0 + sin(_mt * 90.0) * 0.12) if _m_tear > 0.0 else 1.0
+		_model.scale = Vector3(_m_scale * tear_x / br, _m_scale * br, _m_scale / br)
+		_model.visible = _m_tear <= 0.0 or fmod(_mt, 0.08) < 0.055
+	# It faces the opponent: your own away from you, theirs toward you. And it is tipped away from
+	# the camera (which looks down from behind you), so what you see is the figure, not the top of
+	# its head: yours leans in toward the fight, theirs leans back.
+	var mine := global_position.z > 0.0
+	var yaw := PI if mine else 0.0
 	var ease_in := 1.0 - pow(1.0 - _appear, 3.0)
-	var over := 1.0 + sin(_appear * PI) * 0.18          # (a little too big on the way in, then her size)
+	var over := 1.0 + sin(_appear * PI) * 0.18          # (a little too big on the way in, then its size)
 	var k := ease_in * over * (1.0 - _dim * 0.16) * (1.0 + _power * 0.14) * (1.0 - _away)
 	_pivot.scale = Vector3.ONE * maxf(k, 0.01)
-	_pivot.rotation = Vector3(-0.52 + _power * 0.3 - _recoil * 0.35, yaw + (0.5 if _dim > 0.5 else 0.0) * _dim, sin(_recoil * 22.0) * _recoil * 0.25)
-	var fwd := Vector3(0, 0, -1.0 if global_position.z > 0.0 else 1.0)
-	_pivot.position = Vector3(0, 0.2 + _power * 0.22 - _dim * 0.1 + _away * 0.8, 0) + fwd * (_power * 0.4 - _recoil * 0.22)
+	var tip := -0.42 + (-_power * 0.28 + _recoil * 0.3) * (1.0 if mine else -1.0)
+	_pivot.basis = (Basis(Vector3.RIGHT, tip) * Basis(Vector3.UP, yaw + turn + (0.5 if _dim > 0.5 else 0.0) * _dim) * Basis(Vector3.FORWARD, sway + sin(_recoil * 22.0) * _recoil * 0.25)).scaled(Vector3.ONE * maxf(k, 0.01))
+	var fwd := Vector3(0, 0, -1.0 if mine else 1.0)
+	_pivot.position = Vector3(0, 0.2 + float_y + _power * 0.22 - _dim * 0.1 + _away * 0.8, 0) + fwd * (_power * 0.4 - _recoil * 0.22)
 	(_ring.material_override as ShaderMaterial).set_shader_parameter("alpha", 0.55 * _appear * (1.0 - _dim * 0.5) * (1.0 - _away))
 
 
@@ -523,7 +646,7 @@ func setup(for_inst, on_card: Node3D, color: Color, delay := 0.0, ace := false) 
 
 
 func set_shade(v: float) -> void:
-	if _spirit != null:
+	if _three_d:
 		return
 	if _mat:
 		_mat.set_shader_parameter("shade", v)
@@ -537,10 +660,10 @@ func set_defense(on: bool) -> void:
 
 func hit() -> void:
 	_flash = 1.0
-	if _spirit != null:
-		# Her picture tears for a moment and she is knocked back.
-		_spirit.glitch(0.3)
-		_spirit.mood = "scared"
+	if _three_d:
+		# Its picture tears for a moment and it is knocked back.
+		_tear3(0.3)
+		_mood3("scared")
 		_mood_for = 0.8
 		_recoil = 1.0
 
@@ -551,14 +674,14 @@ func shatter() -> void:
 		return
 	_gone = true
 	_flash = 0.6
-	if _spirit != null:
-		# She tears, turns, and goes up into a point of light.
-		_gone = false          # (her own _process keeps running while she leaves)
+	if _three_d:
+		# It tears, turns, and goes up into a point of light.
+		_gone = false          # (its own _process keeps running while it leaves)
 		if _away > 0.0:
 			return
 		_away = 0.001
-		_spirit.glitch(0.5)
-		_spirit.spin()
+		_tear3(0.5)
+		_turn3()
 		var b := get_parent()
 		var tws := create_tween()
 		tws.tween_property(self, "_away", 1.0, Settings.t(0.45)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
@@ -577,7 +700,7 @@ func shatter() -> void:
 
 
 func _process(delta: float) -> void:
-	if _spirit != null:
+	if _three_d:
 		_process_spirit(delta)
 		return
 	if _gone:

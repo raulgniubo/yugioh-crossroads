@@ -2183,3 +2183,30 @@ Raul, after 0.88.0: "del 1 al 5 ahora en el proximo build", and the isolated slo
   measured headless only. The wall-side pieces were looked at in New Domino and Domino from one or two views each,
   not walked past; the Academy was not re-toured after they were added. The strengthened pieces were re-filmed
   only in part. The menu's 3.4 s hitch is still there.
+
+## 0.90.0 (Nov 28, 2026): every Echo monster is the figure on its card, in 3D, facing the opponent
+
+Raul, minutes after 0.89.0, with photos from his PC (225 FPS, Vulkan): Echo Messenger was still a flat picture
+("esa tambien es echo"), the 3D ones looked at him instead of at the opponent, and "Lumen Echo Aurora luce como
+Lumen normal, no como la foto de la carta: tienen que ser los mismos 3D". He took it that models of the card
+figures existed. They did not: the card pictures are paintings (0.81.0). **What I had built in 0.88.0, the little
+spirit with rings and rays added for each form, was not what he asked for.**
+
+- **Ten models made from the ten paintings**: Meshy image-to-3D (meshy-t2.5 smart topology, 8 to 12 k triangles,
+  texture meshy-n1 from the same image; 15 credits each, 150 in all; task ids in the session). Input:
+  `assets/originals/<id>.png`. Kept on his Mac in `Yu-Gi-Oh! Crossroads/meshy_work/echo3d/` (png + glb, 3 to 5 MB
+  each). In the game: `assets/models/echo/<id>.glb` with the texture brought down to 1024 px JPEG by
+  `/tmp/glbshrink.py` (rewrites the GLB's image in place; 0.5 to 0.85 MB each, 7.3 MB in all). These are our own
+  original figures: the rule against feeding official art to Meshy is untouched.
+- `MonsterHolo`: `ECHO_MODEL`, `_fit_model` (height from the card's Level and ATK, feet on the floor, UNSHADED
+  with its own texture: lit by the table's lamps it washes white), its own float / sway / breathing / hop / turn /
+  tear by code (`_hop3`, `_turn3`, `_tear3`), no rig and no animation clips. Lumen, Echo Spirit is still
+  `LumenSpirit`; Echo Twin is two of them (the second rose). `LUMEN_3D` (the code shapes, forms 1 to 4, 8, 9) is
+  now only the fallback when a model file is missing.
+- **Facing**: yours face away from you (toward the opponent), theirs toward you; all are tipped away from the
+  camera by 0.42 rad so the figure shows, not the top of its head.
+- Demo: `FX_IDS=id,id,... /tmp/fxdemo.sh lumen3d 4 1.0 0` (first five yours, the rest theirs; `FX_DEF=1` puts two
+  in Defense Position). Test `_test_090`.
+- **NOT checked**: only looked at in the demo, one view; not in a played duel, not on Windows. The backs of the
+  models are what the generator guessed from a front painting. Echo Twin and Echo Spirit were not re-filmed after
+  the change of facing (their creation and facing are tested, not looked at).

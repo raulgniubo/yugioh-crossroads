@@ -53,6 +53,7 @@ func _ready() -> void:
 	await _test_088()
 	_test_polish_088()
 	_test_089()
+	_test_090()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -12341,7 +12342,7 @@ func _test_088() -> void:
 	var fake := _FakeLumen.new()
 	fake.data = CardData.get_card(99200003)
 	holo.setup(fake, null, Color.WHITE, 0.0)
-	check(holo._spirit != null and holo._spirit.form == 2 and holo._spirit.bright < 1.0 and holo.mesh == null, "Echo Comet on the field is the spirit in her Comet shape, not a picture")
+	check(holo._three_d and (holo._model != null or (holo._spirit != null and holo._spirit.form == 2)) and holo.mesh == null, "Echo Comet on the field is a figure in 3D, not a picture")
 	holo.hit()
 	check(holo._recoil > 0.0, "she is knocked back when she is hit")
 	holo.shatter()
@@ -12529,6 +12530,51 @@ func _test_089() -> void:
 	CityBuilder._wanted.clear()
 	DirAccess.remove_absolute(Saves.u("props_test_place_089.txt"))
 	check(FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd").contains("_polish_world()") and FileAccess.get_file_as_string("res://scripts/roam/roam_scene.gd").contains("CityBuilder.read_ahead("), "the world is dressed last and its models read ahead first")
+
+
+## (0.90.0) Every Echo monster stands on the field as the figure on its card, facing the opponent.
+func _test_090() -> void:
+	var made := 0
+	for id in [99200002, 99200003, 99200004, 99200005, 99200006, 99200007, 99200021, 99200022, 99200024, 99200025]:
+		check(ResourceLoader.exists(MonsterHolo.ECHO_MODEL % id) and ResourceLoader.exists("res://assets/originals/%d.png" % id), "the card %d has a model made from its own painting" % id)
+		check(MonsterHolo.is_spirit(id), "and stands on the field in 3D")
+		made += 1
+	check(MonsterHolo.is_spirit(99200001) and MonsterHolo.is_spirit(MonsterHolo.ECHO_TWIN), "Lumen, Echo Spirit and Echo Twin too")
+	for id2 in CardData.LUMEN_CARDS:
+		if str(CardData.get_card(id2).get("kind", "")) == "monster":
+			check(MonsterHolo.is_spirit(id2), "every Echo monster is in 3D on the field (%s)" % CardData.get_card(id2).get("name", ""))
+	for spec in [[99200024, 3.0], [99200006, -3.0], [MonsterHolo.ECHO_TWIN, 3.0], [99200001, 3.0]]:
+		var holo := MonsterHolo.new()
+		add_child(holo)
+		holo.global_position = Vector3(0, 0, float(spec[1]))
+		var fake := _FakeLumen.new()
+		fake.id = int(spec[0])
+		fake.data = CardData.get_card(int(spec[0]))
+		holo.setup(fake, null, Color.WHITE, 0.0)
+		holo.global_position = Vector3(0, 0, float(spec[1]))
+		for i in 4:
+			holo._process_spirit(0.2)
+		var facing: Vector3 = holo._pivot.global_transform.basis.z.normalized()      # (a figure's front is its +z)
+		check(holo._three_d and signf(facing.z) == -signf(float(spec[1])), "%s faces the opponent across the table" % fake.data.get("name", ""))
+		if int(spec[0]) == MonsterHolo.ECHO_TWIN:
+			check(holo._spirit != null and holo._spirit2 != null and holo._model == null, "Echo Twin is two of her")
+		elif int(spec[0]) == 99200001:
+			check(holo._spirit != null and holo._spirit.form == 0 and holo._model == null, "Lumen, Echo Spirit is the spirit herself")
+		else:
+			var tall := 0.0
+			for n in holo._model.find_children("*", "MeshInstance3D", true, false):
+				tall = maxf(tall, (n as MeshInstance3D).mesh.get_aabb().size.y * holo._m_scale)
+				check((n as MeshInstance3D).get_surface_override_material(0) is StandardMaterial3D and ((n as MeshInstance3D).get_surface_override_material(0) as StandardMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED, "its model keeps the colours of its painting under the table's lamps")
+			check(holo._model != null and holo._spirit == null and tall > 0.8 and tall < 2.4, "%s is its own model, as tall as a monster of its Level (%.2f m)" % [fake.data.get("name", ""), tall])
+		holo.hit()
+		check(holo._recoil > 0.0 and holo._m_tear > 0.0, "it is knocked back when hit")
+		holo.shatter()
+		holo.queue_free()
+	var total := 0
+	for f in DirAccess.get_files_at("res://assets/models/echo"):
+		if f.ends_with(".glb"):
+			total += FileAccess.get_file_as_bytes("res://assets/models/echo/" + f).size()
+	check(made == 10 and (total == 0 or total < 12 * 1024 * 1024), "the ten models are small enough for an update (%d KB)" % (total / 1024))
 
 
 class _FakeLumen:
