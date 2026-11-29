@@ -45,6 +45,8 @@ func _ready() -> void:
 		Settings.first_run_pick = false
 		Settings.save_settings()
 		Router.toast.call_deferred(Loc.t("Graphics set to %s for this machine. You can change it in Settings.") % Loc.t(Settings.gfx_preset_name()), 6.0)
+		if Device.real_mobile() and not DeviceCheck.all_good():
+			DeviceCheck.open.call_deferred(self)      # (0.96.0: the first start on a device says what is missing)
 	_build_background()
 	Router.pulse()
 	_build_overlay()
@@ -1318,6 +1320,10 @@ func _on_deck_list() -> void:
 ## Every duel you played, to watch again (see Replays).
 ## Online (0.73.0): your Duel Group, the people in it, challenges.
 func _on_online() -> void:
+	if Device.real_mobile() or Device.mobile():
+		# (0.96.0) Not on phones and tablets yet: said plainly instead of a screen that cannot connect.
+		Router.toast(Loc.t("Online duels are on the computer version for now. They come to phones and tablets later."), 6.0)
+		return
 	Router.busy()      # (a ring turns in the corner if this takes a moment)
 	var os := OnlineScreen.new()
 	os.z_index = 100
@@ -1330,6 +1336,8 @@ func _on_online() -> void:
 
 
 func _online_line() -> String:
+	if Device.mobile():
+		return Loc.t("On the computer version for now.")
 	if Net.groups.is_empty():
 		return Loc.t("Play online with friends.")
 	return Loc.t("Group: %s") % str(Net.group().get("name", ""))      # (0.74.2: short, it has one line)

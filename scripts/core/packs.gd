@@ -50,9 +50,13 @@ func has(path: String) -> bool:
 ## in Crossroads Data, and beside the program itself.
 func places() -> PackedStringArray:
 	var out := PackedStringArray()
+	if Device.real_mobile():
+		# (0.96.0) A phone or a tablet: only in Crossroads Data (the app itself cannot be written to).
+		out.append(Saves.data_home())
+		return out
 	var game := Saves.game_dir()
 	out.append(game)
-	out.append(game.path_join(Saves.DATA_NAME))
+	out.append(Saves.data_home())
 	var exe := OS.get_executable_path().get_base_dir()
 	if not out.has(exe):
 		out.append(exe)
@@ -63,8 +67,10 @@ func places() -> PackedStringArray:
 
 ## Where the player is told to put the base: the first place it is looked for that already exists.
 func home() -> String:
+	if Device.real_mobile():
+		return Saves.data_home()
 	if OS.get_name() == "macOS":
-		var data := Saves.game_dir().path_join(Saves.DATA_NAME)
+		var data := Saves.data_home()
 		if DirAccess.dir_exists_absolute(data):
 			return data
 	return Saves.game_dir()

@@ -1,0 +1,50 @@
+name: iOS check
+
+# (0.96.0) Builds the exported Xcode project on a Mac, without signing, to prove it compiles and links
+# (the game is made on Linux, where Xcode does not run). Pushed by tools/dev/mobile/ios_check.sh as the
+# only workflow of the orphan branch "ios-check"; the result goes to the branch "ios-check-result".
+on:
+  push:
+    branches: [ios-check]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put back the big Godot libraries from the official template
+        run: |
+          set -o pipefail
+          V=$(cat godot_version.txt)
+          curl -sSL -o t.tpz "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz"
+          unzip -q t.tpz templates/ios.zip && unzip -q templates/ios.zip -d tpl && rm -rf t.tpz templates
+          cp -R tpl/libgodot.ios.release.xcframework project/Crossroads.xcframework
+          cp -R tpl/MoltenVK.xcframework project/MoltenVK.xcframework
+          head -c 1024 /dev/zero > project/Crossroads.pck
+          rm -rf tpl
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          cd project
+          xcodebuild -version | tee ../ios-check.log
+          xcodebuild -project Crossroads.xcodeproj -target Crossroads -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tail -60 | tee -a ../ios-check.log
+          APP=$(find build -name "*.app" -maxdepth 3 | head -1)
+          echo "APP: $APP" | tee -a ../ios-check.log
+          ls -la "$APP/Frameworks" | tee -a ../ios-check.log
+          otool -L "$APP/Crossroads" | grep -i ocg | tee -a ../ios-check.log
+          du -sh "$APP" | tee -a ../ios-check.log
+      - name: Publish
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cd /tmp/out
+          cp $GITHUB_WORKSPACE/ios-check.log . 2>/dev/null || echo "no log" > ios-check.log
+          echo "${GITHUB_SHA} ${{ job.status }}" > from.txt
+          git init -q && git checkout -q -b ios-check-result
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com add -A
+          git -c user.name=crossroads-ci -c user.email=ci@users.noreply.github.com commit -qm "ios check of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ios-check-result

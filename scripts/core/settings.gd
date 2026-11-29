@@ -111,6 +111,39 @@ static func upscale_names() -> Array:
 ## Upscaling needs the full renderer (Forward+). The light one only stretches the picture.
 static func upscale_ok() -> bool:
 	return RenderingServer.get_current_rendering_method() == "forward_plus"
+## (0.96.0) Phones and tablets: three levels instead of the computer's presets, picked for the
+## device the first time (by its memory) and changed in Settings. The computer's presets and
+## switches are not shown there. Saved apart ("mobile"/"level"); the graphics keys a phone writes
+## are taken for another machine's when the folder goes back to a computer (see `machine()`).
+const MOBILE_LEVEL_NAMES := ["Battery", "Balanced", "Quality"]
+const MOBILE_LEVELS := [
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
+	{"res": 0, "aa": 1, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
+	{"res": 2, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
+]
+const MOBILE_FPS := [30, 60, 60]
+var mobile_level := -1
+
+
+## The level a phone or tablet starts on: by how much memory it has (the thing that runs out
+## first on these, before the speed does).
+func mobile_suggest() -> int:
+	var gb := Device.memory_gb()
+	if gb <= 0.0:
+		return 1
+	return 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
+
+
+func set_mobile_level(i: int) -> void:
+	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
+	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
+	gfx_preset = -1
+	fps_cap = MOBILE_FPS[mobile_level]
+	vsync = true
+	apply_graphics()
+	apply_fps()
+
+
 ## -1 = Custom, otherwise an index into GFX_PRESETS.
 var gfx_preset := 2
 var gfx: Dictionary = GFX_PRESETS[2].duplicate()
@@ -144,6 +177,8 @@ func set_gfx(key: String, value) -> void:
 
 
 func gfx_preset_name() -> String:
+	if Device.mobile() and mobile_level >= 0:
+		return MOBILE_LEVEL_NAMES[mobile_level]
 	return "Custom" if gfx_preset < 0 else GFX_PRESET_NAMES[gfx_preset]
 
 
@@ -329,7 +364,7 @@ func scale_3d() -> float:
 ## Screen effects for a 3D scene, from the graphics settings.
 func tune_environment(e: Environment) -> void:
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
-	e.ssao_enabled = bool(gfx["ao"])
+	e.ssao_enabled = bool(gfx["ao"]) and RenderingServer.get_current_rendering_method() != "mobile"      # (0.96.0: the phone renderer has none)
 	e.ssao_radius = 1.2
 	e.ssao_intensity = 1.6
 	e.ssao_power = 1.4
@@ -405,7 +440,7 @@ func _ready() -> void:
 	load_settings()
 	# A game folder beside the game wins over the old default place (a folder you picked
 	# yourself in Settings is left alone).
-	var beside := Saves.game_dir().path_join(Saves.DATA_NAME)
+	var beside := Saves.data_home()
 	# (0.80.2) Always, when there is one: everything lives in the one Crossroads Data folder beside the
 	# game. A folder remembered from an older install (still on disk, with the older models in it)
 	# used to win, so models dropped into the folder beside the game were never read.
@@ -428,6 +463,24 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		# (0.96.0) A phone or a tablet (only they send this): the game was put away, and the system
+		# may end it while it waits, with no word first. Everything saved on the way out is saved
+		# now, and it does not count as a crash if it never comes back.
+		PerfJournal.save(true)
+		Saves.settle_place()
+		Saves.push_live()
+		Saves.session_end()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Saves.mark_running()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# (0.96.0) Android's Back: whatever Esc does on that screen (close a panel, open the menu).
+		for down in [true, false]:
+			var k := InputEventKey.new()
+			k.keycode = KEY_ESCAPE
+			k.physical_keycode = KEY_ESCAPE
+			k.pressed = down
+			Input.parse_input_event(k)
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		PerfJournal.save(true)
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
@@ -439,7 +492,7 @@ func _notification(what: int) -> void:
 ## Where the game's own folder is looked for first: "Crossroads Data" beside the game. It
 ## holds the cards, your own models and the saves. Without it, Documents/Crossroads/assets.
 func default_card_folder() -> String:
-	var beside := Saves.game_dir().path_join(Saves.DATA_NAME)
+	var beside := Saves.data_home()
 	if DirAccess.dir_exists_absolute(beside):
 		return beside
 	return old_default_folder()
@@ -500,6 +553,8 @@ func load_settings() -> void:
 			first_language = true
 			fullscreen = true          # a game starts on the whole screen the first time, not in a small window
 			set_gfx_preset(suggest_preset())
+		if Device.mobile():
+			set_mobile_level(mobile_suggest())
 		return
 	var fresh := [fullscreen, resolution, fs_resolution]
 	fullscreen = cfg.get_value("display", "fullscreen", fullscreen)
@@ -583,6 +638,13 @@ func load_settings() -> void:
 		hold_fps = false
 		save_settings.call_deferred()
 		print("SETTINGS came from another computer (", was, "): graphics picked again for ", machine())
+	if Device.mobile():
+		var lv := int(cfg.get_value("mobile", "level", -1))
+		if lv < 0 or (was != "" and was != machine()):
+			first_run_pick = true
+			lv = mobile_suggest()
+			save_settings.call_deferred()
+		set_mobile_level(lv)
 
 
 ## This computer, as far as the picture is concerned.
@@ -648,6 +710,8 @@ func save_settings() -> void:
 	cfg.set_value("display", "vsync", vsync)
 	if DisplayServer.get_name() != "headless":
 		cfg.set_value("display", "machine", machine())
+	if Device.mobile():
+		cfg.set_value("mobile", "level", mobile_level)
 	cfg.save(PATH)
 
 

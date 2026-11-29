@@ -327,6 +327,10 @@ func _listen(port: int) -> bool:
 func link_start() -> void:
 	if local or link_pid > 0:
 		return
+	if Device.real_mobile():
+		# (0.96.0) A phone or a tablet cannot start another program: online is on computers for now.
+		link_state = "off"
+		return
 	var g := group()
 	if g.is_empty():
 		link_state = "off"

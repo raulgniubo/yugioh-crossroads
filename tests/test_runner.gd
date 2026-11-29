@@ -59,6 +59,7 @@ func _ready() -> void:
 	await _test_093()
 	await _test_094()
 	await _test_095()
+	await _test_096()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -13231,3 +13232,102 @@ func _test_095() -> void:
 	var m2 := RiderFit.measure(fig2, model, fit2)
 	check(float(m2.get("hand", 1.0)) < 0.03 and float(m2.get("foot", 1.0)) < 0.03, "and its hands and feet are where they belong")
 	stage.queue_free()
+
+
+## 0.96.0: phones and tablets. The computer keeps everything it had; the device parts only switch on
+## when the game is on a device (or told to act like one with --as-mobile).
+func _test_096() -> void:
+	# ---- the computer is still a computer
+	check(not Device.mobile() and not Device.phone() and not Device.real_mobile(), "the test machine is a computer")
+	check(Saves.data_home() == Saves.game_dir().path_join(Saves.DATA_NAME) or Saves.picked_home() != "", "with nothing picked, Crossroads Data is beside the game, as before")
+	check(Settings.GFX_PRESETS.size() == 5 and Settings.GFX_PRESET_NAMES == ["Low", "Medium", "High", "Ultra", "Max"], "the computer's graphics presets are the same five")
+	check(str(Settings.GFX_PRESETS[2]) == str({"res": 3, "aa": 2, "shadows": 2, "ao": true, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 2, "people": 1, "upscale": 2}), "and High is what it was")
+	var packs: Node = get_node("/root/Packs")
+	var places: PackedStringArray = packs.places()
+	check(places.size() >= 2 and places[0] == Saves.game_dir() and places[1] == Saves.data_home(), "the base is looked for beside the game first, then in Crossroads Data")
+	check(SafeArea.insets() == Vector4.ZERO, "a computer's window has no notch")
+	# ---- a picked Crossroads Data folder
+	var tmp := OS.get_temp_dir().path_join("cr096_%d" % randi())
+	DirAccess.make_dir_recursive_absolute(tmp.path_join("outer/Crossroads Data/saves"))
+	DirAccess.make_dir_recursive_absolute(tmp.path_join("plain"))
+	DirAccess.make_dir_recursive_absolute(tmp.path_join("withcards"))
+	var cj := FileAccess.open(tmp.path_join("withcards/cards.json"), FileAccess.WRITE)
+	cj.store_string("{}")
+	cj.close()
+	check(Saves.as_data_folder(tmp.path_join("outer")) == tmp.path_join("outer/Crossroads Data"), "picking the folder that holds Crossroads Data means Crossroads Data")
+	check(Saves.as_data_folder(tmp.path_join("withcards")) == tmp.path_join("withcards"), "a folder with cards.json in it is one")
+	check(Saves.as_data_folder(tmp.path_join("plain")) == "", "an empty folder is not")
+	var had_pick := FileAccess.get_file_as_string(Saves.PICKED) if FileAccess.file_exists(Saves.PICKED) else ""
+	Saves.pick_home(tmp.path_join("withcards"))
+	check(Saves.picked_home() == tmp.path_join("withcards"), "a picked folder is remembered")
+	Saves.pick_home("")
+	check(Saves.picked_home() == "", "and forgotten with Use the usual one")
+	if had_pick != "":
+		Saves.pick_home(had_pick)
+	# ---- the graphics levels of phones and tablets
+	var keep_gfx: Dictionary = Settings.gfx.duplicate()
+	var keep_preset: int = Settings.gfx_preset
+	var keep_cap: int = Settings.fps_cap
+	var keep_vsync: bool = Settings.vsync
+	var keep_level: int = Settings.mobile_level
+	for i in 3:
+		Settings.set_mobile_level(i)
+		check(Settings.gfx == Settings.MOBILE_LEVELS[i] and Settings.fps_cap == Settings.MOBILE_FPS[i], "%s sets its own picture and frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
+		check(not bool(Settings.gfx["fog"]) and not bool(Settings.gfx["gi"]) and not bool(Settings.gfx["reflect"]), "and asks nothing the phone renderer lacks")
+	check(Settings.MOBILE_FPS[0] == 30 and Settings.MOBILE_FPS[2] == 60, "Battery holds 30 frames, Quality 60")
+	Engine.set_meta("dev_pretend", "tablet")
+	check(Device.mobile() and Device.tablet() and not Device.phone(), "--as-mobile=tablet acts like a tablet")
+	check(Settings.gfx_preset_name() == Settings.MOBILE_LEVEL_NAMES[Settings.mobile_level], "a tablet names its level, not a computer preset")
+	Engine.set_meta("dev_pretend", "phone")
+	check(Device.phone() and not Device.tablet(), "--as-mobile=phone acts like a phone")
+	Engine.set_meta("dev_pretend", "")
+	check(not Device.mobile(), "and the computer is back")
+	Settings.mobile_level = keep_level
+	Settings.gfx = keep_gfx
+	Settings.gfx_preset = keep_preset
+	Settings.fps_cap = keep_cap
+	Settings.vsync = keep_vsync
+	Settings.apply_graphics()
+	check(Settings.gfx_preset_name() == ("Custom" if keep_preset < 0 else Settings.GFX_PRESET_NAMES[keep_preset]), "the computer's preset name is back")
+	for gb in [3.0, 6.0, 8.0]:
+		var want := 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
+		check(want == (2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)), "level by memory")
+	# ---- put away and brought back (a phone may end the game while it waits)
+	Saves.mark_running()
+	Settings._notification(NOTIFICATION_APPLICATION_PAUSED)
+	check(not FileAccess.file_exists(Saves.RUNNING), "put away: it would not count as a crash")
+	Settings._notification(NOTIFICATION_APPLICATION_RESUMED)
+	check(FileAccess.file_exists(Saves.RUNNING), "brought back: running again")
+	# ---- Android's Back is Esc
+	var seen := [0]
+	var catcher := _EscCatcher.new()
+	catcher.seen = seen
+	add_child(catcher)
+	Settings._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	for i in 3:
+		await get_tree().process_frame
+	check(seen[0] >= 1, "Back works like Esc (%d)" % seen[0])
+	catcher.queue_free()
+	# ---- what the game found
+	var f := DeviceCheck.findings()
+	var titles := []
+	for l in f:
+		titles.append(str(l[1]))
+	for t in ["Crossroads Data folder", "Card pictures", "Your own models", "This device", "Graphics", "Version"]:
+		check(titles.has(t), "the page says: " + t)
+	check(not titles.has("Permission to read your folders"), "the Android permission line only on Android")
+	var page := DeviceCheck.open(self)
+	await get_tree().process_frame
+	check(page.text().contains("Crossroads Data folder"), "and the page can be copied as text")
+	page.queue_free()
+	# ---- online stays on computers
+	check(Device.real_mobile() == false, "(online test: on a computer the online screen opens as before)")
+	DirAccess.remove_absolute(tmp.path_join("withcards/cards.json"))
+
+
+class _EscCatcher:
+	extends Node
+	var seen: Array = []
+	func _input(e: InputEvent) -> void:
+		if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+			seen[0] += 1

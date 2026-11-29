@@ -4,6 +4,9 @@ extends CanvasLayer
 ## See scripts/core/packs.gd.
 
 
+var _body: Label = null      # (Android: says what to do once the permission is given)
+
+
 func _init() -> void:
 	layer = 120
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +53,18 @@ func _ready() -> void:
 			title = Loc.t("The game's base is missing")
 			text = Loc.t("This is the small part of the game. The big part (the voices and the 3D models) comes one time only, in a file called base.pck.")
 			text += "\n\n" + Loc.t("Download Base %d, put its base.pck file in this folder, and open the game again:") % need
+	if Device.real_mobile() or Device.mobile():
+		# (0.96.0) A phone or a tablet: the whole Crossroads Data folder is copied once, base inside.
+		title = Loc.t("Copy your Crossroads Data folder")
+		text = Loc.t("The game is on this device. Your cards, your models and the big part of the game (the voices and the 3D models, base.pck) come from your computer's Crossroads Data folder, copied over one time.")
+		if str(packs.problem) == "old":
+			text = Loc.t("This version was made for Base %d. The one in the folder is Base %d.") % [need, int(packs.base_found)]
+			text += "\n\n" + Loc.t("Put base.pck from Base %d in the Crossroads Data folder in place of the old one, and open the game again.") % need
+		elif Device.android() and not Device.files_ok():
+			title = Loc.t("Crossroads needs to see your folder")
+			text = Loc.t("Android asks before a game may read a folder of yours. Tap Give permission, turn on access to manage all files for Crossroads, and come back.")
+		else:
+			text += "\n\n" + Loc.t(DeviceCheck._where_to_put())
 	col.add_child(UITheme.label(title, 40, UITheme.ACCENT, UITheme.title_font()))
 	var body := UITheme.label(text, 24, UITheme.TEXT)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -65,12 +80,27 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_END
 	col.add_child(row)
-	var open := Button.new()
-	open.text = Loc.t("Open the folder")
-	open.custom_minimum_size = Vector2(280, 64)
-	UITheme.paint_button(open, UITheme.ACCENT_2)
-	open.pressed.connect(func(): OS.shell_open(str(packs.home())))
-	row.add_child(open)
+	if Device.real_mobile() or Device.mobile():
+		if Device.android() and not Device.files_ok():
+			var give := Button.new()
+			give.text = Loc.t("Give permission")
+			give.custom_minimum_size = Vector2(280, 64)
+			UITheme.paint_button(give, UITheme.ACCENT_2)
+			give.pressed.connect(func(): OS.request_permissions())
+			row.add_child(give)
+			_body = body
+		var found := Button.new()
+		found.text = Loc.t("What the game found")
+		found.custom_minimum_size = Vector2(280, 64)
+		found.pressed.connect(func(): DeviceCheck.open(self))
+		row.add_child(found)
+	else:
+		var open := Button.new()
+		open.text = Loc.t("Open the folder")
+		open.custom_minimum_size = Vector2(280, 64)
+		UITheme.paint_button(open, UITheme.ACCENT_2)
+		open.pressed.connect(func(): OS.shell_open(str(packs.home())))
+		row.add_child(open)
 	var close := Button.new()
 	close.text = Loc.t("Close the game")
 	close.custom_minimum_size = Vector2(280, 64)
@@ -79,3 +109,9 @@ func _ready() -> void:
 	row.add_child(close)
 	close.grab_focus.call_deferred()
 	print("PACKS notice shown: ", packs.problem)
+
+
+func _notification(what: int) -> void:
+	# (0.96.0) Back from Android's settings with the permission given: the folder is read at the start.
+	if what == NOTIFICATION_APPLICATION_RESUMED and _body != null and Device.files_ok():
+		_body.text = Loc.t("Thanks. Now close the game and open it again: it reads the folder when it starts.")

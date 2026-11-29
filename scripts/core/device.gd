@@ -1,0 +1,95 @@
+class_name Device
+extends RefCounted
+## (0.96.0) What the game is running on: a computer, a tablet or a phone.
+##
+## Everything that is only for phones and tablets asks here first, so a computer never takes a
+## path that was written for a touch screen. On a computer the game can be told to act like a
+## tablet or a phone with `-- --as-mobile=tablet` (or `=phone`): that is how the touch parts are
+## tried and tested without a device. It changes behaviour and layout only, never where files are.
+
+
+## A phone or a tablet (or a computer told to act like one).
+static func mobile() -> bool:
+	return real_mobile() or _pretend() != ""
+
+
+## Really on a phone or a tablet.
+static func real_mobile() -> bool:
+	return OS.has_feature("mobile")
+
+
+static func ios() -> bool:
+	return OS.has_feature("ios")
+
+
+static func android() -> bool:
+	return OS.has_feature("android")
+
+
+## A phone: a small screen, where text and buttons have to be bigger.
+static func phone() -> bool:
+	var p := _pretend()
+	if p != "":
+		return p == "phone"
+	if not real_mobile():
+		return false
+	if not Engine.has_meta("dev_phone"):
+		var small := inches() < 7.0
+		if ios():
+			small = OS.get_model_name().to_lower().begins_with("iphone")
+		Engine.set_meta("dev_phone", small)
+	return bool(Engine.get_meta("dev_phone"))
+
+
+static func tablet() -> bool:
+	return mobile() and not phone()
+
+
+## The screen's diagonal, in inches (0 when it cannot be told).
+static func inches() -> float:
+	var dpi := DisplayServer.screen_get_dpi()
+	if dpi <= 0:
+		return 0.0
+	var s := Vector2(DisplayServer.screen_get_size())
+	return s.length() / float(dpi)
+
+
+## "tablet", "phone" or "" (dev: --as-mobile).
+static func _pretend() -> String:
+	if not Engine.has_meta("dev_pretend"):
+		var v := ""
+		for a in OS.get_cmdline_user_args():
+			if a == "--as-mobile":
+				v = "tablet"
+			elif a.begins_with("--as-mobile="):
+				v = a.trim_prefix("--as-mobile=")
+		Engine.set_meta("dev_pretend", v)
+	return str(Engine.get_meta("dev_pretend"))
+
+
+## The device's memory, in GB (0 when it cannot be told).
+static func memory_gb() -> float:
+	var m: Dictionary = OS.get_memory_info()
+	return float(m.get("physical", 0)) / 1073741824.0
+
+
+# ------------------------------------------------------------------ Android: the shared folder
+
+const ANDROID_ALL_FILES := "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+
+## Android: may the game read and write the phone's shared storage (where "Crossroads Data" is)?
+## Asked once, with a screen that says what for (DeviceCheck). Always true anywhere else.
+static func files_ok() -> bool:
+	if not android():
+		return true
+	return OS.get_granted_permissions().has(ANDROID_ALL_FILES)
+
+
+## The top of the shared storage on Android ("Internal storage" when the tablet is plugged into
+## a computer): /storage/emulated/0 on nearly every device.
+static func android_storage() -> String:
+	var docs := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	if docs != "" and docs.ends_with("/Documents"):
+		return docs.get_base_dir()
+	return "/storage/emulated/0"

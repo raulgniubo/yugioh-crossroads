@@ -382,6 +382,7 @@ static func open(parent: Node) -> SidePanel:
 	var back_hint := UITheme.label("Put a picture named back.jpg in this folder and it becomes the back of every card. A picture named icon.png becomes the game's icon while it runs. Sound files in a \"sounds\" folder and music in a \"music\" folder (named like the sound or track, .ogg, .wav or .mp3) play instead of the built-in ones.", 16, UITheme.TEXT_DIM)
 	back_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	art.add_child(back_hint)
+	_data_folder_row(art, p)
 
 	# Mouse and controller together.
 	var ctl := _card(p, "Controls", "◎", Color("7cc4ff"), "The mouse, the keys and the controller.")
@@ -646,10 +647,85 @@ static func _fill_thumbs(p: SidePanel, thumbs: Array) -> void:
 		await p.get_tree().process_frame
 
 
+## (0.96.0) Where the Crossroads Data folder is, and a button to pick another one (on another disk,
+## an SD card). Nothing changes until it is used; the folder beside the game stays the one used
+## otherwise. On an iPhone or iPad only the game's own folder can be read, so there is no button.
+static func _data_folder_row(art: VBoxContainer, p: SidePanel) -> void:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var now := UITheme.label(Saves.data_home(), 16, UITheme.TEXT_DIM)
+	now.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	now.custom_minimum_size = Vector2(260, 0)
+	now.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(now)
+	if not Device.ios():
+		var find := Button.new()
+		find.text = Loc.t("Find folder")
+		find.custom_minimum_size = Vector2(180, 44)
+		find.pressed.connect(func(): _find_data_folder(p))
+		box.add_child(find)
+	if Saves.picked_home() != "":
+		var back := Button.new()
+		back.text = Loc.t("Use the usual one")
+		back.custom_minimum_size = Vector2(200, 44)
+		back.pressed.connect(func():
+			Saves.pick_home("")
+			Router.toast(Loc.t("From the next start the game uses the Crossroads Data folder beside it again. Close the game and open it again."), 7.0))
+		box.add_child(back)
+	_row(art, "Crossroads Data folder", "Where the game finds the base, your cards, your models and your saves.", box)
+
+
+static func _find_data_folder(p: SidePanel) -> void:
+	var use := func(dir: String):
+		var d := Saves.as_data_folder(dir)
+		if dir.begins_with("content:") or d == "":
+			Router.toast(Loc.t("That folder has no base, cards, models or saves in it. Pick the Crossroads Data folder itself."), 7.0)
+			return
+		Saves.pick_home(d)
+		Router.toast(Loc.t("From the next start the game uses this folder: %s. Close the game and open it again.") % d, 8.0)
+	var start := Saves.data_home().get_base_dir()
+	# Windows and macOS: the system's own folder picker. Android: the game's own (it may read any
+	# folder once it has the permission, and the system's picker hands back paths it cannot use).
+	if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE) and not Device.android():
+		DisplayServer.file_dialog_show(Loc.t("Find your Crossroads Data folder"), start, "", false,
+			DisplayServer.FILE_DIALOG_MODE_OPEN_DIR, PackedStringArray(),
+			func(ok: bool, paths: PackedStringArray, _f: int):
+				if ok and not paths.is_empty():
+					use.call(paths[0]))
+		return
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.title = Loc.t("Find your Crossroads Data folder")
+	fd.current_dir = start
+	fd.dir_selected.connect(func(d): use.call(d))
+	fd.visibility_changed.connect(func():
+		if not fd.visible:
+			fd.queue_free.call_deferred())
+	p.get_tree().root.add_child(fd)
+	fd.popup_centered_ratio(0.85)
+
+
 ## Graphics: a preset on top, then every effect on its own switch. Touch one and the preset
 ## reads "Custom"; pick a preset and every switch moves to match.
 static func _graphics_card(p: SidePanel) -> void:
 	var g := _card(p, "Graphics", "◆", Color("ffb62e"), "How the 3D world looks and how fast it runs.")
+	if Device.mobile():
+		# (0.96.0) A phone or a tablet: three levels, nothing else to tune.
+		var lv := OptionButton.new()
+		for i in Settings.MOBILE_LEVEL_NAMES.size():
+			lv.add_item(Loc.t(Settings.MOBILE_LEVEL_NAMES[i]), i)
+		lv.select(maxi(Settings.mobile_level, 0))
+		lv.item_selected.connect(func(i):
+			Settings.set_mobile_level(i)
+			Settings.save_settings())
+		_row(g, "Quality", "Battery runs cooler and lasts longer (30 frames a second). Quality looks best. If the game feels slow or the device gets hot, go down one step.", lv)
+		var dc := Button.new()
+		dc.text = Loc.t("Open")
+		dc.custom_minimum_size = Vector2(160, 44)
+		dc.pressed.connect(func(): DeviceCheck.open(p.get_tree().root))
+		_row(g, "What the game found", "Where your Crossroads Data folder is, the base, your cards and models, and this device.", dc)
+		return
 	var sync: Array = []         # callables that re-read the settings into the controls
 	var preset := OptionButton.new()
 	for i in Settings.GFX_PRESET_NAMES.size():

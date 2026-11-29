@@ -27,7 +27,7 @@ static func u(rel: String) -> String:
 	if not Engine.has_meta("cr_base"):
 		var b := "user://"
 		if portable():
-			b = game_dir().path_join(DATA_NAME).path_join("game") + "/"
+			b = data_home().path_join("game") + "/"
 			DirAccess.make_dir_recursive_absolute(b)
 		Engine.set_meta("cr_base", b)
 	return str(Engine.get_meta("cr_base")) + rel
@@ -43,7 +43,7 @@ static func adopt_hidden() -> void:
 	if DirAccess.dir_exists_absolute(hid + "online") and not DirAccess.dir_exists_absolute(u("online")):
 		_copy_tree(hid + "online", u("online"))
 	for f in SHARED:
-		var in_folder := game_dir().path_join(DATA_NAME).path_join("saves").path_join(str(f))
+		var in_folder := data_home().path_join("saves").path_join(str(f))
 		if not FileAccess.file_exists(in_folder) and not FileAccess.file_exists(u(str(f))) and FileAccess.file_exists(hid + str(f)):
 			DirAccess.copy_absolute(hid + str(f), u(str(f)))
 	var mark := FileAccess.open(u(".adopted"), FileAccess.WRITE)
@@ -61,20 +61,81 @@ static func _copy_tree(from: String, to: String) -> void:
 		_copy_tree(from.path_join(d), to.path_join(d))
 
 
-## Where the game itself sits (on a Mac: the folder the app is in).
+## Where the game itself sits (on a Mac: the folder the app is in). On a phone or a tablet
+## (0.96.0) there is no folder beside the game: it is the place on the device where the player
+## puts "Crossroads Data" (iPad/iPhone: the game's own folder, seen in the Files app; Android:
+## the top of the shared storage, once the game may read it).
 static func game_dir() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--game-dir="):
 			return a.trim_prefix("--game-dir=")      # dev: pretend the game sits in this folder
+	if Device.ios():
+		return OS.get_user_data_dir()
+	if Device.android():
+		return Device.android_storage() if Device.files_ok() else OS.get_user_data_dir()
 	var exe := OS.get_executable_path().get_base_dir()
 	if OS.get_name() == "macOS" and exe.contains(".app/Contents/MacOS"):
 		exe = exe.get_base_dir().get_base_dir().get_base_dir()
 	return exe
 
 
+## The "Crossroads Data" folder: beside the game, or the one picked with "Find folder" in
+## Settings (0.96.0). With nothing picked it is exactly what it always was.
+static func data_home() -> String:
+	if not Engine.has_meta("cr_home"):
+		var h := game_dir().path_join(DATA_NAME)
+		var picked := picked_home()
+		if picked != "":
+			h = picked
+		Engine.set_meta("cr_home", h)
+	return str(Engine.get_meta("cr_home"))
+
+
+## (0.96.0) A "Crossroads Data" folder the player picked to be used instead of the one beside the
+## game. Kept in the system's own place (it has to be read before the folder is known); used from
+## the next start. "" = none picked, or the picked one is gone.
+const PICKED := "user://data_folder.txt"
+
+
+static func picked_home() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--data-folder="):
+			return a.trim_prefix("--data-folder=")      # dev: as if this folder had been picked
+	if not FileAccess.file_exists(PICKED):
+		return ""
+	var d := FileAccess.get_file_as_string(PICKED).strip_edges()
+	return d if d != "" and DirAccess.dir_exists_absolute(d) else ""
+
+
+static func pick_home(dir: String) -> void:
+	if dir == "":
+		if FileAccess.file_exists(PICKED):
+			DirAccess.remove_absolute(PICKED)
+		return
+	var f := FileAccess.open(PICKED, FileAccess.WRITE)
+	if f:
+		f.store_string(dir)
+		f.close()
+
+
+## A folder that looks like a "Crossroads Data" folder (the base, cards, models or saves in it).
+## A folder that holds one is taken to mean that one.
+static func as_data_folder(dir: String) -> String:
+	dir = dir.rstrip("/")
+	if DirAccess.dir_exists_absolute(dir.path_join(DATA_NAME)):
+		return dir.path_join(DATA_NAME)
+	for f in ["base.pck", "cards.json"]:
+		if FileAccess.file_exists(dir.path_join(f)):
+			return dir
+	for d in ["cards", "characters", "saves", "game"]:
+		if DirAccess.dir_exists_absolute(dir.path_join(d)):
+			return dir
+	return ""
+
+
 ## The game folder, or "" when there is none (then things live in the system's own place).
 static func data_dir() -> String:
-	var here := game_dir().path_join(DATA_NAME)
+	var here := data_home()
 	if DirAccess.dir_exists_absolute(here):
 		return here
 	var picked := str(Engine.get_main_loop().root.get_node("Settings").card_folder) if Engine.get_main_loop() and Engine.get_main_loop().root.has_node("Settings") else ""
@@ -115,7 +176,7 @@ static func portable() -> bool:
 	# (kept on the Engine, not in a variable of this class: other classes ask for their paths
 	# while the classes are still loading, before this one's variables hold anything)
 	if not Engine.has_meta("cr_portable"):
-		var d := game_dir().path_join(DATA_NAME)
+		var d := data_home()
 		var built: bool = OS.has_feature("template") or Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--game-dir="))
 		var ok := false
 		if DirAccess.dir_exists_absolute(d):
@@ -139,7 +200,7 @@ static func _writable(dir: String) -> bool:
 ## Your own game and the admin game are two different games: each has its own place in the
 ## folder, so neither ever lands on the other.
 static func live_dir() -> String:
-	return game_dir().path_join(DATA_NAME).path_join("saves").path_join(LIVE + ("_admin" if admin else ""))
+	return data_home().path_join("saves").path_join(LIVE + ("_admin" if admin else ""))
 
 
 ## Two files are about you and not about one game: whether admin mode is on (with the story
@@ -152,7 +213,7 @@ static func pull_shared() -> void:
 	if not portable():
 		return
 	for f in SHARED:
-		var from: String = game_dir().path_join(DATA_NAME).path_join("saves").path_join(str(f))
+		var from: String = data_home().path_join("saves").path_join(str(f))
 		if not FileAccess.file_exists(from):
 			continue
 		var note := from + ".stamp"
@@ -168,7 +229,7 @@ static func _push_shared() -> void:
 		var mine: String = u("") + str(f)
 		if not FileAccess.file_exists(mine):
 			continue
-		var to: String = game_dir().path_join(DATA_NAME).path_join("saves").path_join(str(f))
+		var to: String = data_home().path_join("saves").path_join(str(f))
 		DirAccess.make_dir_recursive_absolute(to.get_base_dir())
 		if not FileAccess.file_exists(to) or FileAccess.get_modified_time(mine) > FileAccess.get_modified_time(to):
 			DirAccess.copy_absolute(mine, to)
@@ -207,10 +268,10 @@ static func pull_live() -> void:
 			elif FileAccess.file_exists(u("") + str(f)):
 				DirAccess.remove_absolute(u("") + str(f))
 		print("SAVES the game in the folder beside the game (", live, ")")
-	elif not FileAccess.file_exists(game_dir().path_join(DATA_NAME).path_join("saves").path_join("settings.cfg")) or on_computer:
+	elif not FileAccess.file_exists(data_home().path_join("saves").path_join("settings.cfg")) or on_computer:
 		# A fresh folder starts fresh in every way: settings too (it asks the language and picks
 		# the picture again), and not in admin mode.
-		if not FileAccess.file_exists(game_dir().path_join(DATA_NAME).path_join("saves").path_join("settings.cfg")):
+		if not FileAccess.file_exists(data_home().path_join("saves").path_join("settings.cfg")):
 			for sh in SHARED:
 				if FileAccess.file_exists(u("") + str(sh)):
 					DirAccess.remove_absolute(u("") + str(sh))
@@ -437,6 +498,15 @@ static func session_start() -> void:
 	crashed_last = FileAccess.file_exists(RUNNING) and DisplayServer.get_name() != "headless"
 	if crashed_last:
 		_keep_crash_log()
+	var f := FileAccess.open(RUNNING, FileAccess.WRITE)
+	if f:
+		f.store_string(Time.get_datetime_string_from_system())
+		f.close()
+
+
+## (0.96.0) The game came back to the front after being put away on a phone or a tablet: it is
+## running again (no crash check: that was done at the start).
+static func mark_running() -> void:
 	var f := FileAccess.open(RUNNING, FileAccess.WRITE)
 	if f:
 		f.store_string(Time.get_datetime_string_from_system())
