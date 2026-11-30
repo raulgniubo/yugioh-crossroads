@@ -9709,4 +9709,8 @@ const ES := {
 	"No base.pck in the folder below yet. Check that the file is called base.pck and that it is inside Crossroads Data, not in a folder within it.": "Todavía no hay un base.pck en la carpeta de abajo. Revisa que el archivo se llame base.pck y que esté dentro de Crossroads Data, no en otra carpeta adentro.",
 	"Talk": "Hablar",
 	"Jump": "Saltar",
+	"Shadows, detail, people and the frame rate. Battery runs cooler and lasts longer (30 frames a second). If the game feels slow or the device gets hot, go down one step. The sharpness stays as set below.": "Sombras, detalle, gente y cuadros por segundo. Batería se calienta menos y dura más (30 cuadros por segundo). Si el juego va lento o el aparato se calienta, baja un nivel. La nitidez se queda como la pongas abajo.",
+	"How sharp the 3D picture is, on its own: Native is the screen's full sharpness. Lower it only if the game is still slow on Battery.": "Qué tan nítida se ve la imagen 3D, por separado: Nativa es la nitidez completa de la pantalla. Bájala solo si el juego sigue lento en Batería.",
+	"Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it.": "Bajo es lo más rápido, Ultra lo más bonito. Si el juego va lento, baja un paso. La resolución 3D de abajo se queda como la pongas.",
+	"How sharp the 3D picture is, on its own: no preset changes it. The biggest speed gain on Retina and 4K screens. Menus and text always stay sharp.": "Qué tan nítida se ve la imagen 3D, por separado: ningún ajuste preestablecido la cambia. Lo que más velocidad da en pantallas Retina y 4K. Los menús y el texto siempre se ven nítidos.",
 }

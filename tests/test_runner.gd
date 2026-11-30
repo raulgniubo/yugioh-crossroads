@@ -13273,7 +13273,10 @@ func _test_096() -> void:
 	var keep_level: int = Settings.mobile_level
 	for i in 3:
 		Settings.set_mobile_level(i)
-		check(Settings.gfx == Settings.MOBILE_LEVELS[i] and Settings.fps_cap == Settings.MOBILE_FPS[i], "%s sets its own picture and frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
+		var want_lv: Dictionary = (Settings.MOBILE_LEVELS[i] as Dictionary).duplicate()
+		want_lv["res"] = Settings.mobile_res
+		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.MOBILE_FPS[i], "%s sets its own picture and frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
+		check(int(Settings.gfx["res"]) == Settings.mobile_res, "and leaves the 3D resolution as it was (%s)" % Settings.RES_NAMES[Settings.mobile_res])
 		check(not bool(Settings.gfx["fog"]) and not bool(Settings.gfx["gi"]) and not bool(Settings.gfx["reflect"]), "and asks nothing the phone renderer lacks")
 	check(Settings.MOBILE_FPS[0] == 30 and Settings.MOBILE_FPS[2] == 60, "Battery holds 30 frames, Quality 60")
 	Engine.set_meta("dev_pretend", "tablet")
@@ -13284,6 +13287,13 @@ func _test_096() -> void:
 	Engine.set_meta("dev_pretend", "")
 	check(not Device.mobile(), "and the computer is back")
 	check(Device.widen_fov(44.0) == 44.0, "a computer's duel camera keeps its angle")
+	# (0.96.1) The resolution is its own choice: no preset moves it, and a preset is still found
+	# by its effects whatever the resolution.
+	Settings.gfx["res"] = 1
+	Settings.set_gfx_preset(3)
+	check(int(Settings.gfx["res"]) == 1 and Settings.gfx_preset == 3, "a preset keeps the 3D resolution you set")
+	Settings.set_gfx("res", 4)
+	check(Settings.gfx_preset == 3, "and changing the resolution keeps the preset's name")
 	Settings.mobile_level = keep_level
 	Settings.gfx = keep_gfx
 	Settings.gfx_preset = keep_preset

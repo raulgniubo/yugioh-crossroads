@@ -139,9 +139,21 @@ func mobile_suggest() -> int:
 	return 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
 
 
+## (0.96.1) The 3D resolution on a phone or tablet, apart from the level: the screen's own by
+## default (index into RES_LINES; 4 = Native), whatever the level.
+var mobile_res := 4
+
+
+func set_mobile_res(i: int) -> void:
+	mobile_res = clampi(i, 0, RES_LINES.size() - 1)
+	gfx["res"] = mobile_res
+	apply_graphics()
+
+
 func set_mobile_level(i: int) -> void:
 	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
 	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
+	gfx["res"] = mobile_res
 	gfx_preset = -1
 	fps_cap = MOBILE_FPS[mobile_level]
 	vsync = true
@@ -159,9 +171,13 @@ var graphics := 1:
 		set_gfx_preset([0, 2, 3][clampi(v, 0, 2)])
 
 
+## (0.96.1) A preset sets the effects, never the 3D resolution: that is its own choice (Raul: "no
+## atar resolución con calidad de gráficos"; a lower preset made the picture soft, not just plainer).
 func set_gfx_preset(i: int) -> void:
 	gfx_preset = clampi(i, 0, GFX_PRESETS.size() - 1)
+	var keep_res := int(gfx.get("res", GFX_PRESETS[gfx_preset]["res"]))
 	gfx = (GFX_PRESETS[gfx_preset] as Dictionary).duplicate()
+	gfx["res"] = keep_res
 	apply_graphics()
 
 
@@ -172,6 +188,8 @@ func set_gfx(key: String, value) -> void:
 	for i in GFX_PRESETS.size():
 		var same := true
 		for k in GFX_PRESETS[i]:
+			if k == "res":
+				continue      # (the resolution is not part of a preset any more)
 			if typeof(gfx[k]) == TYPE_FLOAT:
 				same = same and absf(float(gfx[k]) - float(GFX_PRESETS[i][k])) < 0.011
 			else:
@@ -619,6 +637,7 @@ func load_settings() -> void:
 	if cfg.has_section_key("graphics", "preset"):
 		gfx_preset = int(cfg.get_value("graphics", "preset", gfx_preset))
 		gfx = (GFX_PRESETS[clampi(gfx_preset, 0, GFX_PRESETS.size() - 1)] as Dictionary).duplicate()
+		gfx["res"] = clampi(int(cfg.get_value("graphics", "res", gfx["res"])), 0, RES_LINES.size() - 1)
 		if gfx_preset < 0:
 			gfx = (GFX_PRESETS[2] as Dictionary).duplicate()
 			for k in gfx.keys():
@@ -646,6 +665,8 @@ func load_settings() -> void:
 	if was != "" and was != machine() and DisplayServer.get_name() != "headless":
 		first_run_pick = true
 		set_gfx_preset(suggest_preset())
+		gfx["res"] = int(GFX_PRESETS[gfx_preset]["res"])      # (a new machine: its own sharpness to start)
+		apply_graphics()
 		fullscreen = fresh[0]
 		resolution = fresh[1]
 		fs_resolution = fresh[2]
@@ -655,6 +676,7 @@ func load_settings() -> void:
 	if Device.mobile():
 		mouse_look = false      # (no pointer to hide on a touch screen: a drag turns the camera)
 		auto_throttle = bool(cfg.get_value("mobile", "auto_throttle", true))
+		mobile_res = clampi(int(cfg.get_value("mobile", "res", 4)), 0, RES_LINES.size() - 1)
 		var lv := int(cfg.get_value("mobile", "level", -1))
 		if lv < 0 or (was != "" and was != machine()):
 			first_run_pick = true
@@ -728,6 +750,7 @@ func save_settings() -> void:
 		cfg.set_value("display", "machine", machine())
 	if Device.mobile():
 		cfg.set_value("mobile", "level", mobile_level)
+		cfg.set_value("mobile", "res", mobile_res)
 		cfg.set_value("mobile", "auto_throttle", auto_throttle)
 	cfg.save(PATH)
 

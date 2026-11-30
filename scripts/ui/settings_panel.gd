@@ -727,7 +727,15 @@ static func _graphics_card(p: SidePanel) -> void:
 		lv.item_selected.connect(func(i):
 			Settings.set_mobile_level(i)
 			Settings.save_settings())
-		_row(g, "Quality", "Battery runs cooler and lasts longer (30 frames a second). Quality looks best. If the game feels slow or the device gets hot, go down one step.", lv)
+		_row(g, "Quality", "Shadows, detail, people and the frame rate. Battery runs cooler and lasts longer (30 frames a second). If the game feels slow or the device gets hot, go down one step. The sharpness stays as set below.", lv)
+		var rs := OptionButton.new()
+		for i in Settings.RES_NAMES.size():
+			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)
+		rs.select(Settings.mobile_res)
+		rs.item_selected.connect(func(i):
+			Settings.set_mobile_res(i)
+			Settings.save_settings())
+		_row(g, "3D resolution", "How sharp the 3D picture is, on its own: Native is the screen's full sharpness. Lower it only if the game is still slow on Battery.", rs)
 		var dc := Button.new()
 		dc.text = Loc.t("Open")
 		dc.custom_minimum_size = Vector2(160, 44)
@@ -749,7 +757,7 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.set_gfx_preset(i)
 			Settings.save_settings()
 		refresh.call())
-	_row(g, "Preset", "Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step.", preset)
+	_row(g, "Preset", "Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it.", preset)
 	var pick := func(key: String, names: Array, title: String, hint: String):
 		var ob := OptionButton.new()
 		for i in names.size():
@@ -768,7 +776,7 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.save_settings()
 			refresh.call())
 		_row(g, title, hint, cb)
-	pick.call("res", Settings.RES_NAMES, "3D resolution", "How sharp the 3D picture is. The biggest speed gain on Retina and 4K screens. Menus and text always stay sharp.")
+	pick.call("res", Settings.RES_NAMES, "3D resolution", "How sharp the 3D picture is, on its own: no preset changes it. The biggest speed gain on Retina and 4K screens. Menus and text always stay sharp.")
 	pick.call("upscale", Settings.upscale_names(), "Upscaling", "When the 3D resolution is below your screen's, this rebuilds the missing sharpness. The second choice is cheap, the third looks closest to full resolution." if Settings.upscale_ok() else "Needs the full renderer. On this machine the picture is simply stretched.")
 	pick.call("aa", Settings.AA_NAMES, "Edge smoothing", "Takes the stair-steps off edges.")
 	pick.call("shadows", Settings.SHADOW_NAMES, "Shadows", "How sharp the sun's shadows are and how far they reach.")
