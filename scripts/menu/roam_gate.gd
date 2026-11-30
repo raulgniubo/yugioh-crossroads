@@ -137,7 +137,7 @@ func _tile(key: String) -> Button:
 	v.add_child(nm)
 	var tag := str(w[1])
 	if not open:
-		tag = "🔒 " + Loc.t("LOCKED")
+		tag = "■ " + Loc.t("LOCKED")
 	elif key == _last:
 		tag = "● " + Loc.t("You were here last")
 	var era := UITheme.label(tag, 15, (col.lightened(0.35) if open else UITheme.GOLD), UITheme.semi_font())
@@ -210,7 +210,7 @@ func _page() -> void:
 		_go.pressed.connect(func(): _enter(key))
 		UITheme.paint_button(_go, col.darkened(0.3))
 	else:
-		_go.text = "🔒   " + Loc.t("Locked")
+		_go.text = "■   " + Loc.t("Locked")
 		_go.disabled = true
 		UITheme.paint_button(_go, Color(0.2, 0.22, 0.3))
 	_go.custom_minimum_size = Vector2(820, 92)

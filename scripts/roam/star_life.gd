@@ -436,6 +436,8 @@ func setup(roam: Node) -> void:
 	if here.is_empty():
 		return
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--star-watch="):
+			_watch_id = a.trim_prefix("--star-watch=")
 		# --stars-streak=N (testing): as if you had won N in a row, so somebody comes for you.
 		# --stars-bond=id:points (testing): set how well somebody knows you.
 		if a.begins_with("--stars-bond="):
@@ -906,12 +908,43 @@ func _process(delta: float) -> void:
 				_hail(s, dist)
 			"walk":
 				_walk(s, delta, dist, cam)
+	if _watch_id != "":
+		_star_watch(delta, cam)
 	_slow -= delta
 	if _slow <= 0.0:
 		_slow = 0.5
 		_meets_step()
 		_dare_step()
 		_invite_step()
+
+
+## (0.96.3, dev) --star-watch=<id>: once a second, what that star is doing and what their body
+## plays, to see whether somebody far off is really moving.
+var _watch_id := ""
+var _watch_t := 0.0
+
+func _star_watch(delta: float, cam: Camera3D) -> void:
+	_watch_t -= delta
+	if _watch_t > 0.0:
+		return
+	_watch_t = 1.0
+	for s in _stars:
+		if str(s["id"]) != _watch_id or not is_instance_valid(s["fig"]):
+			continue
+		var fig: RoamFigure = s["fig"]
+		var ap: AnimationPlayer = fig._anim
+		var cur := "-"
+		var pos := -1.0
+		var playing := false
+		if ap:
+			cur = str(ap.current_animation)
+			playing = ap.is_playing()
+			if cur != "":
+				pos = ap.current_animation_position
+		var eye := cam.global_position.distance_to(fig.global_position) if cam else -1.0
+		print("STARW %s t=%d state=%s doing=%s anim=%s pos=%.2f playing=%s hold=%.1f pace=%d eye=%.1f act=%.1f clipmode=%d" % [
+			_watch_id, int(WorldClock.minutes), s["state"], s["doing"], cur, pos, playing, fig._hold, fig._pace, eye,
+			float(s["act"]), ap.callback_mode_process if ap else -1])
 
 
 ## The motions a star's day will use (its stops), and the ones a duel or a meeting asks of anybody.

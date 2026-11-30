@@ -3054,7 +3054,14 @@ func set_field_strip(card, lines: Array, color: Color, whose: String) -> void:
 	pc.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	pc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pc.offset_right = -32
-	pc.offset_top = 708          # (under the turn buttons, in the free strip on the right)
+	# Under the turn buttons, in the free strip on the right. (0.96.2) Measured from the middle of
+	# the screen, like the buttons: from the top it sat on them on a taller screen (an iPad, 4:3).
+	# On 16:9 it is where it always was (540 + 168 = 708).
+	pc.anchor_top = 0.5
+	pc.anchor_bottom = 0.5
+	pc.offset_top = 168
+	pc.offset_bottom = 168
+	pc.grow_vertical = Control.GROW_DIRECTION_END
 	pc.custom_minimum_size = Vector2(332, 0)
 	pc.mouse_filter = Control.MOUSE_FILTER_STOP
 	pc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

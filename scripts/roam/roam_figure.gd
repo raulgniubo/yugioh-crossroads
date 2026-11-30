@@ -226,10 +226,22 @@ func gesture(motion: String, blend := 0.3) -> bool:
 		return false
 	_anim = Avatars.anim_player(_model)
 	_anim.speed_scale = 1.0
-	_anim.play(c, blend)
+	_play_fresh(c, blend)
 	_hold = _anim.get_animation(c).length - 0.3
 	_cur_clip = ""
 	return true
+
+
+## Play a one-off clip from its start. (0.96.3) play() of the clip that is already on carries on
+## from where it is: the same motion twice in a row (Bastion's cards, crossed arms) started at
+## its very end, ran out, and left the body standing still for the whole hold, 10 s at a time.
+func _play_fresh(c: String, blend: float, speed := 1.0) -> void:
+	var again := _anim.current_animation == c or _anim.assigned_animation == c
+	if again:
+		_anim.stop(true)
+	_anim.play(c, blend, speed)
+	if again:
+		_anim.seek(0.0, true)
 
 
 ## A motion of a duel ("draw", "point", "hit", ...): like gesture(), at its own speed and, when asked,
@@ -242,7 +254,7 @@ func act(motion: String, blend := 0.2, speed := 1.0, from := 0.0, to := 0.0) -> 
 		return false
 	_anim = Avatars.anim_player(_model)
 	_anim.speed_scale = 1.0
-	_anim.play(c, blend, speed)
+	_play_fresh(c, blend, speed)
 	if from > 0.0:
 		_anim.seek(from, true)
 	var n := (to if to > from else _anim.get_animation(c).length) - from
@@ -604,7 +616,7 @@ func play_once(motion: String, loops := 1) -> bool:
 		return false
 	_anim = Avatars.anim_player(_model)
 	_anim.speed_scale = 1.0
-	_anim.play(c, 0.2)
+	_play_fresh(c, 0.2)
 	_hold = _anim.get_animation(c).length * loops - 0.25
 	_cur_clip = ""
 	return true

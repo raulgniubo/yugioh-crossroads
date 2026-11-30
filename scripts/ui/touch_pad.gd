@@ -95,7 +95,7 @@ func _make_buttons() -> void:
 	# (0.96.1) Talk and Jump apart (Raul: talking many times, he jumped without meaning to). Jump
 	# sends a key no keyboard has, so it only ever jumps, even next to somebody.
 	b.call(Vector2(-200, -200), 96.0, KEY_E, "Talk", ["walk"], false, "")
-	b.call(Vector2(-330, -310), 38.0, KEY_F13, "Jump", ["walk"], false, "⤒")      # (small: the game hardly needs a jump)
+	b.call(Vector2(-330, -310), 38.0, KEY_F13, "Jump", ["walk"], false, "↑")      # (small: the game hardly needs a jump)
 	b.call(Vector2(-380, -110), 50.0, KEY_ESCAPE, "Menu", ["walk"], false, "≡")
 	b.call(Vector2(-110, -390), 50.0, KEY_L, "Lumen", ["walk"], false, "✦")
 	# The highway

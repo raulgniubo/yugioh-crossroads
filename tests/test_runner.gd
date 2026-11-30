@@ -13354,6 +13354,24 @@ func _test_096() -> void:
 	check(not RoamFigure.in_view_at(Vector3(0, 0.9, 30), 1.6), "somebody 30 m behind is not")
 	RoamFigure._view = keep_view
 	vcam.queue_free()
+	# ---- (0.96.3) the same motion twice in a row starts again from its beginning (Bastion read
+	# his cards, the second read began at the end, ran out, and he stood still for 10 s)
+	var rf := RoamFigure.new()
+	var ap := AnimationPlayer.new()
+	rf.add_child(ap)
+	add_child(rf)
+	var lib := AnimationLibrary.new()
+	var an := Animation.new()
+	an.length = 2.0
+	lib.add_animation("g_read", an)
+	ap.add_animation_library("", lib)
+	rf._anim = ap
+	ap.play("g_read")
+	ap.seek(1.9, true)
+	rf._play_fresh("g_read", 0.3)
+	check(ap.is_playing() and ap.current_animation == "g_read" and ap.current_animation_position < 0.05,
+		"a motion asked for again starts from its beginning (at %.2f)" % ap.current_animation_position)
+	rf.queue_free()
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers
@@ -13457,6 +13475,10 @@ func _test_096_touch() -> void:
 	drag.call(4, Vector2(260 + 90, vis.y - 260 - 90), Vector2(90, -90))
 	check(Pad.touch_axes.get(JOY_AXIS_LEFT_X, 0.0) > 0.5 and Pad.touch_axes.get(JOY_AXIS_LEFT_Y, 0.0) == 0.0, "on the highway the stick only steers")
 	press.call(4, Vector2(350, vis.y - 350), false)
+	# ---- (0.96.2) the game's symbols come from its own symbol font, also where the system has none
+	UITheme.add_symbol_fallbacks()
+	for ch in ["⚔", "⚙", "≡", "☰", "♪", "✦", "⟲", "▣"]:
+		check(UITheme.semi_font().has_char(ch.unicode_at(0)) and UITheme.body_font().has_char(ch.unicode_at(0)) and UITheme.title_font().has_char(ch.unicode_at(0)), "the game's fonts can draw " + ch)
 	# ---- Talk and Jump are two buttons: Jump only ever jumps (a key no keyboard has)
 	var talk_key := -1
 	var jump_key := -1

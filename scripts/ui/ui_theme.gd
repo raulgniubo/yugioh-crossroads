@@ -18,6 +18,32 @@ static var _semi_font: Font
 static var _body_font: FontVariation
 
 
+## (0.96.2) Symbols (⚔ ⚙ ≡ ☰ ♪ ✦ and the like) are not in the game's own fonts. A computer
+## borrows them from its system fonts; an iPad did not find them and drew nothing (the crossed
+## swords of Gameplay and of the Battle Phase). DejaVu Sans goes behind every font of the game.
+static var _symbols_on := false
+
+static func add_symbol_fallbacks() -> void:
+	if _symbols_on:
+		return
+	_symbols_on = true
+	var sym: Font = load("res://assets/fonts/DejaVuSans.ttf")
+	for f in DirAccess.get_files_at("res://assets/fonts"):
+		var file := f.trim_suffix(".import").trim_suffix(".remap")
+		if not file.ends_with(".ttf") or file.begins_with("DejaVu"):
+			continue
+		var font := load("res://assets/fonts/" + file) as Font
+		if font != null and not font.fallbacks.has(sym):
+			var fb := font.fallbacks.duplicate()
+			fb.append(sym)
+			font.fallbacks = fb
+	var deff := ThemeDB.fallback_font
+	if deff != null and not deff.fallbacks.has(sym):
+		var fb2 := deff.fallbacks.duplicate()
+		fb2.append(sym)
+		deff.fallbacks = fb2
+
+
 static func title_font() -> Font:
 	return Comic.chunky_font()
 

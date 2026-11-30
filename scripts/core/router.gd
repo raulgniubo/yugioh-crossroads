@@ -197,6 +197,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _ready() -> void:
+	if Device.mobile():
+		UITheme.add_symbol_fallbacks()      # (computers keep borrowing symbols from their own fonts, as before)
 	apply_own_icon.call_deferred()
 	if Device.mobile():
 		add_child(TouchPad.new())      # (0.96.0: fingers on a phone or a tablet)
