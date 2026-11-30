@@ -2508,3 +2508,49 @@ taller frames. The eight models' saddles are between 0.59 m and 1.04 m off the g
   closed hands were measured, never seen; a runner file of his own, if he has one, gets the measured fit, which
   was only tried on our eight; the tuck and the corner lean in motion (pictures only); the arms drawn longer
   (up to 28%) were seen on two people and looked right, not on all; nothing on Windows.
+
+## 0.96.0 (Nov 29, 2026): Crossroads on iPad, iPhone and Android (first mobile build), PC and Mac unchanged
+
+The plan is the Claude Doc "Crossroads en iPad, iPhone y Android: plan revisado y guía para Opus 5.5", phases 0
+to 3. Raul's rule while it was built: "no modificar lo que hoy funciona bien en PC y Mac". Everything new is
+behind `Device.mobile()` / `Device.real_mobile()` or `TouchPad.touching()`; the only thing a computer gains is
+"Find folder" in Settings (used only if pressed). Desktop export presets only gained `assets/mobile/*` in their
+exclude list.
+
+- **Engine.** `native/build.sh android|ios`; the cloud workflow `.github/workflows/mobile-native.yml` (push to
+  branch `mobile-native`) builds both and pushes them to the branches `native-android` / `native-ios` (the
+  Actions API is blocked from the sandbox; fetch with `+refs/heads/native-ios:refs/remotes/origin/native-ios`).
+  In `bin/`: `libocgbridge.android.arm64.so` (static libc++, 16 KB pages) and `ocgbridge.ios.xcframework`.
+- **Building.** `tools/dev/make_mobile.sh <out>` exports `Crossroads-<V>-android.apk` (signed, verified, engine
+  checked inside) and `Crossroads-<V>-ios-xcode.zip` (Xcode project, `CR_PACK=main` so only the small pack). The
+  sandbox Android SDK is a stand-in made by `tools/dev/android/setup.sh` (apksigner = our Python v2 signer).
+  Android version code = major*100000 + minor*100 + patch.
+- **Signing key (Android).** `crossroads.keystore`, alias `crossroads`, PKCS12 RSA 4096, NOT in the repo. In the
+  sandbox at /home/claude/keys; a copy with its password was put in Raul's folder "Yu-Gi-Oh! Crossroads/Android
+  signing key". Every future APK must be signed with this same key or Android refuses the update.
+- **iOS.** Bundle `com.atlaspeakgames.crossroads`, iOS 15+, iPhone and iPad, increased memory limit, the app's
+  Documents folder visible in Files and in Finder. Team id in the preset is a placeholder: Raul picks his team in
+  Xcode. `tools/dev/mobile/ios_check.sh <export dir>` builds it unsigned on a cloud Mac (result branch
+  `ios-check-result`).
+- **The data folder.** iOS: the app's Documents (`OS.get_user_data_dir()`), shown as "Crossroads" in Files.
+  Android: `/storage/emulated/0/Crossroads Data` once "All files access" is given, otherwise the app's own
+  folder. `Saves.data_home()` is the one place; "Find folder" (`Saves.pick_home`, kept in
+  `user://data_folder.txt`) works on Windows, Mac and Android. `Packs.places()` on a device looks only there.
+- **Graphics on devices.** Mobile renderer. Three levels (Battery 30 FPS, Balanced, Quality), first pick from the
+  memory size; one automatic step down after 20 s well under target. No SSAO, SDFGI, SSIL, fog volumes or TAA.
+- **Put away / Back.** Paused: journal, place and session saved. Android Back = Esc. Memory warning: card picture
+  caches cleared (`Cards.trim()`).
+- **Touch.** `TouchPad` (scripts/ui/touch_pad.gd): floating stick (run when pushed to the edge), swipe to look,
+  pinch to zoom, thumb buttons per mode (walk, ride, cut scene), long press = tooltip or right click in menus,
+  keyboard room for text fields. The Turbo ride on touch moves the speedometer under the minimap and Momentum
+  beside it. Key names in prompts are dropped on touch ("Press E" becomes "Tap").
+- **Screens.** canvas_items/expand at 1920x1080 as before. Phones with a notch get a 16:9 picture with black
+  bars (`SafeArea.fit_phone`); a bigger UI scale on phones was tried and dropped (menus did not fit). Duel camera
+  wider on 4:3 (`Device.widen_fov`). "What the game found" (`DeviceCheck`) lists folder, permission, base, cards,
+  saves, screen, memory and graphics.
+- **Online** stays on computers for now (menu says so; `Net.link_start` refuses on a device).
+- Tests: `_test_096` (desktop unchanged, picked folder, levels, pause, Back, DeviceCheck) and `_test_096_touch`.
+
+Not checked (no device here): the game on a real iPhone, iPad or Android; touch feel; the mobile renderer's look
+in duels and worlds (llvmpipe too slow to run them); whether base.pck from the computers loads on a device;
+the Android all-files permission screen and the folder picker there; Files/Finder showing the folder on iOS.
