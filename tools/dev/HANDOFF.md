@@ -2531,7 +2531,9 @@ exclude list.
 - **iOS.** Bundle `com.atlaspeakgames.crossroads`, iOS 15+, iPhone and iPad, increased memory limit, the app's
   Documents folder visible in Files and in Finder. Team id in the preset is a placeholder: Raul picks his team in
   Xcode. `tools/dev/mobile/ios_check.sh <export dir>` builds it unsigned on a cloud Mac (result branch
-  `ios-check-result`).
+  `ios-check-result`). The engine dylib's install name is `@rpath/libocgbridge.ios.framework/libocgbridge.ios`
+  (Godot wraps it as that framework; with the old `@rpath/libocgbridge.ios.dylib` the app died at launch with
+  "Library not loaded", found by Raul on his device). The check now fails if any @rpath library is missing.
 - **The data folder.** iOS: the app's Documents (`OS.get_user_data_dir()`), shown as "Crossroads" in Files.
   Android: `/storage/emulated/0/Crossroads Data` once "All files access" is given, otherwise the app's own
   folder. `Saves.data_home()` is the one place; "Find folder" (`Saves.pick_home`, kept in
