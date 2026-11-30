@@ -2599,3 +2599,18 @@ fps, game code, drawing on the processor and on the graphics chip, draw calls, t
   stalls on Vulkan (likely shaders and pipelines made the first time; the pipeline cache should keep them for the
   next start: check a second run's journal).
 - Dev: `--census-after=N` prints the triangle census and the draw-call reasons of the screen on show.
+
+## 0.96.2 (Nov 30, 2026): people animate from afar, resolution on its own, rain switch, iOS back on Metal
+- **iOS back on Metal.** On the iPad Vulkan (MoltenVK) was slow even in the menu. Only `driver.macos="vulkan"`
+  stays (on the M4 Max it is far better than Metal).
+- **People far away froze on the Mac** (they moved only within ~7 m): RoamFigure paused anyone past 7 m that a
+  VisibleOnScreenNotifier3D called off screen, and on the Mac it said so for people in plain view. Now
+  `RoamFigure.in_view_at()` checks a ball around the body against the camera's frustum (planes once a frame).
+  It was not the welding: `--no-weld` froze them the same way.
+- **3D resolution is its own setting everywhere.** `set_gfx_preset` keeps `gfx["res"]`; preset matching ignores
+  `res`; saved and loaded on its own; a new machine starts from its preset's resolution. Devices:
+  `Settings.mobile_res` (default 4 = Native), `set_mobile_res()`, a row under Quality.
+- **Rain:** `Settings.rain_fx` (computers on, devices off to start: "mobile"/"rain_fx"); off = darker sky and
+  sound only. Half the drops (450). `WorldClock.RAIN` about 40% lower.
+- Touch: Talk (E) and a small Jump (KEY_F13, a jump only) apart. Device level reads "Battery (30 FPS)" (Raul's
+  "drop to 30" in duels was Battery's cap). Journal marks stay on the next three frames.
