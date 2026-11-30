@@ -9684,4 +9684,7 @@ const ES := {
 	"Throttle": "Acelerar",
 	"Brake": "Frenar",
 	"Events": "Eventos",
+	"Tap Map for the map. Places you can go in are marked on it.": "Toca Mapa para ver el mapa. Ahí están marcados los lugares en los que puedes entrar.",
+	"Lumen knows what to do next: tap Lumen to ask her.": "Lumen sabe qué toca ahora: tócala para preguntarle.",
+	"Push the stick all the way to run.": "Empuja la palanca hasta el borde para correr.",
 }

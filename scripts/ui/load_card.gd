@@ -26,6 +26,12 @@ const TIPS := [
 	"Hold Shift to run (or the right trigger on a controller).",
 	"Tournaments give badges, keys and trophies. Four titles in all.",
 ]
+## (0.96.0) The same tips on a touch screen, where there are no keys to press.
+const TOUCH_TIPS := {
+	"Press M for the map. Places you can go in are marked on it.": "Tap Map for the map. Places you can go in are marked on it.",
+	"Lumen knows what to do next: press L to ask her.": "Lumen knows what to do next: tap Lumen to ask her.",
+	"Hold Shift to run (or the right trigger on a controller).": "Push the stick all the way to run.",
+}
 
 var _key := "domino"
 var _t := 0.0
@@ -36,7 +42,10 @@ var _sky: Array = []        # [x, width, height, windows seed]
 
 func setup(key: String, title: String, sub: String) -> void:
 	_key = key if PLACES.has(key) else "domino"
-	_tip = Loc.t(TIPS[randi() % TIPS.size()])
+	var pick: String = TIPS[randi() % TIPS.size()]
+	if Device.mobile() and TOUCH_TIPS.has(pick):
+		pick = TOUCH_TIPS[pick]
+	_tip = Loc.t(pick)
 	var col: Color = PLACES[_key]["color"]
 	# The old lines are taken out right now, not at the end of the frame: while they were still
 	# there the new ones could not have their names ("title", "tip"...), the layout below found

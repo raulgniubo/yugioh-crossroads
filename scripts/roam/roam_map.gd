@@ -114,7 +114,7 @@ func _draw_window() -> void:
 	draw_circle(Vector2(c.x, 15.0), 11.5, Color(MapArt.INK, 0.95))
 	draw_arc(Vector2(c.x, 15.0), 11.5, 0, TAU, 24, Color(accent, 0.8), 1.5, true)
 	draw_string(_bold, Vector2(c.x - 5.5, 21.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	MapArt.tag(self, _font, Vector2(c.x, size.y - 40.0), Loc.t("M  map"), 14, Color(1, 1, 1, 0.85))
+	MapArt.tag(self, _font, Vector2(c.x, size.y - 40.0), Loc.t("Map" if TouchPad.touching() else "M  map"), 14, Color(1, 1, 1, 0.85))
 
 
 func _draw() -> void:
@@ -230,7 +230,7 @@ func _draw() -> void:
 			lx += 26.0 + _font.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 18.0
 		draw_string(_font, Vector2(lx + 8, 54), Loc.t("M / Esc  close"), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.5))
 	else:
-		draw_string_outline(_font, Vector2(14, size.y - 12), Loc.t("M  map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
-		draw_string(_font, Vector2(14, size.y - 12), Loc.t("M  map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.75))
+		draw_string_outline(_font, Vector2(14, size.y - 12), Loc.t("Map" if TouchPad.touching() else "M  map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
+		draw_string(_font, Vector2(14, size.y - 12), Loc.t("Map" if TouchPad.touching() else "M  map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.75))
 		draw_string_outline(_font, Vector2(size.x / 2.0 - 5, 20), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
 		draw_string(_font, Vector2(size.x / 2.0 - 5, 20), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, accent)

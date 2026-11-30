@@ -193,7 +193,7 @@ func say(line: String, hold := 0.0) -> void:
 
 
 func _build_bubble() -> void:
-	_bubble = LumenBubble.new()
+	_bubble = LumenBubble.new(26.0, -400.0) if TouchPad.touching() else LumenBubble.new()      # (0.96.0: above the stick on touch)
 	add_child(_bubble)
 
 
