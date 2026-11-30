@@ -183,6 +183,8 @@ func _start() -> void:
 	DuelFx.warm(board)
 	ElementFx.warm(board)
 	CardFx.warm(board)
+	StrikeFx.warm(board)
+	CutIn.warm(hud, hud.portrait_keys)
 	var opp_ace_id := int(Characters.get_char(_opp_key).get("ace", 0))
 	if opp_ace_id != 0:
 		board.ace_ids[opp_ace_id] = true

@@ -3054,7 +3054,7 @@ func set_field_strip(card, lines: Array, color: Color, whose: String) -> void:
 	pc.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	pc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pc.offset_right = -32
-	# Under the turn buttons, in the free strip on the right. (0.96.2) Measured from the middle of
+	# Under the turn buttons, in the free strip on the right. (0.96.3) Measured from the middle of
 	# the screen, like the buttons: from the top it sat on them on a taller screen (an iPad, 4:3).
 	# On 16:9 it is where it always was (540 + 168 = 708).
 	pc.anchor_top = 0.5

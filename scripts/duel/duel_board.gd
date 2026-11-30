@@ -486,8 +486,41 @@ func _drop_field_nodes() -> void:
 	tw.chain().tween_callback(old.queue_free)
 
 
+## (0.96.3) A prop's pieces that share a material become one mesh. A city tower was 20-odd
+## little boxes, each drawn on its own (and again for every shadow cascade): a Field Spell put
+## ~800 more draws on the iPad and the duel fell from 60 to ~32 frames a second.
+static func _merge_parts(h: Node3D) -> void:
+	var groups := {}
+	for c in h.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh != null:
+			var mat: Material = (c as MeshInstance3D).material_override
+			if not groups.has(mat):
+				groups[mat] = []
+			(groups[mat] as Array).append(c)
+	for mat in groups:
+		var list: Array = groups[mat]
+		if list.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		for mi in list:
+			st.append_from((mi as MeshInstance3D).mesh, 0, (mi as MeshInstance3D).transform)
+		var one := MeshInstance3D.new()
+		one.mesh = st.commit()
+		one.material_override = mat
+		for mi in list:
+			h.remove_child(mi)
+			(mi as Node).free()
+		h.add_child(one)
+
+
+var _fmats := {}       # (0.96.3) one material per look, so a prop's pieces can be one mesh
+
 func _fmat(c: Color, glow := 0.0, rough := 0.85) -> StandardMaterial3D:
+	var mk := "%s|%.3f|%.3f" % [c.to_html(), glow, rough]
+	if _fmats.has(mk):
+		return _fmats[mk]
 	var m := StandardMaterial3D.new()
+	_fmats[mk] = m
 	m.albedo_color = c
 	m.roughness = rough
 	if glow > 0.0:
@@ -573,6 +606,8 @@ func _raise_field_nodes(look: Dictionary, at: Vector3) -> void:
 		holder.rotation.y = rng.randf() * TAU
 		_field_nodes.add_child(holder)
 		_field_prop(holder, kind, float(spot[1]), glow, rng)
+		if not ("--no-field-merge" in OS.get_cmdline_user_args()):
+			_merge_parts(holder)
 		holder.scale = Vector3(1.0, 0.001, 1.0)
 		var tw := create_tween()
 		tw.tween_interval(Settings.t(0.25 + ((spot[0] as Vector3) - at).length() * 0.07))

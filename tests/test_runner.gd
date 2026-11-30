@@ -13372,6 +13372,34 @@ func _test_096() -> void:
 	check(ap.is_playing() and ap.current_animation == "g_read" and ap.current_animation_position < 0.05,
 		"a motion asked for again starts from its beginning (at %.2f)" % ap.current_animation_position)
 	rf.queue_free()
+	# ---- (0.96.3) a Field Spell's props: each one's pieces are one mesh per material (a city of
+	# towers was ~350 meshes and took the iPad's duel from 60 to ~32 frames a second)
+	var fb := DuelBoard.new()
+	var rng := RandomNumberGenerator.new()
+	var all_before := 0
+	var all_after := 0
+	for kind in ["trees", "grass", "rocks", "dead", "coral", "lava", "spires", "echo_pillars", "pillars", "clouds", "towers", "ruins"]:
+		rng.seed = 7
+		for spot in 16:
+			var h := Node3D.new()
+			fb._field_prop(h, kind, 1.0, Color(0.5, 0.8, 1.0), rng)
+			var mats := {}
+			var tris_before := 0
+			for c in h.get_children():
+				mats[(c as MeshInstance3D).material_override] = true
+				tris_before += ((c as MeshInstance3D).mesh.get_faces().size())
+			all_before += h.get_child_count()
+			DuelBoard._merge_parts(h)
+			all_after += h.get_child_count()
+			var tris_after := 0
+			for c in h.get_children():
+				tris_after += ((c as MeshInstance3D).mesh.get_faces().size())
+			if h.get_child_count() != mats.size() or tris_after != tris_before:
+				check(false, "%s: %d pieces with %d looks became %d (triangles %d -> %d)" % [kind, tris_before, mats.size(), h.get_child_count(), tris_before, tris_after])
+			h.free()
+	print("FIELD PROPS: %d pieces -> %d" % [all_before, all_after])
+	check(all_after * 2 < all_before, "field props are drawn as far fewer pieces (%d -> %d)" % [all_before, all_after])
+	fb.free()
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers
@@ -13475,7 +13503,7 @@ func _test_096_touch() -> void:
 	drag.call(4, Vector2(260 + 90, vis.y - 260 - 90), Vector2(90, -90))
 	check(Pad.touch_axes.get(JOY_AXIS_LEFT_X, 0.0) > 0.5 and Pad.touch_axes.get(JOY_AXIS_LEFT_Y, 0.0) == 0.0, "on the highway the stick only steers")
 	press.call(4, Vector2(350, vis.y - 350), false)
-	# ---- (0.96.2) the game's symbols come from its own symbol font, also where the system has none
+	# ---- (0.96.3) the game's symbols come from its own symbol font, also where the system has none
 	UITheme.add_symbol_fallbacks()
 	for ch in ["⚔", "⚙", "≡", "☰", "♪", "✦", "⟲", "▣"]:
 		check(UITheme.semi_font().has_char(ch.unicode_at(0)) and UITheme.body_font().has_char(ch.unicode_at(0)) and UITheme.title_font().has_char(ch.unicode_at(0)), "the game's fonts can draw " + ch)

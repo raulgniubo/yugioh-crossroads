@@ -112,6 +112,48 @@ static func _shader(code: String, slot: String) -> Shader:
 	return sh
 
 
+## (0.96.3) Draw every part of a cut-in once, nearly invisible, when the duel starts: the first
+## real one stopped the iPad for 0.4 s (its shaders and the big shout letters being made).
+static func warm(host: Control, keys: Array) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	if _blur_sh == null:
+		_blur_sh = Shader.new()
+		_blur_sh.code = BLUR
+	var box := Control.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.modulate.a = 0.004
+	box.size = Vector2(8, 8)
+	host.add_child(box)
+	for sh in [_shader(BAND, "band"), _shader(FACE, "face"), _shader(LINES, "lines"), _blur_sh]:
+		var r := ColorRect.new()
+		r.size = Vector2(4, 4)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		r.material = m
+		box.add_child(r)
+	var abc := "ABCDEFGHIJKLMNOPQRSTUVWXYZ!?'-. "
+	for sz in [104, 76]:
+		var tl := UITheme.label(abc, sz, Color.WHITE, Comic.shout_font())
+		tl.add_theme_color_override("font_outline_color", Comic.INK)
+		tl.add_theme_constant_override("outline_size", 18)
+		tl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+		tl.add_theme_constant_override("shadow_offset_x", 5)
+		tl.add_theme_constant_override("shadow_offset_y", 5)
+		box.add_child(tl)
+	var sl := UITheme.label(abc + abc.to_lower(), 32, Comic.YELLOW, UITheme.title_font())
+	sl.add_theme_color_override("font_outline_color", Comic.INK)
+	sl.add_theme_constant_override("outline_size", 8)
+	box.add_child(sl)
+	for k in keys:
+		if str(k) != "":
+			Avatars.portrait(str(k), true)
+	host.get_tree().create_timer(0.6).timeout.connect(func():
+		if is_instance_valid(box):
+			box.queue_free())
+
+
 ## Where the eyes sit in a drawn portrait, as a fraction of its height from the top.
 const EYE_LINE := 0.29
 

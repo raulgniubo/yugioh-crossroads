@@ -116,6 +116,53 @@ static func _beam(board: Node3D, a: Vector3, b: Vector3, col: Color, radius := 0
 	tw.chain().tween_callback(mi.queue_free)
 
 
+## (0.96.3) Draw each kind of strike piece once, out of sight, when a duel starts, and light
+## the field for a moment with a light too faint to see: the first real hit stopped the iPad
+## for 0.75 s while its look (and the look of things under a passing light) was being made.
+static func warm(board: Node3D) -> void:
+	if _slash_sh == null:
+		_slash_sh = Shader.new()
+		_slash_sh.code = SLASH
+	var under := Vector3(0, -30, 0)
+	var made: Array = []
+	var sl := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.01, 0.01)
+	sl.mesh = q
+	var sm := ShaderMaterial.new()
+	sm.shader = _slash_sh
+	sl.material_override = sm
+	sl.position = under
+	made.append(sl)
+	var pr := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.01, 0.01, 0.01)
+	pr.mesh = pm
+	pr.material_override = _add_mat(Color.WHITE, 0.5)
+	pr.position = under
+	made.append(pr)
+	if board.has_method("_fmat"):
+		# ...and a glowing piece of a Field Spell's place (towers' windows, lava, crystals).
+		var gl := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.01, 0.01, 0.01)
+		gl.mesh = gm
+		gl.material_override = board.call("_fmat", Color(1, 1, 1), 1.0)
+		gl.position = under
+		made.append(gl)
+	var l := OmniLight3D.new()
+	l.light_energy = 0.001
+	l.omni_range = 6.0
+	l.position = Vector3(0, 1.0, 0)
+	made.append(l)
+	for n in made:
+		board.add_child(n)
+	board.get_tree().create_timer(0.5).timeout.connect(func():
+		for n in made:
+			if is_instance_valid(n):
+				n.queue_free())
+
+
 ## The strike that goes with this monster's kind. `from` is the attacker, `at` where it lands.
 static func play(board: Node3D, inst, from: Vector3, at: Vector3) -> void:
 	PerfJournal.mark("strike fx")

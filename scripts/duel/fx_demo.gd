@@ -514,7 +514,15 @@ static func _play(scene, board, st, name: String) -> void:
 			# FX_CARD = a Field Spell (default Mountain): its place takes the field over. FX_ZOOM=1 looks closer.
 			var fn := OS.get_environment("FX_CARD") if OS.has_environment("FX_CARD") else "Mountain"
 			var fcard = _mk(st, fn, ME)
-			board.set_field_look(FieldLooks.look_for(fcard), board.field_pos(ME))
+			var flook: Dictionary = FieldLooks.look_for(fcard)
+			if OS.has_environment("FX_LOOK"):
+				# (0.96.3) FX_LOOK = a place by its key (city, forest...), to count what it draws.
+				flook = (FieldLooks.LOOKS[OS.get_environment("FX_LOOK")] as Dictionary).duplicate()
+				flook["key"] = OS.get_environment("FX_LOOK")
+			print("FIELD COUNT before: %d draw calls, %d objects" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
+			board.set_field_look(flook, board.field_pos(ME))
+			await scene.get_tree().create_timer(4.0).timeout
+			print("FIELD COUNT after: %d draw calls, %d objects" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 			if OS.get_environment("FX_ZOOM") == "1":
 				board.cam_shot(Vector3(0.5, 3.2, 3.6), Vector3(0.3, 0, 0.6), 0.3)
 			await scene.get_tree().create_timer(6.0).timeout

@@ -18,7 +18,7 @@ static var _semi_font: Font
 static var _body_font: FontVariation
 
 
-## (0.96.2) Symbols (⚔ ⚙ ≡ ☰ ♪ ✦ and the like) are not in the game's own fonts. A computer
+## (0.96.3) Symbols (⚔ ⚙ ≡ ☰ ♪ ✦ and the like) are not in the game's own fonts. A computer
 ## borrows them from its system fonts; an iPad did not find them and drew nothing (the crossed
 ## swords of Gameplay and of the Battle Phase). DejaVu Sans goes behind every font of the game.
 static var _symbols_on := false
