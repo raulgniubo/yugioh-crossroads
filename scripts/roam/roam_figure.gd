@@ -644,7 +644,10 @@ func _collect_bones() -> void:
 # behind the camera does not need any. Close up (and whenever they talk or act) nothing changes.
 static var _eye := Vector3.ZERO
 static var _eye_frame := -1
-var _seen: VisibleOnScreenNotifier3D = null
+## (0.96.1) The camera's view, once a frame. Whether somebody is in it is worked out here, not
+## asked of a VisibleOnScreenNotifier3D: on Raul's Mac (Vulkan) the notifier said "not on screen"
+## for people in plain view, so everybody past 7 m stood frozen until you walked up to them.
+static var _view: Array[Plane] = []
 var _pace := 0                # 0 every frame, 1 every 2nd, 2 every 4th, 3 resting (out of view)
 var _acc := 0.0
 var _slot := randi() % 4
@@ -696,14 +699,12 @@ func _paced(delta: float) -> float:
 		var cam := get_viewport().get_camera_3d()
 		if cam:
 			_eye = cam.global_position
-	if _seen == null:
-		_seen = VisibleOnScreenNotifier3D.new()
-		_seen.aabb = AABB(Vector3(-0.9, -0.2, -0.9), Vector3(1.8, 2.6, 1.8))
-		add_child(_seen)
-		return delta
+			_view = cam.get_frustum()
+		else:
+			_view.clear()
 	var d := _eye.distance_squared_to(global_position)
 	var p := 0 if d < 26.0 * 26.0 else (1 if d < 55.0 * 55.0 else 2)
-	if d > 49.0 and not _seen.is_on_screen():
+	if d > 49.0 and not _in_view():
 		p = 3
 	_set_pace(p)
 	_touch_up(p == 0)
@@ -721,6 +722,21 @@ func _paced(delta: float) -> float:
 	_acc = 0.0
 	_anim.advance(out)
 	return out
+
+
+## In the camera's view: a ball around the body (1.6 m across its middle) against the six sides
+## of the view. Generous on purpose: one wrongly paused is worse than one moved for nothing.
+func _in_view() -> bool:
+	return in_view_at(global_position + Vector3(0, 0.9 * scale.y, 0), 1.6 * maxf(scale.x, scale.y))
+
+
+static func in_view_at(c: Vector3, r: float) -> bool:
+	if _view.is_empty():
+		return true
+	for pl in _view:
+		if pl.distance_to(c) > r:
+			return false
+	return true
 
 
 ## The small touches on top of the animation (head turn, arms tucked in) are a skeleton

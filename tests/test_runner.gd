@@ -13341,6 +13341,19 @@ func _test_096() -> void:
 	notice_like.queue_free()
 	# Check again: with nothing to find, it says so and stays.
 	check(Packs.has_method("retry"), "the base can be looked for again without a restart")
+	# ---- (0.96.1) who is in the camera's view is worked out from the camera (people far away
+	# froze on the Mac: the engine's on-screen notifier said "no" for people in plain view)
+	var vcam := Camera3D.new()
+	add_child(vcam)
+	vcam.global_position = Vector3(0, 1.6, 0)
+	vcam.look_at(Vector3(0, 1.6, -10))
+	var keep_view := RoamFigure._view.duplicate()
+	RoamFigure._view = vcam.get_frustum()
+	check(RoamFigure.in_view_at(Vector3(0, 0.9, -30), 1.6), "somebody 30 m ahead is in view")
+	check(RoamFigure.in_view_at(Vector3(8, 0.9, -40), 1.6), "and somebody ahead and to the side")
+	check(not RoamFigure.in_view_at(Vector3(0, 0.9, 30), 1.6), "somebody 30 m behind is not")
+	RoamFigure._view = keep_view
+	vcam.queue_free()
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers
