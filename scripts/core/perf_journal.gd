@@ -47,8 +47,10 @@ static func note(what: String, ms: float) -> void:
 ## (0.96.0) What started in this frame (a duel effect, a show), named whatever it costs: when the
 ## frame turns out slow, the journal says what was starting in it.
 static func mark(what: String) -> void:
-	if on and _notes.size() < 12:
-		_notes.append(what)
+	if on:
+		_marks.append([what, 3])      # (the cost often lands a frame or two later: the first draw)
+
+static var _marks: Array = []       # [name, frames left]
 
 
 ## Once a frame (Router).
@@ -64,11 +66,17 @@ static func frame(place: String, loading: bool) -> void:
 		_since = Time.get_ticks_msec()
 	_frames += 1
 	_stat_frame(real, place)
+	for mk in _marks:
+		if _notes.size() < 12 and not _notes.has(str(mk[0])):
+			_notes.append(str(mk[0]))
 	if real > SLOW_MS and _frames > 3:
 		_slow += 1
 		_worst = maxf(_worst, real)
 		_add("%7.1f s  %5.0f ms  %s%s" % [Time.get_ticks_msec() / 1000.0, real, "behind the card" if loading else "IN FRONT OF YOU", ("  :  " + ", ".join(_notes)) if not _notes.is_empty() else ""])
 	_notes.clear()
+	for mk in _marks:
+		mk[1] = int(mk[1]) - 1
+	_marks = _marks.filter(func(mk): return int(mk[1]) > 0)
 	# Kept on disk as it goes too (every two minutes, when there is something new: a small file),
 	# so a game that is closed in a way nobody hears about has still written it.
 	if _dirty and Time.get_ticks_msec() - _saved_ms > 120000:

@@ -9715,4 +9715,5 @@ const ES := {
 	"How sharp the 3D picture is, on its own: no preset changes it. The biggest speed gain on Retina and 4K screens. Menus and text always stay sharp.": "Qué tan nítida se ve la imagen 3D, por separado: ningún ajuste preestablecido la cambia. Lo que más velocidad da en pantallas Retina y 4K. Los menús y el texto siempre se ven nítidos.",
 	"Rain": "Lluvia",
 	"Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.": "Gotas y salpicaduras cuando llueve. Apagada, la lluvia es solo el cielo más oscuro y su sonido, y el juego va más ligero.",
+	"Battery (30 FPS)": "Batería (30 FPS)",
 }

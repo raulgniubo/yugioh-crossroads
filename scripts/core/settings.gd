@@ -118,7 +118,7 @@ static func upscale_ok() -> bool:
 ## device the first time (by its memory) and changed in Settings. The computer's presets and
 ## switches are not shown there. Saved apart ("mobile"/"level"); the graphics keys a phone writes
 ## are taken for another machine's when the folder goes back to a computer (see `machine()`).
-const MOBILE_LEVEL_NAMES := ["Battery", "Balanced", "Quality"]
+const MOBILE_LEVEL_NAMES := ["Battery (30 FPS)", "Balanced", "Quality"]
 ## "res" is how many lines the 3D picture is drawn at (RES_LINES). The levels trade shadows, detail,
 ## people and frame rate, not sharpness (Raul, on an iPad Pro: "que la resolución se mantenga bien"):
 ## a phone (about 1170 lines) is at its full screen on every level, a big iPad at 1440 lines brought
