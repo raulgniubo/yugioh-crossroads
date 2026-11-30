@@ -9707,4 +9707,6 @@ const ES := {
 	"Check again": "Buscar otra vez",
 	"Still not there": "Todavía no está",
 	"No base.pck in the folder below yet. Check that the file is called base.pck and that it is inside Crossroads Data, not in a folder within it.": "Todavía no hay un base.pck en la carpeta de abajo. Revisa que el archivo se llame base.pck y que esté dentro de Crossroads Data, no en otra carpeta adentro.",
+	"Talk": "Hablar",
+	"Jump": "Saltar",
 }

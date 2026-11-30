@@ -1045,6 +1045,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and _near.is_empty() and _near_spot.is_empty():
 		_jump = true
 		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F13:
+		_jump = true      # (0.96.1) the touch screen's own Jump button: a jump, never a talk
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_accept") or (event is InputEventJoypadButton and event.pressed and Pad.b(event) == JOY_BUTTON_A):
 		if _near.is_empty() and _near_spot.is_empty():
 			_jump = true

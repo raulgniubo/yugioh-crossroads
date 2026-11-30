@@ -92,7 +92,10 @@ func _make_buttons() -> void:
 			"modes": modes, "down": false, "finger": -1, "show": true})
 	# The worlds (the world's own buttons along the top already open the map, worlds, card shop,
 	# quests and decks: only what has no button there)
-	b.call(Vector2(-200, -200), 96.0, KEY_ENTER, "Talk / Jump", ["walk"], false, "")
+	# (0.96.1) Talk and Jump apart (Raul: talking many times, he jumped without meaning to). Jump
+	# sends a key no keyboard has, so it only ever jumps, even next to somebody.
+	b.call(Vector2(-200, -200), 96.0, KEY_E, "Talk", ["walk"], false, "")
+	b.call(Vector2(-430, -260), 62.0, KEY_F13, "Jump", ["walk"], false, "⤒")
 	b.call(Vector2(-380, -110), 50.0, KEY_ESCAPE, "Menu", ["walk"], false, "≡")
 	b.call(Vector2(-110, -390), 50.0, KEY_L, "Lumen", ["walk"], false, "✦")
 	# The highway

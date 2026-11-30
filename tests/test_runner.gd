@@ -13434,6 +13434,15 @@ func _test_096_touch() -> void:
 	drag.call(4, Vector2(260 + 90, vis.y - 260 - 90), Vector2(90, -90))
 	check(Pad.touch_axes.get(JOY_AXIS_LEFT_X, 0.0) > 0.5 and Pad.touch_axes.get(JOY_AXIS_LEFT_Y, 0.0) == 0.0, "on the highway the stick only steers")
 	press.call(4, Vector2(350, vis.y - 350), false)
+	# ---- Talk and Jump are two buttons: Jump only ever jumps (a key no keyboard has)
+	var talk_key := -1
+	var jump_key := -1
+	for bt in tp._buttons:
+		if "walk" in bt["modes"] and bt["label"] == "Talk":
+			talk_key = int(bt["key"])
+		if "walk" in bt["modes"] and bt["label"] == "Jump":
+			jump_key = int(bt["key"])
+	check(talk_key == KEY_E and jump_key == KEY_F13, "Talk and Jump are separate buttons (%d, %d)" % [talk_key, jump_key])
 	# ---- a full-screen menu (Settings) puts the stick and the buttons away, whatever any flag says
 	var menu_p := SidePanel.new("Settings", 820, true)
 	add_child(menu_p)

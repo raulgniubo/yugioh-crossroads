@@ -507,6 +507,34 @@ func _debug_args() -> void:
 			duel_config["gauntlet"] = {"all": ["kaiba", "joey", "mai"], "left": ["joey", "mai"], "stage": 1, "total": 3}
 		elif a == "--ride":
 			go(RIDE)
+		elif a == "--people-watch":
+			# (0.96.1, dev) Are the people moving? Every 3 s: where five of them are, which animation
+			# plays and how far into it, and whether their skeleton pose changes.
+			var t := Timer.new()
+			t.wait_time = 3.0
+			t.autostart = true
+			add_child(t)
+			t.timeout.connect(func():
+				var sc := get_tree().current_scene
+				if sc == null:
+					return
+				var figs := sc.find_children("*", "RoamFigure", true, false)
+				var line := "PEOPLE %d:" % figs.size()
+				for i in mini(5, figs.size()):
+					var f: Node3D = figs[i]
+					var ap: AnimationPlayer = null
+					for c in f.find_children("*", "AnimationPlayer", true, false):
+						ap = c
+						break
+					var sk: Skeleton3D = null
+					for c in f.find_children("*", "Skeleton3D", true, false):
+						sk = c
+						break
+					var bone := ""
+					if sk != null and sk.get_bone_count() > 5:
+						bone = str(sk.get_bone_pose_rotation(5)).left(28)
+					line += "  [%s pos %s anim %s %.2f bone %s]" % [f.name, str(f.global_position.snapped(Vector3(0.1, 0.1, 0.1))), ap.current_animation if ap else "-", ap.current_animation_position if ap and ap.is_playing() else -1.0, bone]
+				print(line))
 		elif a.begins_with("--census-after="):
 			# (0.96.0, dev) Where the triangles and draw calls of the screen on show come from.
 			var wait := float(a.trim_prefix("--census-after="))
