@@ -11,6 +11,8 @@ var _lines: Array = []          # [ok (bool or null), title, value, fix]
 
 static func open(parent: Node) -> DeviceCheck:
 	var d := DeviceCheck.new()
+	if parent is CanvasLayer and (parent as CanvasLayer).layer >= d.layer:
+		d.layer = (parent as CanvasLayer).layer + 5      # (over the base notice, not under it)
 	parent.add_child(d)
 	return d
 
@@ -39,7 +41,7 @@ static func findings() -> Array:
 	var cards_json := home.path_join("cards.json")
 	var cards_ok := FileAccess.file_exists(cards_json) or Cards.has_real_images()
 	out.append([cards_ok, "Card pictures", Loc.t("found") if cards_ok else Loc.t("not found, placeholders are used"),
-		"Copy cards.json and the cards and art folders from your computer's Crossroads Data folder."])
+		"Optional. If you play on a computer, copy its Crossroads Data folder here to bring the card pictures."])
 	var models := 0
 	var chars := home.path_join("characters")
 	if DirAccess.dir_exists_absolute(chars):
@@ -60,11 +62,18 @@ static func findings() -> Array:
 
 
 static func _where_to_put() -> String:
-	if Device.ios():
-		return "On your Mac: Finder, your iPad or iPhone, Files, Crossroads: drag the Crossroads Data folder in. Then open the game again."
-	if Device.android():
-		return "Plug the device into your computer, open Internal storage, and copy the Crossroads Data folder to the top of it. Then open the game again."
+	if Device.ios() or Device.android():
+		return "Put base.pck in the Crossroads Data folder with the Files app. Then tap Check again."
 	return "Put the Crossroads Data folder beside the game, or pick it in Settings > Card art > Find folder."
+
+
+## (0.96.0) The data folder as a player finds it on the device, not as a system path.
+static func place_name() -> String:
+	if Device.ios():
+		return Loc.t("Files app  >  On My %s  >  Yu-Gi-Oh! Crossroads  >  Crossroads Data") % ("iPhone" if Device.phone() else "iPad")
+	if Device.android() and Device.files_ok():
+		return Loc.t("Files app  >  Internal storage  >  Crossroads Data")
+	return Saves.data_home()
 
 
 ## Anything missing that the game needs?

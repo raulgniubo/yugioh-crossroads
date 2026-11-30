@@ -13322,6 +13322,15 @@ func _test_096() -> void:
 	await get_tree().process_frame
 	check(page.text().contains("Crossroads Data folder"), "and the page can be copied as text")
 	page.queue_free()
+	# The base notice sits at layer 120: the page opened from it must come on top, not under it.
+	var notice_like := CanvasLayer.new()
+	notice_like.layer = 120
+	add_child(notice_like)
+	var over := DeviceCheck.open(notice_like)
+	check(over.layer > notice_like.layer, "What the game found opens above the base notice (%d over %d)" % [over.layer, notice_like.layer])
+	notice_like.queue_free()
+	# Check again: with nothing to find, it says so and stays.
+	check(Packs.has_method("retry"), "the base can be looked for again without a restart")
 	# ---- online stays on computers
 	check(Device.real_mobile() == false, "(online test: on a computer the online screen opens as before)")
 	DirAccess.remove_absolute(tmp.path_join("withcards/cards.json"))

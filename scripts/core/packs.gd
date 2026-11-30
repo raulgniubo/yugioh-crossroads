@@ -122,6 +122,19 @@ func _open_base() -> void:
 	print("PACKS base ", base_found, " from ", found, " (this version was made for base ", base_needed, ")", "" if problem == "" else " PROBLEM: " + problem)
 
 
+## (0.96.0) "Check again" on the notice: look for the base once more, now, without a restart.
+## A phone or a tablet cannot be told to close (iOS does not let a game quit itself), so the
+## player puts the file in with the Files app and comes back to this button. True = all good.
+func retry() -> bool:
+	problem = ""
+	base_found = 0
+	base_path = ""
+	gone.clear()
+	_open_base()
+	print("PACKS check again: ", "ok" if problem == "" else problem)
+	return problem == ""
+
+
 func _show_notice() -> void:
 	var tree := get_tree()
 	if tree.current_scene:
