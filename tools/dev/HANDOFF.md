@@ -2543,7 +2543,8 @@ exclude list.
 - **Touch.** `TouchPad` (scripts/ui/touch_pad.gd): floating stick (run when pushed to the edge), swipe to look,
   pinch to zoom, thumb buttons per mode (walk, ride, cut scene), long press = tooltip or right click in menus,
   keyboard room for text fields. The Turbo ride on touch moves the speedometer under the minimap and Momentum
-  beside it. Key names in prompts are dropped on touch ("Press E" becomes "Tap").
+  beside it. Key names in prompts are dropped on touch ("Press E" becomes "Tap"); loading tips have touch
+  wording (`LoadCard.TOUCH_TIPS`), the minimap says "Map", Lumen's box in the worlds sits above the stick.
 - **Screens.** canvas_items/expand at 1920x1080 as before. Phones with a notch get a 16:9 picture with black
   bars (`SafeArea.fit_phone`); a bigger UI scale on phones was tried and dropped (menus did not fit). Duel camera
   wider on 4:3 (`Device.widen_fov`). "What the game found" (`DeviceCheck`) lists folder, permission, base, cards,
