@@ -2569,3 +2569,33 @@ the Android all-files permission screen and the folder picker there; Files/Finde
   the Files app path, and has Check again (`Packs.retry()`) since iOS apps cannot close themselves.
 - Reinstalling from Xcode keeps the app's Documents (Crossroads Data); deleting the app removes it.
 
+
+## 0.96.1 (Nov 30, 2026): Apple on Vulkan, districts welded, the speed written down
+
+Raul, with numbers from his own machines (Crash reports/performance_<driver>.txt, a STATS line every 5 s:
+fps, game code, drawing on the processor and on the graphics chip, draw calls, triangles, nodes):
+- **macOS and iOS run on Vulkan (MoltenVK), not Metal** (`rendering_device/driver.macos/.ios="vulkan"`). On his
+  M4 Max, Metal felt slow with a click delay at any setting; with `--rendering-driver vulkan` the duel held 60 FPS
+  at 2K with the graphics chip at 10 to 13 ms a frame and no click delay ("nada que ver"). iPad Pro M4 was at
+  ~50 FPS on Metal at full resolution. Metal cannot measure the graphics chip in Godot (it reports 0).
+- **Three swapchain images on macOS and mobile** (`swapchain_image_count.macos/.mobile=3`; Windows keeps 2 for
+  latency). With 2 and VSync the iPad fell to 30 whenever a frame missed 16.7 ms.
+- **No automatic graphics step-down on devices** (Raul: "no me cambies nada solo").
+- **Any open full-screen menu puts the touch controls away** (`TouchPad.menu_up()`, the "side_panels" group),
+  asked every frame instead of trusting a flag.
+- **PerfPass.weld** (after the small-things rule): in every CityBuilder district, plain pieces of one material,
+  shadow, layer and "not drawn beyond" distance are joined per 24 m patch into one mesh; heavy models used twice
+  or more (1500+ triangles) become a MultiMesh. Domino 3,658 -> ~2,200 drawn surfaces, Academy 8,889 -> 4,438;
+  pictures identical. Never joined: anything with a script on it or above it (up to the builder), any meta other
+  than WELD_SAFE_META, any group, see-through or shader materials, local triplanar textures, skeletons, blend
+  shapes, anything the builder keeps in a variable (its spinners, signals, screens: scanned from its script
+  variables), anything with a name of its own (it may be looked up), and anything that moves: every looping tween
+  now marks its node `moves` (New Domino's turning runners and light streaks, the shop's spinning cases, the
+  prize and cup in the rooms). Welded originals are hidden, not freed (collisions and lookups keep working).
+  `--no-weld` to compare. Test `_weld_check`.
+- **PerfJournal.mark(name)**: duel effects (summon fx, strike, clash, signature attack, cut-in, card show, ace
+  entrance and strike, destiny, exodia) name themselves in the slow-frame lines, so the next journal says which
+  effect is behind a jump. Unanswered so far: the 0.3-3.4 s jumps in duels and the 8-27 s first-time loading
+  stalls on Vulkan (likely shaders and pipelines made the first time; the pipeline cache should keep them for the
+  next start: check a second run's journal).
+- Dev: `--census-after=N` prints the triangle census and the draw-call reasons of the screen on show.

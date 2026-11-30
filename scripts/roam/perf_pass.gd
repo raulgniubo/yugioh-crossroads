@@ -29,6 +29,10 @@ static func apply(root: Node, breath := Callable()) -> Dictionary:
 	if breath.is_valid():
 		await breath.call()
 	_walk(root, stats, k, false)
+	if breath.is_valid():
+		await breath.call()
+	if not ("--no-weld" in OS.get_cmdline_user_args()):      # dev: to measure what welding saves
+		stats.merge(await weld(root, breath))
 	return stats
 
 
@@ -597,3 +601,276 @@ static func mat_key(m: Material) -> String:
 		else:
 			parts.append("%s=%s" % [name, str(v)])
 	return m.get_class() + "|" + "|".join(parts)
+
+
+## (0.96.0, dev) Where the draw calls come from: every drawn surface in the world sorted by why it
+## is (or is not) a candidate for being welded to its neighbours. --perf-probe prints it.
+static func drawcalls(root: Node) -> void:
+	var why := {}
+	var meshes := {}
+	for n in root.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if not g.is_visible_in_tree() or g is Label3D or g is SpriteBase3D:
+			continue
+		var surf := 1
+		var kind := g.get_class()
+		if g is MeshInstance3D:
+			var m := (g as MeshInstance3D).mesh
+			if m == null:
+				continue
+			surf = m.get_surface_count()
+			kind = m.get_class()
+			meshes[m] = int(meshes.get(m, 0)) + 1
+		var reason := "plain"
+		var p: Node = g
+		while p != null and p != root:
+			if p is RoamFigure:
+				reason = "person"
+				break
+			if p.get_script() != null and p != g:
+				reason = "under script " + str(p.get_script().resource_path.get_file())
+				break
+			p = p.get_parent()
+		if reason == "plain":
+			if g.get_script() != null:
+				reason = "own script"
+			elif not g.get_groups().is_empty():
+				reason = "in a group"
+			elif _glows(g):
+				reason = "glows/shader"
+			elif g.transparency > 0.0:
+				reason = "see-through"
+		var key := "%s | %s" % [reason, kind]
+		why[key] = int(why.get(key, 0)) + surf
+	var keys: Array = why.keys()
+	keys.sort_custom(func(a, b): return int(why[a]) > int(why[b]))
+	var total := 0
+	for k in keys:
+		total += int(why[k])
+	var shared := 0
+	for m in meshes:
+		if int(meshes[m]) > 1:
+			shared += int(meshes[m])
+	print("DRAWCALLS %d surfaces (%d meshes used more than once: %d instances)" % [total, meshes.size(), shared])
+	for i in mini(25, keys.size()):
+		print("DRAWCALLS  %5d  %s" % [int(why[keys[i]]), keys[i]])
+
+
+# ------------------------------------------------------------------ welding a district (0.96.0)
+
+## A district is thousands of separate pieces (Domino: about 3,600), and every one is a draw call,
+## then again in every shadow pass. Windows cards shrug that off; Apple's chips and phones pay for
+## each one. Here the pieces that never change are joined, per patch of ground (WELD_CELL metres),
+## into one mesh per look: same material, same shadow, same "not drawn beyond" distance. The world
+## looks the same; it is drawn in a few hundred calls.
+##
+## A piece is only joined when nothing can ever touch it again: it hangs from the district's own
+## builder (CityBuilder) and nothing else with a script, it carries no marker (meta) other than the
+## harmless ones, it is in no group, it is not see-through or drawn by a shader of its own, it has
+## no skeleton or blend shapes, and its texture does not follow the piece (local triplanar).
+## Repeated heavy models (a tree used forty times) become one MultiMesh instead, so their vertices
+## are not copied forty times.
+const WELD_CELL := 24.0
+const WELD_SAFE_META := ["far", "size", "fy", "boxy", "polish", "map_fix", "static_boxes", "_edit_lock_", "_edit_group_"]
+const WELD_HEAVY_TRIS := 1500
+
+static func weld(root: Node, breath := Callable()) -> Dictionary:
+	var out := {"welded": 0, "weld_meshes": 0, "instanced": 0, "multimeshes": 0}
+	var t0 := Time.get_ticks_msec()
+	var builders: Array = []
+	for n in root.find_children("*", "Node3D", true, false):
+		if n is CityBuilder:
+			builders.append(n)
+	for city in builders:
+		var cands: Array = []
+		var uses := {}
+		var count := 0
+		# Anything the builder keeps hold of (its lists of spinners, signals, screens...) or could
+		# look up by a name of its own may be changed later: none of it, nor what hangs from it.
+		var touched := {}
+		for prop in (city as Object).get_property_list():
+			if int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				_refs((city as Object).get(prop["name"]), touched, 0)
+		for n in (city as Node).find_children("*", "MeshInstance3D", true, false):
+			count += 1
+			if breath.is_valid() and count % 200 == 0:
+				await breath.call()
+			var mi := n as MeshInstance3D
+			if _weldable(mi, city, touched):
+				cands.append(mi)
+				uses[mi.mesh] = int(uses.get(mi.mesh, 0)) + 1
+		# Each piece: either a copy of a heavy model (instanced) or welded look by look.
+		var heavy := {}            # key -> [pieces]
+		var looks := {}            # key -> {pieces: {piece: true}}
+		var piece_keys := {}       # piece -> [look keys]
+		var tris := {}
+		for mi in cands:
+			var m: MeshInstance3D = mi
+			var base := _weld_base(m)
+			if int(uses[m.mesh]) >= 2 and _tris(m.mesh, tris) >= WELD_HEAVY_TRIS:
+				var hk := "%s|%d|%d" % [base, m.mesh.get_instance_id(), m.material_override.get_instance_id() if m.material_override else 0]
+				if not heavy.has(hk):
+					heavy[hk] = []
+				(heavy[hk] as Array).append(m)
+				continue
+			var ks: Array = []
+			for si in m.mesh.get_surface_count():
+				var lk := "%s|%d" % [base, m.get_active_material(si).get_instance_id()]
+				if not looks.has(lk):
+					looks[lk] = {}
+				(looks[lk] as Dictionary)[m] = true
+				ks.append(lk)
+			piece_keys[m] = ks
+		# A piece is welded only if every one of its looks has company in its patch; otherwise it
+		# stays exactly as it was. (Dropping one can leave another look alone: so, until it settles.)
+		var changed := true
+		while changed:
+			changed = false
+			for m in piece_keys.keys():
+				var alone := false
+				for lk in piece_keys[m]:
+					if (looks[lk] as Dictionary).size() < 2:
+						alone = true
+						break
+				if alone:
+					for lk in piece_keys[m]:
+						(looks[lk] as Dictionary).erase(m)
+					piece_keys.erase(m)
+					changed = true
+		var holder := Node3D.new()
+		holder.name = "Welded"
+		(city as Node).add_child(holder)
+		holder.global_transform = Transform3D.IDENTITY
+		count = 0
+		for lk in looks:
+			var pieces: Dictionary = looks[lk]
+			if pieces.size() < 2:
+				continue
+			count += 1
+			if breath.is_valid() and count % 25 == 0:
+				await breath.call()
+			var first: MeshInstance3D = pieces.keys()[0]
+			var mat_id := int(str(lk).get_slice("|", 4))
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var mat: Material = null
+			for pc in pieces:
+				var m: MeshInstance3D = pc
+				for si in m.mesh.get_surface_count():
+					if m.get_active_material(si).get_instance_id() == mat_id:
+						st.append_from(m.mesh, si, m.global_transform)
+						mat = m.get_active_material(si)
+			var one := MeshInstance3D.new()
+			one.mesh = st.commit()
+			one.material_override = mat
+			_weld_look(one, first)
+			holder.add_child(one)
+			out["weld_meshes"] += 1
+		for m in piece_keys:
+			_retire(m)
+			out["welded"] += 1
+		for hk in heavy:
+			var pieces: Array = heavy[hk]
+			if pieces.size() < 2:
+				continue
+			var first: MeshInstance3D = pieces[0]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = first.mesh
+			mm.instance_count = pieces.size()
+			for k in pieces.size():
+				mm.set_instance_transform(k, (pieces[k] as MeshInstance3D).global_transform)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = first.material_override
+			_weld_look(mmi, first)
+			holder.add_child(mmi)
+			out["multimeshes"] += 1
+			out["instanced"] += pieces.size()
+			for pc in pieces:
+				_retire(pc)
+	out["weld_ms"] = Time.get_ticks_msec() - t0
+	return out
+
+
+## Same patch of ground, same shadow, same layers, same "not drawn beyond" distance.
+static func _weld_base(m: MeshInstance3D) -> String:
+	var o := m.global_transform.origin
+	return "%d,%d|%d|%d|%s" % [floori(o.x / WELD_CELL), floori(o.z / WELD_CELL), m.cast_shadow, m.layers,
+			"%d/%d/%d" % [int(round(m.visibility_range_end)), int(round(m.visibility_range_end_margin)), m.visibility_range_fade_mode]]
+
+
+## The piece is not drawn any more, but stays where it is: its collision, its place in the tree
+## and anything that asks where it is keep working.
+static func _retire(m: MeshInstance3D) -> void:
+	m.visible = false
+	m.set_meta("welded", true)
+
+
+static func _weld_look(g: GeometryInstance3D, like: MeshInstance3D) -> void:
+	g.cast_shadow = like.cast_shadow
+	g.layers = like.layers
+	g.visibility_range_end = like.visibility_range_end
+	g.visibility_range_end_margin = like.visibility_range_end_margin
+	g.visibility_range_fade_mode = like.visibility_range_fade_mode
+	g.set_meta("far", true)
+	g.set_meta("welded_from", true)
+
+
+static func _refs(v: Variant, into: Dictionary, depth: int) -> void:
+	if depth > 4:
+		return
+	if v is Node:
+		if is_instance_valid(v):
+			into[v] = true
+	elif v is Array:
+		for x in v:
+			_refs(x, into, depth + 1)
+	elif v is Dictionary:
+		for k in v:
+			_refs(k, into, depth + 1)
+			_refs(v[k], into, depth + 1)
+
+
+static func _weldable(mi: MeshInstance3D, city: Node, touched := {}) -> bool:
+	if touched.has(mi) or not str(mi.name).begins_with("@"):
+		return false
+	if mi.mesh == null or not mi.is_visible_in_tree() or mi.get_script() != null or not mi.get_groups().is_empty():
+		return false
+	if mi.skeleton != NodePath("") and mi.get_node_or_null(mi.skeleton) is Skeleton3D:
+		return false
+	if mi.skin != null or mi.transparency > 0.0 or mi.get_child_count() > 0:
+		return false
+	if mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).get_blend_shape_count() > 0:
+		return false
+	if mi.mesh is PrimitiveMesh:
+		var pm := mi.mesh as PrimitiveMesh
+		if pm.flip_faces or pm.custom_aabb != AABB():
+			return false      # (markers and the like, sized by code later)
+	for k in mi.get_meta_list():
+		if not (str(k) in WELD_SAFE_META):
+			return false
+	for si in mi.mesh.get_surface_count():
+		var mat: Material = mi.get_active_material(si)
+		if mat == null or not (mat is BaseMaterial3D):
+			return false      # (shaders of their own: water, windows, grass; they may be told things per piece)
+		var b := mat as BaseMaterial3D
+		if b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or (b.uv1_triplanar and not b.uv1_world_triplanar) or (b.uv2_triplanar and not b.uv2_world_triplanar):
+			return false
+		if b.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED or b.has_meta("keep"):
+			return false
+	# Everything it hangs from, up to the district's builder: plain, unmarked, not a body that moves.
+	var p := mi.get_parent()
+	while p != null and p != city:
+		if touched.has(p) or not str(p.name).begins_with("@") and p.name != "Welded":
+			return false
+		if p.get_script() != null or not p.get_groups().is_empty() or p is AnimationPlayer or p is CharacterBody3D or p is RigidBody3D or p is AnimatableBody3D or p is PathFollow3D or p is Skeleton3D or p is BoneAttachment3D:
+			return false
+		for k in p.get_meta_list():
+			if not (str(k) in WELD_SAFE_META):
+				return false
+		for c in p.get_children():
+			if c is AnimationPlayer:
+				return false
+		p = p.get_parent()
+	return p == city

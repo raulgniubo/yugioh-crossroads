@@ -395,6 +395,7 @@ static func _snd(name: String, db := -4.0, pitch := 1.0) -> void:
 
 ## The card is activated. `p` is who played it. Returns whether it had a look.
 static func play(board: Node3D, n: String, p: int, ctx := {}) -> bool:
+	PerfJournal.mark("card show " + n)
 	if not TABLE.has(n):
 		return false
 	var spec: Array = TABLE[n]

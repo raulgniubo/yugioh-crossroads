@@ -63,6 +63,7 @@ static var _spark: Shader
 ## in Defense Position). `a_mine`: the attacker is the player's. `hit_in`: seconds until the
 ## hit lands on the table.
 static func play(host: Control, a: int, b: int, a_mine: bool, b_is_def: bool, hit_in: float) -> void:
+	PerfJournal.mark("clash")
 	if not is_instance_valid(host):
 		return
 	var size := host.get_viewport_rect().size

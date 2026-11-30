@@ -118,6 +118,7 @@ static func _beam(board: Node3D, a: Vector3, b: Vector3, col: Color, radius := 0
 
 ## The strike that goes with this monster's kind. `from` is the attacker, `at` where it lands.
 static func play(board: Node3D, inst, from: Vector3, at: Vector3) -> void:
+	PerfJournal.mark("strike fx")
 	var col: Color = board.ATTR_COLORS.get(str(inst.data.get("attribute", "")) if inst != null else "", Color("ffd9a0"))
 	var hit := at + Vector3(0, 0.75, 0)
 	match kind_of(inst):

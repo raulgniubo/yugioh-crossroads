@@ -214,6 +214,7 @@ func _ready() -> void:
 		print("PERFPASS ", saved)
 		PerfPass.census(self)
 		PerfPass.kinds(self)
+		PerfPass.drawcalls(self)
 		print("UNFIGHT second pass still finds ", PerfPass.unfight(self, true, true))
 	if _figure:
 		for mi in _figure.find_children("*", "GeometryInstance3D", true, false):

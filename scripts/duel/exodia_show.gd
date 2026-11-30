@@ -31,6 +31,7 @@ var _keep: Array = []      # pieces on the board that do not free themselves
 
 ## Plays the whole thing and returns when it is over (or was skipped). `winner` is 0 or 1.
 static func play(scene: Node, board, hud, winner: int) -> void:
+	PerfJournal.mark("exodia show")
 	var show := ExodiaShow.new()
 	show._board = board
 	show._hud = hud

@@ -128,6 +128,7 @@ static func eye_line(key: String) -> float:
 ## the right). `key` is the character, `title` the big words, `sub` the small line under them.
 ## `hold` is how long it stays once it is in. Await it, or just call it and carry on.
 static func play(host: Control, p: int, key: String, title: String, sub: String, color: Color, hold := 0.75, big := false) -> void:
+	PerfJournal.mark("cut-in " + key)
 	if host == null or not host.is_inside_tree():
 		return
 	var ci := CutIn.new()

@@ -174,6 +174,7 @@ static func _dress(city: CityBuilder, o: Vector3) -> void:
 			card.rotation.y = PI if side == 1 else 0.0
 			card.position.z = 0.002 if side == 0 else -0.002
 			holder.add_child(card)
+		holder.set_meta("moves", true)      # (0.96.0: it turns, so it is never welded: see PerfPass.weld)
 		var spin := holder.create_tween().set_loops()
 		spin.tween_property(holder, "rotation:y", TAU, 9.0 + i * 1.5).from(0.0)
 	var case_light := SpotLight3D.new()
@@ -271,6 +272,7 @@ static func _cat(city: CityBuilder, at: Vector3) -> void:
 	# Body and haunches: a low loaf.
 	var body: MeshInstance3D = ball.call(0.1, Vector3(0, 0.075, 0), fur, Vector3(1.7, 0.78, 1.25))
 	ball.call(0.085, Vector3(-0.1, 0.075, 0.02), fur, Vector3(1.1, 0.9, 1.3))
+	body.set_meta("moves", true)      # (0.96.0: it turns, so it is never welded: see PerfPass.weld)
 	var breathe := body.create_tween().set_loops()
 	breathe.tween_property(body, "scale:y", 0.84, 1.5).set_trans(Tween.TRANS_SINE)
 	breathe.tween_property(body, "scale:y", 0.78, 1.5).set_trans(Tween.TRANS_SINE)

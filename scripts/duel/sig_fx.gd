@@ -122,6 +122,7 @@ static func _col(hex: String) -> Color:
 ## The crossing: called when the monster lunges. `dur` is how long the lunge takes. Returns false
 ## when this monster has no attack of its own (the caller plays its element's instead).
 static func travel(board: Node3D, inst, from: Vector3, to: Vector3, dur: float) -> bool:
+	PerfJournal.mark("signature attack")
 	var lk := _look(inst)
 	if lk.is_empty():
 		return false

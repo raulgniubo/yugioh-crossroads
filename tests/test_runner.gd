@@ -13331,6 +13331,8 @@ func _test_096() -> void:
 	notice_like.queue_free()
 	# Check again: with nothing to find, it says so and stays.
 	check(Packs.has_method("retry"), "the base can be looked for again without a restart")
+	# ---- welding a district: plain pieces join, anything that can change stays itself
+	await _weld_check()
 	# ---- online stays on computers
 	check(Device.real_mobile() == false, "(online test: on a computer the online screen opens as before)")
 	DirAccess.remove_absolute(tmp.path_join("withcards/cards.json"))
@@ -13460,6 +13462,63 @@ func _test_096_touch() -> void:
 	Pad.touch_axes.clear()
 
 
+
+
+func _weld_check() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var city: Node3D = CityBuilder.new()
+	city.set_process(false)
+	city.set_physics_process(false)
+	holder.add_child(city)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.5, 0.4, 0.3)
+	var other := StandardMaterial3D.new()
+	other.albedo_color = Color(0.2, 0.6, 0.3)
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var made := func(pos: Vector3, m: Material, parent: Node = null) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1, 2, 1)
+		mi.mesh = bm
+		mi.material_override = m
+		mi.position = pos
+		(parent if parent != null else city).add_child(mi)
+		return mi
+	var plain: Array = []
+	for i in 6:
+		plain.append(made.call(Vector3(i * 2.0, 0, 0), mat))
+	var lone: MeshInstance3D = made.call(Vector3(2, 0, 3), other)               # only one of its look in the patch
+	var see: Array = [made.call(Vector3(0, 0, 5), glass), made.call(Vector3(1, 0, 5), glass)]
+	var marked: MeshInstance3D = made.call(Vector3(3, 0, 3), mat)
+	marked.set_meta("sway", 0.3)                                               # world life swings it
+	var mover := Node3D.new()
+	mover.set_meta("moves", true)
+	city.add_child(mover)
+	var on_mover: MeshInstance3D = made.call(Vector3(4, 0, 3), mat, mover)
+	var far_away: Array = [made.call(Vector3(200, 0, 0), mat), made.call(Vector3(201, 0, 0), mat)]
+	await get_tree().process_frame
+	var res: Dictionary = await PerfPass.weld(holder)
+	await get_tree().process_frame
+	var welded := 0
+	for p in plain:
+		if not (p as MeshInstance3D).visible:
+			welded += 1
+	check(welded == 6, "six plain pieces of one look in one patch are joined (%d)" % welded)
+	check(lone.visible, "a look alone in its patch is left as it is")
+	check((see[0] as MeshInstance3D).visible and (see[1] as MeshInstance3D).visible, "see-through pieces are never joined")
+	check(marked.visible, "a piece with a marker (it sways) is never joined")
+	check(on_mover.visible, "a piece hanging from something that moves is never joined")
+	check(not (far_away[0] as MeshInstance3D).visible, "two of a look in another patch join there (%s)" % str(res))
+	var joined := 0
+	var w := city.get_node_or_null("Welded")
+	if w != null:
+		for c in w.get_children():
+			if c is MeshInstance3D:
+				joined += 1
+	check(joined == 2, "two joined meshes for two patches (%d)" % joined)
+	holder.queue_free()
 
 func _touch_scroll_check(tp: TouchPad, press: Callable, drag: Callable) -> void:
 	var slayer := CanvasLayer.new()

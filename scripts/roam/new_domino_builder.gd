@@ -388,6 +388,7 @@ func _showcase() -> void:
 			var alt := prop("motorcycle", Vector3.ZERO, 0.0, 2.6, false, turn)
 			if alt == null:
 				box(Vector3(2.6, 0.9, 0.7), Vector3(0, 0.5, 0), glow_mat(tints[k], 0.6), false, turn)
+		turn.set_meta("moves", true)      # (0.96.0: it turns, so it is never welded: see PerfPass.weld)
 		var tw := turn.create_tween().set_loops()
 		tw.tween_property(turn, "rotation:y", TAU, 14.0 + k * 2.0).from(0.0)
 		var l := SpotLight3D.new()
@@ -547,6 +548,7 @@ func _backdrop() -> void:
 		box(Vector3(0.5, 0.5, 2.6), Vector3(0, 0, 0), glow_mat(colr, 4.0), false, streak)
 		var start := k % 4
 		streak.position = corners[start]
+		streak.set_meta("moves", true)      # (0.96.0: it turns, so it is never welded: see PerfPass.weld)
 		var tw := streak.create_tween().set_loops()
 		for j in 4:
 			var to: Vector3 = corners[(start + j + 1) % 4]

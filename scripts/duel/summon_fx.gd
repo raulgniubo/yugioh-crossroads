@@ -46,6 +46,7 @@ static func _palette(look: String) -> void:
 
 ## `look`: "" for any card; "chorus", "comet", "zenith", "aurora", "nova" for Lumen's forms.
 static func play(board, method: String, at: Vector3, core: Vector3, mats: Array, look := "") -> void:
+	PerfJournal.mark("summon fx " + method)
 	_palette(look)
 	match method:
 		"synchro":

@@ -507,6 +507,14 @@ func _debug_args() -> void:
 			duel_config["gauntlet"] = {"all": ["kaiba", "joey", "mai"], "left": ["joey", "mai"], "stage": 1, "total": 3}
 		elif a == "--ride":
 			go(RIDE)
+		elif a.begins_with("--census-after="):
+			# (0.96.0, dev) Where the triangles and draw calls of the screen on show come from.
+			var wait := float(a.trim_prefix("--census-after="))
+			get_tree().create_timer(wait).timeout.connect(func():
+				var sc := get_tree().current_scene
+				if sc != null:
+					PerfPass.census(sc)
+					PerfPass.drawcalls(sc))
 		elif a.begins_with("--story="):
 			var parts := a.substr(8).split(":")
 			await get_tree().create_timer(0.5).timeout

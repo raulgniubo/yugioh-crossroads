@@ -44,6 +44,13 @@ static func note(what: String, ms: float) -> void:
 		_notes.append("%s %.0f ms" % [what, ms])
 
 
+## (0.96.0) What started in this frame (a duel effect, a show), named whatever it costs: when the
+## frame turns out slow, the journal says what was starting in it.
+static func mark(what: String) -> void:
+	if on and _notes.size() < 12:
+		_notes.append(what)
+
+
 ## Once a frame (Router).
 static func frame(place: String, loading: bool) -> void:
 	if not on:

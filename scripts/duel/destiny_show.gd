@@ -61,6 +61,7 @@ var _beat_nodes: Array = []
 ## cfg: side (0 you, 1 them), key (duelist), color, back (Texture2D), face (Texture2D or null to
 ## keep the card hidden), name (card name or ""), spirit (Texture2D or null), who (duelist's name).
 static func play(host: Control, cfg: Dictionary) -> void:
+	PerfJournal.mark("destiny draw show")
 	if host == null or not host.is_inside_tree():
 		return
 	var show: Control = (load("res://scripts/duel/destiny_show.gd") as GDScript).new()

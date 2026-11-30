@@ -395,6 +395,7 @@ static func attack_name(card: Dictionary) -> String:
 
 ## A signature monster attacks: its picture cuts across the screen with the attack's name.
 static func strike(host: Node, card: Dictionary, mine: bool) -> SummonShow:
+	PerfJournal.mark("ace show " + str(card.get("name", "")))
 	var nm := str(card.get("name", ""))
 	var spec: Array = SIGNATURE.get(nm, [])
 	if spec.size() < 5:
@@ -480,6 +481,7 @@ static func wants(card: Dictionary) -> bool:
 
 
 static func play(host: Node, card: Dictionary, mine: bool) -> SummonShow:
+	PerfJournal.mark("ace entrance " + str(card.get("name", "")))
 	var s := SummonShow.new()
 	var nm := str(card.get("name", ""))
 	var spec: Array = SIGNATURE.get(nm, [])
