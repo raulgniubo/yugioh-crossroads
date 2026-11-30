@@ -13432,6 +13432,14 @@ func _test_096_touch() -> void:
 	drag.call(4, Vector2(260 + 90, vis.y - 260 - 90), Vector2(90, -90))
 	check(Pad.touch_axes.get(JOY_AXIS_LEFT_X, 0.0) > 0.5 and Pad.touch_axes.get(JOY_AXIS_LEFT_Y, 0.0) == 0.0, "on the highway the stick only steers")
 	press.call(4, Vector2(350, vis.y - 350), false)
+	# ---- a full-screen menu (Settings) puts the stick and the buttons away, whatever any flag says
+	var menu_p := SidePanel.new("Settings", 820, true)
+	add_child(menu_p)
+	await get_tree().process_frame
+	check(TouchPad.menu_up(), "a menu on screen is seen")
+	menu_p.queue_free()
+	await get_tree().process_frame
+	check(not TouchPad.menu_up(), "and its closing too")
 	# ---- leaving a screen lets go of everything
 	tp._key(KEY_SPACE, true)
 	tp._set_mode("")

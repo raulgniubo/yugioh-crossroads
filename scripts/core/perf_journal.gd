@@ -25,6 +25,17 @@ static var _since := 0
 static var _dirty := false
 static var _saved_ms := 0
 static var on := true
+# (0.96.0) Every 5 seconds, one line of how the frames went: the speed, what the processor and the
+# graphics chip each spent on a frame, how many things were drawn. Says whether a slow machine is
+# held back by the code, by the drawing, or by how many separate things there are to draw.
+const STAT_EVERY_MS := 5000
+static var _st_t := 0
+static var _st_frames := 0
+static var _st_ms := 0.0
+static var _st_worst := 0.0
+static var _st_cpu := 0.0
+static var _st_gpu := 0.0
+static var _st_measuring := false
 
 
 ## Whoever does something that can take long says so: it is attached to the frame it fell in.
@@ -45,6 +56,7 @@ static func frame(place: String, loading: bool) -> void:
 		_place = place
 		_since = Time.get_ticks_msec()
 	_frames += 1
+	_stat_frame(real, place)
 	if real > SLOW_MS and _frames > 3:
 		_slow += 1
 		_worst = maxf(_worst, real)
@@ -54,6 +66,44 @@ static func frame(place: String, loading: bool) -> void:
 	# so a game that is closed in a way nobody hears about has still written it.
 	if _dirty and Time.get_ticks_msec() - _saved_ms > 120000:
 		save()
+
+
+static func _stat_frame(real: float, place: String) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	var rid := tree.root.get_viewport_rid()
+	if not _st_measuring:
+		_st_measuring = true
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+		_st_t = Time.get_ticks_msec()
+	_st_frames += 1
+	_st_ms += real
+	_st_worst = maxf(_st_worst, real)
+	_st_cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
+	_st_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	var now := Time.get_ticks_msec()
+	if now - _st_t < STAT_EVERY_MS or _st_frames < 5:
+		return
+	var n := float(_st_frames)
+	var root: Node = tree.root
+	var scale: float = (root as Viewport).scaling_3d_scale if root is Viewport else 1.0
+	var win := DisplayServer.window_get_size()
+	var line := ("%7.1f s  STATS %s: %.0f fps (frame %.1f ms, worst %.0f) | game code %.1f ms, physics %.1f ms | drawing: processor %.1f ms, graphics chip %.1f ms | %d draw calls, %dk triangles, %d objects | %d nodes | window %dx%d, 3D at %.0f%%" % [
+			now / 1000.0, place, 1000.0 / maxf(_st_ms / n, 0.01), _st_ms / n, _st_worst,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			_st_cpu / n, _st_gpu / n,
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+			win.x, win.y, scale * 100.0])
+	_add(line)
+	print(line)
+	_st_t = now
+	_st_frames = 0
+	_st_ms = 0.0
+	_st_worst = 0.0
+	_st_cpu = 0.0
+	_st_gpu = 0.0
 
 
 ## The loading card stood still (Router.pulse sees it).
@@ -111,7 +161,9 @@ static func save(closing := false) -> void:
 		return
 	var dir := base.path_join("Crash reports")
 	DirAccess.make_dir_recursive_absolute(dir)
-	var f := FileAccess.open(dir.path_join("performance.txt"), FileAccess.WRITE)
+	# (0.96.0) One file per graphics driver, so a run on Metal and one on Vulkan can be compared.
+	var drv := RenderingServer.get_current_rendering_driver_name()
+	var f := FileAccess.open(dir.path_join("performance.txt" if drv in ["", "vulkan", "d3d12"] and OS.get_name() != "macOS" and OS.get_name() != "iOS" else "performance_%s.txt" % drv), FileAccess.WRITE)
 	if f != null:
 		f.store_string(text())
 		f.close()

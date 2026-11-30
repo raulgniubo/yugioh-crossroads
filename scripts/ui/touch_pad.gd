@@ -41,6 +41,18 @@ const SCROLL_SLOP := 22.0      # a finger that moves this far in a list scrolls 
 
 
 ## Fingers are what is being used (a phone or a tablet, no controller in use).
+## (0.96.0) A full-screen menu (Settings, decks, the album...) is open: the stick and the buttons
+## step aside. Asked of the screen itself every frame, so no flag can leave them showing over one.
+static func menu_up() -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return false
+	for c in tree.get_nodes_in_group("side_panels"):
+		if c is Control and (c as Control).is_visible_in_tree():
+			return true
+	return false
+
+
 static func touching() -> bool:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root.get_node_or_null("/root/Router/TouchPad") == null:
@@ -106,8 +118,10 @@ func _mode_now() -> String:
 		return ""
 	if "story" in sc and sc.story != null and "_cut" in sc.story and bool(sc.story._cut):
 		return "cut"
-	if not Pad.walk_mode or Pad.overlay:
+	if not Pad.walk_mode or Pad.overlay or menu_up():
 		return ""
+	if sc.has_method("_panel_open_now") and bool(sc._panel_open_now()):
+		return ""      # (a world's own menus: pause, map, a talk; asked of the world itself, not of a flag)
 	if sc.get_script() != null and str(sc.get_script().resource_path).ends_with("turbo_ride.gd"):
 		return "ride"
 	if "_talking" in sc and bool(sc._talking):
@@ -142,25 +156,13 @@ func _process(delta: float) -> void:
 		if _tip_t <= 0.0:
 			_tip.visible = false
 	_keyboard_room()
-	_watch_speed(delta)
 	_draw.queue_redraw()
 
 
 ## A device that cannot keep up on its level (in the worlds or on the highway, for 20 seconds in a
 ## row well under the frame rate it is set for) goes one level down, once, and says so.
-func _watch_speed(delta: float) -> void:
-	if not Device.real_mobile() or _stepped_down or mode not in ["walk", "ride"] or Settings.mobile_level <= 0:
-		_slow = 0.0
-		return
-	var want := float(Settings.MOBILE_FPS[Settings.mobile_level])
-	_slow = _slow + delta if Engine.get_frames_per_second() < want * 0.7 else maxf(0.0, _slow - delta * 2.0)
-	if _slow >= 20.0:
-		_stepped_down = true
-		Settings.set_mobile_level(Settings.mobile_level - 1)
-		Settings.save_settings()
-		Router.toast(Loc.t("This device was struggling: graphics set to %s. You can change it in Settings.") % Loc.t(Settings.gfx_preset_name()), 7.0)
-
-
+## (0.96.0) No automatic step down of the graphics level: the level the player picks stays
+## (Raul: "no me cambies nada solo"). The F3 counter shows the speed; Settings changes the level.
 func _wanted(bt: Dictionary) -> bool:
 	match int(bt["key"]):
 		KEY_G, KEY_J:

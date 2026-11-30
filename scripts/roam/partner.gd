@@ -181,7 +181,7 @@ func _queue(lines: Array, delay: float) -> void:
 
 ## She says something: a small box at the bottom left with her face on it.
 func say(line: String, hold := 0.0) -> void:
-	if not is_instance_valid(_bubble) or Router.loading or (Pad.overlay and not scene._talking):
+	if not is_instance_valid(_bubble) or Router.loading or ((Pad.overlay or TouchPad.menu_up()) and not scene._talking):
 		return
 	_bubble.say(line, hold)
 	Voices.say("lumen", line)      # (the lines with a file; the ones built on the spot stay a bubble)
@@ -274,7 +274,7 @@ func _what_next() -> String:
 func _process(delta: float) -> void:
 	_t += delta
 	if is_instance_valid(_bubble):
-		_bubble.visible = not Pad.overlay or scene._talking      # (0.96.0) not over a menu
+		_bubble.visible = not (Pad.overlay or TouchPad.menu_up()) or scene._talking      # (0.96.0) not over a menu
 	if away or spirit == null or not is_instance_valid(spirit):
 		return
 	# A story chapter has its own Lumen.

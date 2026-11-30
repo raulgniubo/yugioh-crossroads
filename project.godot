@@ -66,6 +66,8 @@ buffering/agile_event_flushing=true
 
 anti_aliasing/quality/msaa_3d=2
 rendering_device/vsync/swapchain_image_count=2
+rendering_device/vsync/swapchain_image_count.macos=3
+rendering_device/vsync/swapchain_image_count.mobile=3
 textures/vram_compression/import_etc2_astc=true
 
 [gui]
