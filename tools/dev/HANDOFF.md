@@ -2614,3 +2614,21 @@ fps, game code, drawing on the processor and on the graphics chip, draw calls, t
   sound only. Half the drops (450). `WorldClock.RAIN` about 40% lower.
 - Touch: Talk (E) and a small Jump (KEY_F13, a jump only) apart. Device level reads "Battery (30 FPS)" (Raul's
   "drop to 30" in duels was Battery's cap). Journal marks stay on the next three frames.
+
+## 0.96.3 (Nov 30, 2026): people stop freezing on a repeated motion, Field Spells cheaper, iPad fixes
+- **People stood still ~10 s at a time** (Bastion reading his cards, crossed arms): a STEADY motion asked for
+  again while its clip sat at its end. `AnimationPlayer.play()` of the current clip carries on from where it is,
+  so it ran out at once and the figure held a dead pose for the whole `_hold`. Happened most after a moment
+  out of view (pace 3, no switch to idle in between). `RoamFigure._play_fresh()` (gesture, act, duel motions)
+  restarts a repeated clip. Dev: `--star-watch=<id>` prints a star's state, clip and position every second.
+  The head turn (within 5.5 m) and the hail (8-12 m) are by design; those were the "they react when I come".
+- **Field Spells on the iPad:** the journal showed a duel going from ~150 to ~950 draws and 60 to ~32 fps once
+  a Field Spell was up. `DuelBoard._merge_parts()` joins a prop's pieces per material and `_fmat` shares
+  identical materials: all 12 looks 1122 pieces -> 455 (a city tower 22 -> 3), same triangles. `--no-field-merge`.
+  Not measured on a device yet (software rendering here is 1 fps).
+- **First-use stalls:** `StrikeFx.warm` (slash shader, additive material, a glowing field material, a faint
+  omni light for a moment) and `CutIn.warm` (its four shaders, the shout letters at 104/76, both portraits) at
+  duel start. The journal named "strike fx" 750 ms and "cut-in player" 392 ms.
+- iPad: the Field Spell sign anchored to the middle like the phase box (it covered the turn buttons); DejaVu
+  Sans as a symbol fallback on devices (`UITheme.add_symbol_fallbacks`, Battle Phase and Settings Game icons).
+- Still open: loading stalls behind the card (0.5-2 s frames), unnamed 0.6-0.7 s duel stalls.
