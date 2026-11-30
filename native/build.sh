@@ -50,10 +50,12 @@ for what in "$@"; do
 		;;
 	ios)
 		# (0.96.0) iPhone and iPad: a small dynamic library in an xcframework. Needs Xcode (built in the cloud).
+		# Godot's iOS export wraps the dylib as Frameworks/libocgbridge.ios.framework/libocgbridge.ios, so its
+		# install name must say exactly that, or the app stops at launch ("Library not loaded", 0.96.0).
 		SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 		ICXX="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK"
 		one ios-arm64 "$ICXX" -fPIC -fvisibility=hidden
-		$ICXX -dynamiclib -o build/libocgbridge.ios.dylib build/ios-arm64/*.o -install_name @rpath/libocgbridge.ios.dylib
+		$ICXX -dynamiclib -o build/libocgbridge.ios.dylib build/ios-arm64/*.o -install_name @rpath/libocgbridge.ios.framework/libocgbridge.ios -Wl,-headerpad_max_install_names
 		strip -x build/libocgbridge.ios.dylib
 		rm -rf $OUT/ocgbridge.ios.xcframework
 		xcodebuild -create-xcframework -library build/libocgbridge.ios.dylib -output $OUT/ocgbridge.ios.xcframework
