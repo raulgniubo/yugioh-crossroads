@@ -182,7 +182,7 @@ func open(h, text: String, list: Array, opts: Dictionary, animate := true) -> vo
 				_lift(c, true))
 		pic.mouse_exited.connect(func(): _lift(c, false))
 		pic.gui_input.connect(func(e):
-			if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
+			if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or Device.own_touch(e):
 				_tap(c))
 		grid.add_child(cell)
 		_tiles[c.uid] = {"pic": pic, "rim": rim, "badge": badge, "num": num, "hover": false}

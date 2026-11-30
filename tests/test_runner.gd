@@ -13440,12 +13440,77 @@ func _test_096_touch() -> void:
 	# ---- words: key names go when fingers are used
 	check(Pad.keys("E   Talk to Yugi") == ("Talk to Yugi" if TouchPad.touching() else "E   Talk to Yugi"), "prompts lose their key names on a touch screen")
 	check(Pad._no_keys("Press G to travel") == "Tap to travel", "\"Press G\" becomes \"Tap\"")
+	# ---- a finger drags a list (characters, cards): it scrolls, and nothing in it is clicked
+	# (Needs a real window: a headless run has no pointer over the screen. Run windowed to check.)
+	tp._set_mode("")
+	if DisplayServer.get_name() != "headless":
+		await _touch_scroll_check(tp, press, drag)
 	catcher.queue_free()
 	tp.queue_free()
 	await get_tree().process_frame
 	check(Pad.keys("E   Talk to Yugi") == "E   Talk to Yugi" or Pad.connected, "without the layer the prompt is as it was")
 	Pad.touch_axes.clear()
 
+
+
+func _touch_scroll_check(tp: TouchPad, press: Callable, drag: Callable) -> void:
+	var slayer := CanvasLayer.new()
+	add_child(slayer)
+	var box := ScrollContainer.new()
+	box.position = Vector2(100, 100)
+	box.size = Vector2(400, 400)
+	slayer.add_child(box)
+	var col := VBoxContainer.new()
+	box.add_child(col)
+	var clicks := [0]
+	for i in 40:
+		var b := Button.new()
+		b.text = "Duelist %d" % i
+		b.custom_minimum_size = Vector2(380, 60)
+		b.pressed.connect(func(): clicks[0] += 1)
+		col.add_child(b)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lat := Vector2(300, 400)
+	var mm := InputEventMouseMotion.new()
+	mm.position = lat
+	mm.global_position = lat
+	get_viewport().push_input(mm)
+	await get_tree().process_frame
+	var click := func(down: bool, where: Vector2):
+		var mb := InputEventMouseButton.new()
+		mb.device = InputEvent.DEVICE_ID_EMULATION
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = down
+		mb.position = where
+		mb.global_position = where
+		get_viewport().push_input(mb)
+	click.call(true, lat)
+	await get_tree().process_frame
+	press.call(5, lat, true)
+	check(tp._scroll.has(5), "a finger on a list that scrolls is watched")
+	for k in 6:
+		drag.call(5, lat - Vector2(0, 40 * (k + 1)), Vector2(0, -40))
+	await get_tree().process_frame
+	check(box.scroll_vertical >= 180, "dragging up 240 scrolls the list down with the finger (%d)" % box.scroll_vertical)
+	click.call(false, lat - Vector2(0, 240))
+	press.call(5, lat - Vector2(0, 240), false)
+	await get_tree().process_frame
+	check(clicks[0] == 0, "and the duelist under the finger is not picked (%d)" % clicks[0])
+	# A tap (no drag) still picks
+	var tap_at := Vector2(300, 200)
+	mm.position = tap_at
+	mm.global_position = tap_at
+	get_viewport().push_input(mm)
+	await get_tree().process_frame
+	click.call(true, tap_at)
+	press.call(6, tap_at, true)
+	await get_tree().process_frame
+	click.call(false, tap_at)
+	press.call(6, tap_at, false)
+	await get_tree().process_frame
+	check(clicks[0] == 1, "a tap on a duelist still picks it (%d)" % clicks[0])
+	slayer.queue_free()
 
 class _KeyCatcher:
 	extends Node

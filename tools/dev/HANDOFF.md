@@ -2557,3 +2557,15 @@ exclude list.
 Not checked (no device here): the game on a real iPhone, iPad or Android; touch feel; the mobile renderer's look
 in duels and worlds (llvmpipe too slow to run them); whether base.pck from the computers loads on a device;
 the Android all-files permission screen and the folder picker there; Files/Finder showing the folder on iOS.
+
+### 0.96.0 after Raul's first hour on an iPad Pro 13 (M4)
+- Ran from Xcode once the engine library name was fixed. Fixed from his photos: a tap moves a world talk
+  on (`TouchPad._tap_talk`); Settings opened from the world's pause counts as a menu (stick, buttons and
+  Lumen step aside); a tap reached hand cards, the card picker and field cards twice (finger + the click
+  Godot makes from it) and closed the menu it opened (`Device.own_touch`); a finger drag scrolls lists
+  and does not pick what it started on (`TouchPad._scroll_*`, test `_touch_scroll_check`, windowed only);
+  device levels keep the resolution (1440 lines / full screen) and use FSR on the light renderer
+  (the first build drew 720-1080 lines stretched); the missing-base notice is written for anyone, shows
+  the Files app path, and has Check again (`Packs.retry()`) since iOS apps cannot close themselves.
+- Reinstalling from Xcode keeps the app's Documents (Crossroads Data); deleting the app removes it.
+

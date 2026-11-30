@@ -109,3 +109,10 @@ static func widen_fov(vfov: float) -> float:
 	if aspect >= 16.0 / 9.0 - 0.01:
 		return vfov
 	return rad_to_deg(2.0 * atan(tan(deg_to_rad(vfov) * 0.5) * (16.0 / 9.0) / aspect))
+
+
+## (0.96.0) A finger on the screen also comes as a mouse click (Godot makes one from it). Code that
+## listens for both answers this, so a tap counts once: true only when no click is made from it.
+static func own_touch(e: InputEvent) -> bool:
+	return e is InputEventScreenTouch and e.pressed \
+			and not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true))

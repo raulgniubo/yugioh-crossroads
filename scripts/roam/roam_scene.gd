@@ -2704,8 +2704,11 @@ func _open_pause() -> void:
 		var before := [int(Settings.gfx.get("detail", 2)), int(Settings.gfx.get("people", 1))]
 		_close_pause()
 		var sp = SettingsPanel.open(_ui)
+		_overlay_open = true      # (0.96.0) a menu: the touch stick, buttons and Lumen step aside
+		Pad.overlay = true
 		if sp != null and sp.has_signal("closed"):
 			sp.closed.connect(func():
+				_overlay_open = false
 				var now := [int(Settings.gfx.get("detail", 2)), int(Settings.gfx.get("people", 1))]
 				if now != before and (story == null or not story._cut):
 					Router.roam["pos"] = _player.position
@@ -2778,9 +2781,21 @@ func _debug() -> void:
 			_update_near()
 			_talk()
 			print("TALK ", who, ": ", _dlg_lines)
-			for i in 2:
+			for i in (4 if "--talk-by-tap" in OS.get_cmdline_user_args() else 2):
 				await get_tree().create_timer(0.4).timeout
-				_advance()
+				if "--talk-by-tap" in OS.get_cmdline_user_args():
+					# (0.96.0) dev: a finger on the screen, as on a tablet
+					var line_was := _dlg_index
+					for down in [true, false]:
+						var t := InputEventScreenTouch.new()
+						t.index = 0
+						t.pressed = down
+						t.position = get_viewport().get_visible_rect().size * Vector2(0.5, 0.4)
+						Input.parse_input_event(t)
+						await get_tree().process_frame
+					print("TALK TAP line ", line_was, " -> ", _dlg_index, " shown=", snappedf(_dlg_text.visible_ratio, 0.01), " talking=", _talking)
+				else:
+					_advance()
 		elif a.begins_with("--roam-open="):
 			# decks | deckshop | packs, then (decks only) buy-and-copy exercise with --roam-open=flow
 			await get_tree().create_timer(1.5).timeout

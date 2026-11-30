@@ -116,10 +116,14 @@ static func upscale_ok() -> bool:
 ## switches are not shown there. Saved apart ("mobile"/"level"); the graphics keys a phone writes
 ## are taken for another machine's when the folder goes back to a computer (see `machine()`).
 const MOBILE_LEVEL_NAMES := ["Battery", "Balanced", "Quality"]
+## "res" is how many lines the 3D picture is drawn at (RES_LINES). The levels trade shadows, detail,
+## people and frame rate, not sharpness (Raul, on an iPad Pro: "que la resolución se mantenga bien"):
+## a phone (about 1170 lines) is at its full screen on every level, a big iPad at 1440 lines brought
+## up with FSR, and at its full screen on Quality. (0.96.0 first had 720/720/1080 lines, stretched.)
 const MOBILE_LEVELS := [
-	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
-	{"res": 0, "aa": 1, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
-	{"res": 2, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
+	{"res": 3, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
+	{"res": 3, "aa": 1, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
+	{"res": 4, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
 ]
 const MOBILE_FPS := [30, 60, 60]
 var mobile_level := -1
@@ -336,7 +340,11 @@ func _apply_scale() -> void:
 	if held and up == 1:
 		up = 2          # a picture shrunk to hold the frame rate is rebuilt, not just stretched
 	var mode := Viewport.SCALING_3D_MODE_BILINEAR
-	if k < 0.99 and up == 1:
+	if k < 0.99 and RenderingServer.get_current_rendering_method() == "mobile":
+		# (0.96.0) Phones and tablets: FSR 1 works on the light renderer too, and is far sharper
+		# than stretching. (The computers never get here: they run the full renderer.)
+		mode = Viewport.SCALING_3D_MODE_FSR
+	elif k < 0.99 and up == 1:
 		mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metalfx() else Viewport.SCALING_3D_MODE_FSR
 	elif k < 0.99 and up == 2:
 		# The frame-to-frame upscalers cannot start from less than half the size.

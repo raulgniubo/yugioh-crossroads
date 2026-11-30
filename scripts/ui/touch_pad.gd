@@ -36,6 +36,8 @@ var _tip_t := 0.0
 var _kb_shift := 0.0
 var _slow := 0.0               # seconds in a row below the frame rate the level is for
 var _stepped_down := false
+var _scroll := {}              # finger -> {box (ScrollContainer), at, last, on}: dragging a list
+const SCROLL_SLOP := 22.0      # a finger that moves this far in a list scrolls it instead of tapping
 
 
 ## Fingers are what is being used (a phone or a tablet, no controller in use).
@@ -206,6 +208,10 @@ func _touch(e: InputEventScreenTouch) -> void:
 	if e.pressed:
 		_long[e.index] = {"at": e.position, "t": 0.0, "fired": false}
 		if mode == "":
+			# (0.96.0) A list under the finger (characters, cards, settings): a drag scrolls it.
+			var box := _scroll_box_at()
+			if box != null:
+				_scroll[e.index] = {"box": box, "at": e.position, "last": e.position, "on": false}
 			return
 		var bi := _button_at(e.position)
 		if bi >= 0:
@@ -234,6 +240,12 @@ func _touch(e: InputEventScreenTouch) -> void:
 	# Up
 	var lp: Dictionary = _long.get(e.index, {})
 	_long.erase(e.index)
+	var was_scroll: Dictionary = _scroll.get(e.index, {})
+	_scroll.erase(e.index)
+	if not was_scroll.is_empty() and bool(was_scroll["on"]):
+		return      # it was a scroll, not a tap
+	if mode == "" and not lp.is_empty() and not bool(lp["fired"]):
+		_tap_talk()
 	if not lp.is_empty() and bool(lp["fired"]):
 		# The finger that made a long press must not also click when it comes up.
 		pass
@@ -255,6 +267,9 @@ func _drag(e: InputEventScreenDrag) -> void:
 	var p := _ui(e.position)
 	if _long.has(e.index) and (e.position - (_long[e.index]["at"] as Vector2)).length() > HOLD_SLOP:
 		_long.erase(e.index)
+	if _scroll.has(e.index):
+		_scroll_drag(e)
+		return
 	if e.index == _stick_finger:
 		_stick_at = p
 		var v := (_stick_at - _stick_base) / STICK_R
@@ -471,3 +486,65 @@ func _paint() -> void:
 		_draw.draw_circle(base, STICK_R * s, Color(0.02, 0.04, 0.09, 0.32))
 		_draw.draw_arc(base, STICK_R * s, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0, true)
 		_draw.draw_circle(at, 46.0 * s, Color(1, 1, 1, 0.42 if _stick_finger >= 0 else 0.22))
+
+
+## (0.96.0) Talking to someone in a world: a short tap anywhere moves the talk on, as E does on a
+## keyboard (there is no key on a tablet, and the talk box itself takes the click). Not when the
+## talk is asking something: then its own buttons are tapped.
+func _tap_talk() -> void:
+	var sc := get_tree().current_scene
+	if sc == null or not ("_talking" in sc) or not bool(sc._talking) or not sc.has_method("_advance"):
+		return
+	if "_dlg_buttons" in sc and sc._dlg_buttons != null and sc._dlg_buttons.get_child_count() > 0:
+		return
+	sc._advance()
+
+
+# ------------------------------------------------------------------ dragging a list (0.96.0)
+
+## The list the finger came down on: the nearest ScrollContainer above the control under it that
+## can scroll at all. Null when there is none (then nothing changes: taps work as before).
+func _scroll_box_at() -> ScrollContainer:
+	var c: Control = get_viewport().gui_get_hovered_control()
+	while c != null:
+		if c is ScrollContainer:
+			var sc := c as ScrollContainer
+			var v := sc.get_v_scroll_bar()
+			var h := sc.get_h_scroll_bar()
+			if (v != null and v.max_value > v.page + 1.0) or (h != null and h.max_value > h.page + 1.0):
+				return sc
+		c = c.get_parent() as Control
+	return null
+
+
+func _scroll_drag(e: InputEventScreenDrag) -> void:
+	var st: Dictionary = _scroll[e.index]
+	var box: ScrollContainer = st["box"]
+	if not is_instance_valid(box) or not box.is_visible_in_tree():
+		_scroll.erase(e.index)
+		return
+	if not bool(st["on"]):
+		if (e.position - (st["at"] as Vector2)).length() < SCROLL_SLOP:
+			return
+		st["on"] = true
+		st["last"] = e.position
+		_long.erase(e.index)
+		# What the finger pressed must not be clicked when it comes up: the press is let go far
+		# away (a button only fires when let go over itself), and the rest of this finger's
+		# clicks are kept from the screen.
+		var away := InputEventMouseButton.new()
+		away.button_index = MOUSE_BUTTON_LEFT
+		away.pressed = false
+		away.position = Vector2(-9999, -9999)
+		away.global_position = away.position
+		get_viewport().push_input.call_deferred(away)
+		_mouse_claimed = true
+	var d := e.position - (st["last"] as Vector2)
+	st["last"] = e.position
+	var k := box.get_global_transform_with_canvas().get_scale()
+	var v := box.get_v_scroll_bar()
+	if v != null and v.max_value > v.page + 1.0:
+		box.scroll_vertical = int(box.scroll_vertical - d.y / maxf(k.y, 0.01))
+	else:
+		box.scroll_horizontal = int(box.scroll_horizontal - d.x / maxf(k.x, 0.01))
+	get_viewport().set_input_as_handled()

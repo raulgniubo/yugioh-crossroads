@@ -1475,7 +1475,7 @@ func add_hand_card(inst) -> void:
 			_hand_hover = -1
 		_layout_hand())
 	tr.gui_input.connect(func(e):
-		if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
+		if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or Device.own_touch(e):
 			Sfx.play("card", -12.0, 1.25)
 			_drag = {"entry": entry, "from": get_viewport().get_mouse_position(), "on": false}
 			hand_card_pressed.emit(inst, tr.global_position + Vector2(tr.size.x / 2.0, 0)))

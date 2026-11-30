@@ -186,5 +186,5 @@ func flash(amount: float) -> void:
 func _on_input(_cam: Node, event: InputEvent, _pos: Vector3, _normal: Vector3, _idx: int) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		clicked.emit(self)
-	elif event is InputEventScreenTouch and event.pressed:
+	elif Device.own_touch(event):      # (0.96.0: a tap came twice and closed what it opened)
 		clicked.emit(self)
