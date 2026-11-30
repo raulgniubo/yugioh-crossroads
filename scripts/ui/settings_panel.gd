@@ -714,6 +714,16 @@ static func _find_data_folder(p: SidePanel) -> void:
 	fd.popup_centered_ratio(0.85)
 
 
+## (0.96.1) The rain drops, on their own: a world that is rainy still gets its darker sky.
+static func _rain_switch() -> CheckButton:
+	var cb := CheckButton.new()
+	cb.button_pressed = Settings.rain_fx
+	cb.toggled.connect(func(on):
+		Settings.rain_fx = on
+		Settings.save_settings())
+	return cb
+
+
 ## Graphics: a preset on top, then every effect on its own switch. Touch one and the preset
 ## reads "Custom"; pick a preset and every switch moves to match.
 static func _graphics_card(p: SidePanel) -> void:
@@ -736,6 +746,7 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.set_mobile_res(i)
 			Settings.save_settings())
 		_row(g, "3D resolution", "How sharp the 3D picture is, on its own: Native is the screen's full sharpness. Lower it only if the game is still slow on Battery.", rs)
+		_row(g, "Rain", "Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.", _rain_switch())
 		var dc := Button.new()
 		dc.text = Loc.t("Open")
 		dc.custom_minimum_size = Vector2(160, 44)
@@ -785,6 +796,7 @@ static func _graphics_card(p: SidePanel) -> void:
 	flip.call("glow", "Glow", "Lights and neon bloom a little.")
 	flip.call("fog", "Light haze", "Soft haze in the air and light shafts. Costs a lot.")
 	flip.call("gi", "Bounce light", "Light bounces off walls and floors. The most expensive one.")
+	_row(g, "Rain", "Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.", _rain_switch())
 	pick.call("detail", Settings.DETAIL_NAMES, "Ground detail", "Grass tufts, flowers and pebbles. Shows the next time a place loads.")
 	pick.call("people", Settings.PEOPLE_NAMES, "People in the world", "How busy the streets are. Shows the next time a place loads.")
 	var test := Button.new()

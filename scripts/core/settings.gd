@@ -53,6 +53,9 @@ var mouse_look := true        # open world: moving the mouse turns the camera (p
 var mouse_sens := 1.0
 var mouse_invert := false
 var big_shows := true
+## (0.96.1) Rain drops and splashes. When off, rain is only a darker sky and its sound. Off on
+## phones and tablets to start (drops over the whole screen are what their chips pay most for).
+var rain_fx := true
 var opening := true             # play the short opening every time the game starts
 var free_difficulty := 2       # Free Duel: 1 Easy, 2 Normal, 3 Hard (its own, not whatever the last duel was)
 var card_showcase := false     # hold an activated Spell or Trap up in the middle to be read before it acts
@@ -617,6 +620,7 @@ func load_settings() -> void:
 	mouse_sens = float(cfg.get_value("game", "mouse_sens", mouse_sens))
 	mouse_invert = bool(cfg.get_value("game", "mouse_invert", mouse_invert))
 	big_shows = bool(cfg.get_value("game", "big_shows", big_shows))
+	rain_fx = bool(cfg.get_value("game", "rain_fx", true))
 	card_showcase = bool(cfg.get_value("game", "card_showcase", card_showcase))
 	cam_cuts = clampi(int(cfg.get_value("game", "cam_cuts", cam_cuts)), 0, 2)
 	live_portraits = bool(cfg.get_value("game", "live_portraits", live_portraits))
@@ -676,6 +680,7 @@ func load_settings() -> void:
 	if Device.mobile():
 		mouse_look = false      # (no pointer to hide on a touch screen: a drag turns the camera)
 		auto_throttle = bool(cfg.get_value("mobile", "auto_throttle", true))
+		rain_fx = bool(cfg.get_value("mobile", "rain_fx", false))
 		mobile_res = clampi(int(cfg.get_value("mobile", "res", 4)), 0, RES_LINES.size() - 1)
 		var lv := int(cfg.get_value("mobile", "level", -1))
 		if lv < 0 or (was != "" and was != machine()):
@@ -723,6 +728,8 @@ func save_settings() -> void:
 	cfg.set_value("game", "mouse_sens", mouse_sens)
 	cfg.set_value("game", "mouse_invert", mouse_invert)
 	cfg.set_value("game", "big_shows", big_shows)
+	if not Device.mobile():
+		cfg.set_value("game", "rain_fx", rain_fx)
 	cfg.set_value("game", "card_showcase", card_showcase)
 	cfg.set_value("game", "cam_cuts", cam_cuts)
 	cfg.set_value("game", "live_portraits", live_portraits)
@@ -750,6 +757,7 @@ func save_settings() -> void:
 		cfg.set_value("display", "machine", machine())
 	if Device.mobile():
 		cfg.set_value("mobile", "level", mobile_level)
+		cfg.set_value("mobile", "rain_fx", rain_fx)
 		cfg.set_value("mobile", "res", mobile_res)
 		cfg.set_value("mobile", "auto_throttle", auto_throttle)
 	cfg.save(PATH)

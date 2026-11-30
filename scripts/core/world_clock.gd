@@ -19,7 +19,9 @@ const WAIT_NAMES := {"morning": "Morning", "midday": "Midday", "evening": "Eveni
 ## Where a story scene that asks for a look puts the clock.
 const LOOK_AT := {"dawn": 420.0, "day": 660.0, "sunset": 1100.0, "night": 1290.0}
 ## How often it rains, per world, out of 100 blocks of an hour and a half. Satellite gets dust.
-const RAIN := {"domino": 22, "academy": 30, "newdomino": 18, "satellite": 14, "heartland": 9, "highway": 12, "museum": 0}
+## Out of 100, how often a stretch of the day is wet. (0.96.1: about 40% less than before, Raul: it
+## rained a lot for what it adds.)
+const RAIN := {"domino": 13, "academy": 18, "newdomino": 11, "satellite": 9, "heartland": 6, "highway": 7, "museum": 0}
 const BLOCK := 90.0
 
 static var minutes := 9.0 * 60.0

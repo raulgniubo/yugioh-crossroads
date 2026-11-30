@@ -56,7 +56,7 @@ func _build() -> void:
 		return
 	_built = true
 	_drops = GPUParticles3D.new()
-	_drops.amount = 900
+	_drops.amount = 450      # (0.96.1: half, it was the heaviest thing in a rainy world)
 	_drops.lifetime = 0.9
 	_drops.preprocess = 0.9
 	_drops.visibility_aabb = AABB(Vector3(-30, -20, -30), Vector3(60, 40, 60))
@@ -195,9 +195,11 @@ func _apply() -> void:
 	if not _built:
 		return
 	var outside: bool = str(scene._inside) == ""
-	var show := outside and wet > 0.02 and not dust
+	var show := outside and wet > 0.02 and not dust and Settings.rain_fx      # (0.96.1: the drops can be off)
 	_drops.visible = show
 	_splash.visible = show
+	_drops.emitting = show
+	_splash.emitting = show
 	_veil.visible = show
 	_drops.amount_ratio = clampf(wet, 0.05, 1.0)
 	_splash.amount_ratio = clampf(wet, 0.05, 1.0)
