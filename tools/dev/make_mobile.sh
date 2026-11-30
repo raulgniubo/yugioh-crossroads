@@ -34,7 +34,7 @@ echo "== Android $V (code $CODE)"
 GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$KEYS/crossroads.keystore" GODOT_ANDROID_KEYSTORE_RELEASE_USER=crossroads \
 GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat "$KEYS/crossroads.pass")" \
 CR_PACK=main godot --headless --export-release "Android" build/android/Crossroads.apk > /tmp/rel_android.log 2>&1 || { tail -20 /tmp/rel_android.log; exit 1; }
-python3 "$REPO/tools/dev/android/apksigner.py" verify build/android/Crossroads.apk | head -2
+python3 "$REPO/tools/dev/android/apksigner.py" verify build/android/Crossroads.apk 2>&1 | sed -n 1,2p
 unzip -l build/android/Crossroads.apk | grep -q "lib/arm64-v8a/libocgbridge.android.arm64.so" && echo "duel engine inside: ok"
 cp build/android/Crossroads.apk "$OUT/Crossroads-$V-android.apk"
 
