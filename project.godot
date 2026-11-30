@@ -65,7 +65,6 @@ buffering/agile_event_flushing=true
 [rendering]
 
 anti_aliasing/quality/msaa_3d=2
-rendering_device/driver.ios="vulkan"
 rendering_device/driver.macos="vulkan"
 rendering_device/vsync/swapchain_image_count=2
 rendering_device/vsync/swapchain_image_count.macos=3
