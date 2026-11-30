@@ -688,6 +688,15 @@ func _build_ui() -> void:
 	_mom_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mom_ui.draw.connect(_draw_momentum)
 	root.add_child(_mom_ui)
+	if TouchPad.touching():
+		# (0.96.0) On a touch screen the thumb buttons live bottom right, so the speedometer goes
+		# under the minimap and Momentum beside it, up in the sky. Computers keep the old places.
+		_gauge.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_gauge.position = Vector2(26, 330)
+		_gauge.size = Vector2(260, 266)
+		_mom_ui.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_mom_ui.position = Vector2(310, 160)
+		_mom_ui.size = Vector2(430, 86)
 	_map = Control.new()
 	_map.position = Vector2(30, 150)
 	_map.size = Vector2(250, 160)
