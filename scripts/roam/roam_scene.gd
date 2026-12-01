@@ -3276,14 +3276,18 @@ func _debug() -> void:
 			_yaw = PI * 0.8
 			Input.action_press("ui_up")
 		elif a == "--roam-stroll":
-			# (0.97.0, dev) For a film: walk on, turning gently now one way, now the other.
+			# (0.97.0, dev) For a film: walk down the street, stop and look all the way round, walk on.
 			await get_tree().create_timer(1.0).timeout
 			Input.action_press("ui_up")
+			await get_tree().create_timer(7.0).timeout
+			Input.action_release("ui_up")
 			var st := 0.0
-			while is_inside_tree():
+			while is_inside_tree() and st < 10.0:
 				await get_tree().process_frame
-				st += get_process_delta_time()
-				_yaw += sin(st * 0.3) * 0.006
+				var dt := get_process_delta_time()
+				st += dt
+				_yaw += TAU / 10.0 * dt
+			Input.action_press("ui_up")
 
 
 ## Dev (--task-check): in a chapter's free stretch, stand at each open task and say which E prompt
