@@ -80,15 +80,31 @@ var _rooms := {}                  # rooms you can walk into in this district (do
 ## (0.97.0) A phone: the world ends at the level's distance, fading into the haze before it,
 ## so nothing pops. Computers and tablets: as before (the camera sees 1.2 km).
 func _phone_far() -> void:
-	var far := Settings.view_far()
-	if far <= 0.0 or _cam == null:
+	if _cam == null or not Device.mobile():
 		return
-	_cam.far = far
+	if not Settings.gfx_changed.is_connected(_phone_far):
+		Settings.gfx_changed.connect(_phone_far)     # (0.97.1) a new level shows its view right away
+	var far := Settings.view_far()
 	var env: Environment = city.env if city != null and city.get("env") != null else null
 	if env == null:
 		for c in find_children("*", "WorldEnvironment", true, false):
 			env = (c as WorldEnvironment).environment
 			break
+	if far <= 0.0:
+		# Ultra (the whole world): put back the far view and the haze this world started with.
+		if not _far0.is_empty():
+			_cam.far = float(_far0["far"])
+			if env != null:
+				env.fog_enabled = bool(_far0["on"])
+				env.fog_mode = int(_far0["mode"])
+				env.fog_density = float(_far0["density"])
+				env.fog_sky_affect = float(_far0["sky"])
+			_far0 = {}
+		return
+	if _far0.is_empty():
+		_far0 = {"far": _cam.far, "on": env.fog_enabled if env else false, "mode": env.fog_mode if env else 0,
+			"density": env.fog_density if env else 0.0, "sky": env.fog_sky_affect if env else 1.0}
+	_cam.far = far
 	if env == null:
 		return
 	env.fog_enabled = true
@@ -98,6 +114,8 @@ func _phone_far() -> void:
 	env.fog_depth_curve = 1.0
 	env.fog_density = 1.0
 	env.fog_sky_affect = 0.0
+
+var _far0 := {}
 
 
 ## (0.96.8, dev) --build-laps: how long each part of building a world took.
@@ -2598,6 +2616,13 @@ func _build_ui() -> void:
 	_map_full.offset_bottom = -70
 	_map_full.visible = false
 	_ui.add_child(_map_full)
+	if Device.mobile():
+		# (0.97.1) No M or Esc on a phone: a tap on the big map closes it (as it says on it).
+		_map_full.mouse_filter = Control.MOUSE_FILTER_STOP
+		_map_full.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and _map_full.visible:
+				_toggle_map()
+				get_viewport().set_input_as_handled())
 	_refresh_map_people()
 	_fader = ColorRect.new()
 	_fader.color = Color(0, 0, 0, 0)

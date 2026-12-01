@@ -216,6 +216,13 @@ func _free_list_step(delta: float) -> void:
 		_list_box.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.042, 0.0676, 0.145, 0.88), 16, Color(UITheme.GOLD, 0.6)))
 		_list_box.position = Vector2(30, 232)
 		_list_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if Device.mobile():
+			# (0.97.1) No Tab on a phone: a tap on the list opens it or puts it away.
+			_list_box.mouse_filter = Control.MOUSE_FILTER_STOP
+			_list_box.gui_input.connect(func(ev):
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+					_flip_list()
+					_list_box.accept_event())
 		_hud.add_child(_list_box)
 		var gm := MarginContainer.new()
 		for side in ["left", "right"]:
@@ -247,7 +254,7 @@ func _free_list_step(delta: float) -> void:
 	if sig == _list_sig or rows.is_empty():
 		return
 	_list_sig = sig
-	var key_name := "R3" if Pad.connected else "Tab"
+	var key_name := "R3" if Pad.connected else (Loc.t("Tap") if TouchPad.touching() else "Tab")
 	# Two forms (0.64.2): open, with everything on it, or put away as one small line that only says how
 	# many there are. Tab / R3 goes from one to the other, with one thing on the list or with ten, and
 	# the game remembers which you left it in.
@@ -275,6 +282,15 @@ func _free_list_step(delta: float) -> void:
 var _bar_btns: Array = []
 
 
+## The list on the left: open with everything on it, or put away as one small line.
+func _flip_list() -> void:
+	list_small = not list_small
+	Settings.roam_list_small = list_small
+	Settings.save_settings()
+	_list_tick = 0.0
+	Sfx.play("click", -10.0)
+
+
 func _relabel_bar() -> void:
 	for e in _bar_btns:
 		if is_instance_valid(e[0]):
@@ -291,11 +307,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _list_box != null and _list_box.visible and ((event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) \
 			or (event is InputEventJoypadButton and event.pressed and Pad.b(event) == JOY_BUTTON_RIGHT_STICK)):
-		list_small = not list_small
-		Settings.roam_list_small = list_small
-		Settings.save_settings()
-		_list_tick = 0.0
-		Sfx.play("click", -10.0)
+		_flip_list()
 		get_viewport().set_input_as_handled()
 		return
 	var pad: bool = event is InputEventJoypadButton and event.pressed

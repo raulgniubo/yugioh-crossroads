@@ -45,6 +45,12 @@ static func _card(p: SidePanel, title: String, glyph: String, tint: Color, sub :
 
 
 ## A setting: its name and a short word on what it does on the left, the control on the right.
+const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures keep the sharpness the game started with."
+const RESTART_TOAST := "Close the game and open it again to see this level in full."
+const ENGINE_HINT := "How the phone's graphics chip is asked to draw. Vulkan is the standard. OpenGL is simpler and on some phones it runs smoother: if the game feels slow, try it. Now in use: %s."
+const ENGINE_NOTE := "The new engine is used from the next start: close the game and open it again."
+
+
 static func _row(v: VBoxContainer, title: String, hint: String, control: Control) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
@@ -199,6 +205,7 @@ static func open(parent: Node) -> SidePanel:
 	fps.button_pressed = Settings.show_fps
 	fps.toggled.connect(func(on):
 		Settings.show_fps = on
+		StartLog.say("setting: show FPS %s" % ("on" if on else "off"))
 		Settings.save_settings())
 	_row(disp, "Show FPS", "A frame counter in the corner. Press F3 any time for the full readout: where the time goes.", fps)
 	var hold := CheckButton.new()
@@ -399,7 +406,7 @@ static func open(parent: Node) -> SidePanel:
 	ml.toggled.connect(func(on):
 		Settings.mouse_look = on
 		Settings.save_settings())
-	_row(ctl, "Mouse turns the camera", "While you walk in the worlds the camera follows the mouse and the pointer hides (hold Alt for it). Off: hold the right button and drag.", ml)
+	if not Device.mobile(): _row(ctl, "Mouse turns the camera", "While you walk in the worlds the camera follows the mouse and the pointer hides (hold Alt for it). Off: hold the right button and drag.", ml)
 	_row(ctl, "Mouse camera speed", "How fast the mouse turns the camera in the worlds.", _pad_slider(Settings.mouse_sens, func(v): Settings.mouse_sens = v))
 	var mi := CheckButton.new()
 	mi.button_pressed = Settings.mouse_invert
@@ -735,10 +742,27 @@ static func _graphics_card(p: SidePanel) -> void:
 		for i in Settings.MOBILE_LEVEL_NAMES.size():
 			lv.add_item(Loc.t(Settings.MOBILE_LEVEL_NAMES[i]), i)
 		lv.select(maxi(Settings.mobile_level, 0))
+		# (0.97.1) Part of a level only shows after the game is opened again: say so, plainly, on
+		# the screen and in a toast, for as long as the level differs from the one it started with.
+		var note := PanelContainer.new()
+		var nsb := UITheme.panel_box(Color(1.0, 0.71, 0.18, 0.14), 12, Color(1.0, 0.71, 0.18, 0.55))
+		nsb.content_margin_left = 20
+		nsb.content_margin_right = 18
+		nsb.content_margin_top = 10
+		nsb.content_margin_bottom = 10
+		note.add_theme_stylebox_override("panel", nsb)
+		var nl := UITheme.label("⟳  " + Loc.t(RESTART_NOTE), 20, UITheme.ACCENT, UITheme.semi_font())
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.add_child(nl)
+		note.visible = Settings.mobile_level != Settings.level_at_start
 		lv.item_selected.connect(func(i):
 			Settings.set_mobile_level(i)
-			Settings.save_settings())
-		_row(g, "Graphics", "From Very Low (the smoothest and coolest, the plainest look, the nearest view) to Ultra (shadows, glow, the sharpest pictures and the whole world, for the newest phones and tablets). Lower levels also use less battery. The pictures' size changes the next time you open the game, the view the next time you go somewhere.", lv)
+			Settings.save_settings()
+			note.visible = Settings.mobile_level != Settings.level_at_start
+			if note.visible:
+				Router.toast(Loc.t(RESTART_TOAST), 6.0))
+		_row(g, "Graphics", "From Very Low (the smoothest and coolest, the plainest look, the nearest view) to Ultra (shadows, glow, the sharpest pictures and the whole world, for the newest phones and tablets). Lower levels also use less battery. Shadows, glow and the view change right away. The pictures' sharpness only changes after you close the game and open it again.", lv)
+		g.add_child(note)
 		var fr := OptionButton.new()
 		var fps_list: Array = Settings.mobile_fps_choices()
 		for i in fps_list.size():
@@ -756,6 +780,31 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.set_mobile_res(i)
 			Settings.save_settings())
 		_row(g, "3D resolution", "How sharp the 3D picture is, on its own. 720p looks right on a phone (as on a handheld console) and is much lighter; Native is the screen's full sharpness.", rs)
+		if OS.get_name() == "Android" or "--engine-row" in OS.get_cmdline_user_args():
+			# (0.97.1) Vulkan or OpenGL. Picked as the game starts, so it says plainly that it
+			# needs the game opened again, for as long as the pick differs from what is running.
+			var en := OptionButton.new()
+			en.add_item(Loc.t("Vulkan (standard)"), 0)
+			en.add_item(Loc.t("OpenGL (simpler)"), 1)
+			en.select(1 if Settings.engine_gl_picked() else 0)
+			var enote := PanelContainer.new()
+			var esb := UITheme.panel_box(Color(1.0, 0.71, 0.18, 0.14), 12, Color(1.0, 0.71, 0.18, 0.55))
+			esb.content_margin_left = 20
+			esb.content_margin_right = 18
+			esb.content_margin_top = 10
+			esb.content_margin_bottom = 10
+			enote.add_theme_stylebox_override("panel", esb)
+			var enl := UITheme.label("⟳  " + Loc.t(ENGINE_NOTE), 20, UITheme.ACCENT, UITheme.semi_font())
+			enl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			enote.add_child(enl)
+			enote.visible = Settings.engine_gl_picked() != Settings.engine_gl_now()
+			en.item_selected.connect(func(i):
+				Settings.set_engine_gl(i == 1)
+				enote.visible = Settings.engine_gl_picked() != Settings.engine_gl_now()
+				if enote.visible:
+					Router.toast(Loc.t(ENGINE_NOTE), 6.0))
+			_row(g, "Graphics engine", Loc.t(ENGINE_HINT) % ("OpenGL" if Settings.engine_gl_now() else "Vulkan"), en)
+			g.add_child(enote)
 		_row(g, "Rain", "Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.", _rain_switch())
 		var dc := Button.new()
 		dc.text = Loc.t("Open")
@@ -778,7 +827,7 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.set_gfx_preset(i)
 			Settings.save_settings()
 		refresh.call())
-	_row(g, "Preset", "Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it.", preset)
+	_row(g, "Preset", "Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it. Ground detail and people change the next time a place loads; the rest right away.", preset)
 	var pick := func(key: String, names: Array, title: String, hint: String):
 		var ob := OptionButton.new()
 		for i in names.size():

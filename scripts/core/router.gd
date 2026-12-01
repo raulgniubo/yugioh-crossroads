@@ -27,6 +27,7 @@ var _fade: ColorRect
 var _toast: Label
 var _busy := false
 var _fps: Label
+var _fps_noted := false
 
 
 var _perf_t := 0.0
@@ -62,11 +63,22 @@ func _process(delta: float) -> void:
 		elif not Device.real_mobile():
 			line += "   (F3)"      # (a phone or a tablet has no F3)
 		_fps.text = line
-		if Device.real_mobile():
+		if Device.mobile():
 			# (0.96.4) Clear of the screen's round corners and the notch: on the iPad the counter's
-			# first digit was under the curve.
+			# first digit was under the curve. (0.97.1) And never off the screen: an Android phone
+			# can report its notch oddly, so the counter is kept inside what is shown, whatever
+			# the notch says.
 			var ins := SafeArea.insets()
-			_fps.position = Vector2(12.0 + ins.x + 30.0, 8.0 + ins.y + 14.0)
+			var vis := get_viewport().get_visible_rect()
+			var at := Vector2(12.0 + ins.x + 30.0, 8.0 + ins.y + 14.0)
+			at.x = clampf(at.x, vis.position.x + 8.0, maxf(vis.position.x + 8.0, vis.end.x - _fps.size.x - 8.0))
+			at.y = clampf(at.y, vis.position.y + 8.0, maxf(vis.position.y + 8.0, vis.end.y * 0.5))
+			_fps.position = at
+			if not _fps_noted:
+				_fps_noted = true
+				StartLog._line("FPS counter shown at %s, size %s | screen %s, safe area %s, notch room %s, shown %s" % [
+						str(at), str(_fps.size), str(DisplayServer.screen_get_size()), str(DisplayServer.get_display_safe_area()),
+						str(ins), str(vis)])
 	if _busy_since != 0:
 		_busy_frames -= 1
 		if _busy_frames <= 0:
@@ -80,7 +92,7 @@ func _process(delta: float) -> void:
 	_stall_watch(delta)
 	# (0.92.0) What was slow, kept for the machine it was slow on (see PerfJournal).
 	var scene_now := get_tree().current_scene
-	PerfJournal.frame((str(scene_now.name) + ((" " + str(roam.get("district", ""))) if scene_now.name == &"RoamScene" else "")) if scene_now != null else "start", loading)
+	PerfJournal.frame((str(scene_now.name) + ((" " + str(roam.get("district", ""))) if scene_now.name in [&"RoamScene", &"Roam"] else "")) if scene_now != null else "start", loading)
 	if _frame_log:
 		# (by the clock, not by delta: the engine caps delta, so a 2 second frame read as 130 ms)
 		var now_us := Time.get_ticks_usec()
@@ -242,6 +254,10 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 	layer = 100
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# (0.97.1) Two small nodes that run first and last of each frame's code and physics: the
+	# performance journal tells the game's own time apart from the drawing and the waiting.
+	add_child(_Tick.new(true))
+	add_child(_Tick.new(false))
 	_fade = ColorRect.new()
 	_fade.color = Color(0.01, 0.02, 0.04, 1)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -936,6 +952,8 @@ func _debug_args() -> void:
 				for t in OS.get_cmdline_user_args():
 					if t.begins_with("--tab="):      # dev: open on that tab (3 is Audio)
 						SettingsPanel._tab_at["settings"] = int(t.substr(6))
+					if t == "--new-level":      # dev: as if the level was changed since the game started
+						Settings.level_at_start = (Settings.mobile_level + 1) % Settings.MOBILE_LEVELS.size()
 				menu._on_settings()
 			elif what.begins_with("story"):
 				# --open=story: the story's door. story-load: with its Load screen open.
@@ -1119,7 +1137,7 @@ func go(path: String) -> void:
 		TexFit.new_place()
 		if has_node("/root/Cards"):
 			get_node("/root/Cards").call("trim")      # (0.96.6: the card pictures kept for later, too)
-	StartLog.step("going to " + path.get_file().get_basename())
+	StartLog.step("going to " + path.get_file().get_basename() + _where_word(path))
 	# (0.88.0) Under the loading card the scene is read on another thread while the card keeps
 	# turning. Read here it stopped the card for most of a second (the world's script is 3,000 lines
 	# and brings a hundred others with it). Without a card, or if that fails, it is read the old way.
@@ -1139,7 +1157,7 @@ func go(path: String) -> void:
 	if loading:
 		await _settle()
 	_shown()
-	StartLog.step("shown: " + path.get_file().get_basename())
+	StartLog.step("shown: " + path.get_file().get_basename() + _where_word(path))
 	# The new screen takes clicks straight away; the fade-in is only for the eye.
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
@@ -1664,3 +1682,34 @@ func _clip_scan(top: Node) -> void:
 			found += 1
 			print("CLIPPED %s | %s | %s" % [why, text.replace("\n", " / ").left(80), str(c.get_path()).right(90)])
 	print("CLIP SCAN: %d" % found)
+
+
+## (0.97.1) Which world or duel, for the start log: "roam" alone said nothing of where.
+func _where_word(path: String) -> String:
+	var b := path.get_file().get_basename()
+	if b.begins_with("roam"):
+		return " (%s%s)" % [str(roam.get("district", "?")), ", Academy" if Campus.on else ""]
+	if b.begins_with("duel"):
+		return " (%s)" % str(duel_config.get("opponent_deck", ""))
+	return ""
+
+
+class _Tick:
+	extends Node
+	var first := true
+	func _init(is_first: bool) -> void:
+		first = is_first
+		name = "TickFirst" if is_first else "TickLast"
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		process_priority = -1000000 if is_first else 1000000
+		process_physics_priority = -1000000 if is_first else 1000000
+	func _process(_d: float) -> void:
+		if first:
+			PerfJournal.tick_first()
+		else:
+			PerfJournal.tick_last()
+	func _physics_process(_d: float) -> void:
+		if first:
+			PerfJournal.phys_first()
+		else:
+			PerfJournal.phys_last()

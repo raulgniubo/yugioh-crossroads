@@ -42,6 +42,20 @@ var _asked := {}
 signal _turn_finished
 
 
+## (0.97.1) The aces of both decks: their art is read now, off to one side, so their big scenes
+## do not stop the duel to read it.
+func _warm_shows() -> void:
+	var ids: Array = []
+	for p in 2:
+		for c in state.players[p].deck + state.players[p].extra:
+			var d: Dictionary = c.data
+			if (SummonShow.wants(d) or SummonShow.attack_name(d) != "") and not ids.has(c.id):
+				ids.append(c.id)
+	Cards.warm_art(ids)
+	if Settings.big_shows:
+		SummonShow.warm(self)
+
+
 func _ready() -> void:
 	# Before every duel, the autosave: if anything goes wrong in it, you lose a minute at most.
 	if not _autoplay:
@@ -428,6 +442,7 @@ func _start() -> void:
 	hud.set_phase_buttons("", false, false)
 	hud.set_extra_button(state.players[ME].extra.size(), 0, false)
 	board.set_extra_count(ME, state.players[ME].extra.size(), 0)
+	_warm_shows()
 	board.set_extra_count(AI, state.players[AI].extra.size())
 	if not _opened:
 		board.add_duelists(_me_key, _opp_key)

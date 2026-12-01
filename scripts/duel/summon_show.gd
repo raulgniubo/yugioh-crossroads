@@ -476,6 +476,29 @@ func _build_strike(card: Dictionary, attack: String, mine: bool) -> void:
 
 
 ## Does this monster get an arrival? (Signature cards always; others from Level 7 up.)
+## (0.97.1) The big scene's picture effect, drawn once, tiny and nearly invisible, as the duel
+## opens: the graphics chip prepares it then, not in the middle of the first ace's entrance.
+static func warm(host: Node) -> void:
+	if _art_sh == null:
+		_art_sh = Shader.new()
+		_art_sh.code = ART_GLSL
+	var layer := CanvasLayer.new()
+	layer.layer = 4
+	var r := TextureRect.new()
+	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	r.texture = ImageTexture.create_from_image(img)
+	r.size = Vector2(4, 4)
+	r.position = Vector2(2, 2)
+	r.modulate.a = 0.02
+	var m := ShaderMaterial.new()
+	m.shader = _art_sh
+	r.material = m
+	layer.add_child(r)
+	host.add_child(layer)
+	host.get_tree().create_timer(0.5).timeout.connect(layer.queue_free)
+
+
 static func wants(card: Dictionary) -> bool:
 	return SIGNATURE.has(str(card.get("name", ""))) or int(card.get("level", 0)) >= 7
 

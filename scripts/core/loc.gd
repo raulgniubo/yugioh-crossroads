@@ -23,6 +23,18 @@ static func setup(lang: String) -> void:
 		var world: Dictionary = load("res://scripts/core/es_world.gd").ES
 		for k in world:
 			tr.add_message(k, world[k])
+		# (0.97.1) A phone or a tablet: lines that name keys or the mouse say what to tap instead,
+		# in English (a table of its own) and in Spanish (over the computer's Spanish).
+		if Device.mobile():
+			var en := Translation.new()
+			en.locale = "en"
+			var te := TouchWords.english()
+			for k in te:
+				en.add_message(k, te[k])
+			TranslationServer.add_translation(en)
+			var ts := TouchWords.spanish()
+			for k in ts:
+				tr.add_message(k, ts[k])
 		TranslationServer.add_translation(tr)
 	TranslationServer.set_locale(lang if lang in ["en", "es"] else "en")
 

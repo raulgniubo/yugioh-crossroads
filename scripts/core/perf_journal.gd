@@ -12,7 +12,7 @@ class_name PerfJournal
 
 const SLOW_MS := 70.0          # a frame this long is seen (under 14 a second)
 const GAP_MS := 250.0          # the loading card standing still this long is seen
-const KEEP := 700              # lines kept
+const KEEP := 4000             # lines kept (0.97.1: 700 lost the first ten minutes of a phone's run)
 
 static var _lines: PackedStringArray = []
 static var _notes: PackedStringArray = []      # what took time in this frame, said by whoever did it
@@ -36,6 +36,10 @@ static var _st_worst := 0.0
 static var _st_cpu := 0.0
 static var _st_gpu := 0.0
 static var _st_measuring := false
+static var _st_pipes := 0
+static var _st_code := 0.0
+static var _st_code_worst := 0.0
+static var _st_phys := 0.0
 
 
 ## Whoever does something that can take long says so: it is attached to the frame it fell in.
@@ -53,6 +57,65 @@ static func mark(what: String) -> void:
 static var _marks: Array = []       # [name, frames left]
 
 
+## (0.97.1) Where a frame's time went. Two small nodes run first and last of everything in each
+## frame's code and physics (Router makes them), so a slow frame can say how much was the game's
+## code, how much physics, how much the drawing, and how much was waiting on the graphics chip.
+## Also how many new graphics pipelines (shaders being prepared for the chip, the usual cause of a
+## one-off jerk) and new nodes the frame had. On a phone that is what says what to fix.
+static var _proc_t0 := 0
+static var _proc_ms := 0.0          # the last finished code step
+static var _phys_t0 := 0
+static var _phys_ms := 0.0          # physics steps since the last frame line
+static var _phys_n := 0
+static var _pipes_last := -1
+static var _nodes_last := -1
+
+
+static func tick_first() -> void:
+	_proc_t0 = Time.get_ticks_usec()
+
+
+static func tick_last() -> void:
+	if _proc_t0 != 0:
+		_proc_ms = (Time.get_ticks_usec() - _proc_t0) / 1000.0
+
+
+static func phys_first() -> void:
+	_phys_t0 = Time.get_ticks_usec()
+
+
+static func phys_last() -> void:
+	if _phys_t0 != 0:
+		_phys_ms += (Time.get_ticks_usec() - _phys_t0) / 1000.0
+		_phys_n += 1
+		_phys_t0 = 0
+
+
+static func _pipes() -> int:
+	return int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS) + Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH)
+			+ Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE) + Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)
+			+ Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION))
+
+
+## What one slow frame was made of, in a few words.
+static func _parts(real: float, pipes_new: int, nodes_new: int) -> String:
+	var tree := Engine.get_main_loop() as SceneTree
+	var cpu := 0.0
+	var gpu := 0.0
+	if tree != null:
+		var rid := tree.root.get_viewport_rid()
+		cpu = RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
+		gpu = RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	var rest := real - _proc_ms - _phys_ms - cpu
+	var out := "  [code %.0f, physics %.0f (%d), drawing %.0f, chip %.0f, waiting/other %.0f ms | %d draws" % [_proc_ms, _phys_ms, _phys_n, cpu, gpu, maxf(rest, 0.0),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+	if pipes_new > 0:
+		out += ", %d NEW PIPELINES" % pipes_new
+	if absi(nodes_new) >= 20:
+		out += ", %+d nodes" % nodes_new
+	return out + "]"
+
+
 ## Once a frame (Router).
 static func frame(place: String, loading: bool) -> void:
 	if not on:
@@ -66,17 +129,27 @@ static func frame(place: String, loading: bool) -> void:
 		_since = Time.get_ticks_msec()
 	_frames += 1
 	_stat_frame(real, place)
+	var pipes := _pipes()
+	var pipes_new := pipes - _pipes_last if _pipes_last >= 0 else 0
+	_pipes_last = pipes
+	var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var nodes_new := nodes - _nodes_last if _nodes_last >= 0 else 0
+	_nodes_last = nodes
+	_st_pipes += maxi(pipes_new, 0)
 	for mk in _marks:
 		if _notes.size() < 12 and not _notes.has(str(mk[0])):
 			_notes.append(str(mk[0]))
 	if real > SLOW_MS and _frames > 3:
 		_slow += 1
 		_worst = maxf(_worst, real)
-		_add("%7.1f s  %5.0f ms  %s%s" % [Time.get_ticks_msec() / 1000.0, real, "behind the card" if loading else "IN FRONT OF YOU", ("  :  " + ", ".join(_notes)) if not _notes.is_empty() else ""])
+		_add("%7.1f s  %5.0f ms  %s%s%s" % [Time.get_ticks_msec() / 1000.0, real, "behind the card" if loading else "IN FRONT OF YOU", _parts(real, pipes_new, nodes_new),
+				("  :  " + ", ".join(_notes)) if not _notes.is_empty() else ""])
 	_notes.clear()
 	for mk in _marks:
 		mk[1] = int(mk[1]) - 1
 	_marks = _marks.filter(func(mk): return int(mk[1]) > 0)
+	_phys_ms = 0.0
+	_phys_n = 0
 	# Kept on disk as it goes too (every two minutes, when there is something new: a small file),
 	# so a game that is closed in a way nobody hears about has still written it.
 	if _dirty and Time.get_ticks_msec() - _saved_ms > 120000:
@@ -97,6 +170,9 @@ static func _stat_frame(real: float, place: String) -> void:
 	_st_worst = maxf(_st_worst, real)
 	_st_cpu += RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
 	_st_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_st_code += _proc_ms
+	_st_code_worst = maxf(_st_code_worst, _proc_ms)
+	_st_phys += _phys_ms
 	var now := Time.get_ticks_msec()
 	if now - _st_t < STAT_EVERY_MS or _st_frames < 5:
 		return
@@ -104,9 +180,9 @@ static func _stat_frame(real: float, place: String) -> void:
 	var root: Node = tree.root
 	var scale: float = (root as Viewport).scaling_3d_scale if root is Viewport else 1.0
 	var win := DisplayServer.window_get_size()
-	var line := ("%7.1f s  STATS %s: %.0f fps (frame %.1f ms, worst %.0f) | game code %.1f ms, physics %.1f ms | drawing: processor %.1f ms, graphics chip %.1f ms | %d draw calls, %dk triangles, %d objects | %d nodes | window %dx%d, 3D at %.0f%%" % [
+	var line := ("%7.1f s  STATS %s: %.0f fps (frame %.1f ms, worst %.0f) | game code %.1f ms (worst %.0f), physics %.1f ms | drawing: processor %.1f ms, graphics chip %.1f ms | %d draw calls, %dk triangles, %d objects | %d nodes | window %dx%d, 3D at %.0f%%" % [
 			now / 1000.0, place, 1000.0 / maxf(_st_ms / n, 0.01), _st_ms / n, _st_worst,
-			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			_st_code / n, _st_code_worst, _st_phys / n,
 			_st_cpu / n, _st_gpu / n,
 			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0),
 			int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
@@ -117,6 +193,10 @@ static func _stat_frame(real: float, place: String) -> void:
 			int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)]
 	if Device.real_mobile():
 		line += ", phone free %d MB" % int(Device.free_mb())
+	line += " | %d new pipelines" % _st_pipes
+	var heat := Device.heat_text()
+	if heat != "":
+		line += " | " + heat
 	_add(line)
 	print(line)
 	_st_t = now
@@ -125,6 +205,10 @@ static func _stat_frame(real: float, place: String) -> void:
 	_st_worst = 0.0
 	_st_cpu = 0.0
 	_st_gpu = 0.0
+	_st_code = 0.0
+	_st_code_worst = 0.0
+	_st_phys = 0.0
+	_st_pipes = 0
 
 
 ## The loading card stood still (Router.pulse sees it).

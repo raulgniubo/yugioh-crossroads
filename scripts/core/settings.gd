@@ -163,6 +163,7 @@ func device_lite() -> bool:
 
 
 var mobile_level := -1
+var level_at_start := -1      # (0.97.1) the level this run started with: part of a new one needs a restart
 var _repicked := false
 const REPICK := 3
 const PHONE_RES := 0      # (0.97.0) a phone draws its 3D at 720 lines (FSR brings it up to the screen)
@@ -200,12 +201,17 @@ var mobile_res := 4
 
 func set_mobile_res(i: int) -> void:
 	mobile_res = clampi(i, 0, RES_LINES.size() - 1)
+	StartLog.say("setting: 3D resolution %s" % str(RES_NAMES[mobile_res]))
 	gfx["res"] = mobile_res
 	apply_graphics()
 
 
 func set_mobile_level(i: int) -> void:
 	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
+	if level_at_start < 0:
+		level_at_start = mobile_level
+	else:
+		StartLog.say("setting: graphics level %s (the game started on %s)" % [MOBILE_LEVEL_NAMES[mobile_level], MOBILE_LEVEL_NAMES[clampi(level_at_start, 0, 4)]])
 	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
 	for k in ["far", "pic", "lod", "lite"]:
 		gfx.erase(k)
@@ -216,8 +222,35 @@ func set_mobile_level(i: int) -> void:
 
 
 ## The frame rate the game aims for on a phone or tablet: 30, 60, 90 or 120 (as far as the screen goes).
+## (0.97.1) Android: which graphics engine draws the game. Vulkan is the standard one; OpenGL
+## (Godot's Compatibility renderer) is simpler and, on some phones' graphics chips, faster. The
+## engine is picked before anything of the game runs, so the choice is a small file the engine
+## reads as it starts (project.godot points Android at it): it shows from the next start.
+const ENGINE_FILE := "user://engine.cfg"
+
+
+static func engine_gl_picked() -> bool:
+	return FileAccess.file_exists(ENGINE_FILE)
+
+
+static func engine_gl_now() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+static func set_engine_gl(on: bool) -> void:
+	StartLog.say("setting: graphics engine %s from the next start (now %s)" % ["OpenGL" if on else "Vulkan", "OpenGL" if engine_gl_now() else "Vulkan"])
+	if on:
+		var f := FileAccess.open(ENGINE_FILE, FileAccess.WRITE)
+		if f != null:
+			f.store_string("config_version=5\n\n[rendering]\n\nrenderer/rendering_method.mobile=\"gl_compatibility\"\nrenderer/rendering_method=\"gl_compatibility\"\n")
+			f.close()
+	elif FileAccess.file_exists(ENGINE_FILE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ENGINE_FILE))
+
+
 func set_mobile_fps(f: int) -> void:
 	mobile_fps = f if f in MOBILE_FPS_CHOICES else 60
+	StartLog.say("setting: frame rate %d" % mobile_fps)
 	fps_cap = mobile_fps
 	apply_graphics()
 	apply_fps()

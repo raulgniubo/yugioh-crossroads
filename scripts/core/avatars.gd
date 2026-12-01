@@ -2238,11 +2238,24 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 		# (a file that was replaced while the game runs is read again)
 		_tpl_drop(tk)
 		var t0 := Time.get_ticks_usec()
-		var g := made if made != null else _load_glb(path, 2048 if sharp else 1024)
+		var cap := TexFit.people_cap(2048 if sharp else 1024)
+		var kept_stamp := _kept_stamp(key, path, sharp, cap) if Device.mobile() else ""
+		var g: Node = _kept_read(tk, kept_stamp) if kept_stamp != "" else null
+		if g != null:
+			# (0.97.1) A phone or a tablet: the finished model from the last time, saved as it was.
+			if made != null:
+				made.free()
+			t = {"node": g, "stamp": stamp, "mb": _weight_mb(g)}
+			PerfJournal.note("model %s from the saved copy" % path.get_file(), (Time.get_ticks_usec() - t0) / 1000.0)
+			_tpl[tk] = t
+			t["used"] = Time.get_ticks_msec()
+			_tpl_trim()
+			return t
+		g = made if made != null else _load_glb(path, 2048 if sharp else 1024)
 		if g == null:
 			return {}
 		var t1 := Time.get_ticks_usec()
-		_fit_textures(g, TexFit.people_cap(2048 if sharp else 1024))      # (a net: they were sized as the file was read)
+		_fit_textures(g, cap)      # (a net: they were sized as the file was read)
 		var t2 := Time.get_ticks_usec()
 		g = _merge_clip_files(key, path, g)
 		_borrow_clips(g, path)
@@ -2252,6 +2265,8 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 		t = {"node": g, "stamp": stamp, "mb": _weight_mb(g)}
 		PerfJournal.note("model %s built" % path.get_file(), (t1 - t0) / 1000.0)
 		PerfJournal.note("model %s motions" % path.get_file(), (Time.get_ticks_usec() - t2) / 1000.0)
+		if kept_stamp != "":
+			_kept_write(tk, kept_stamp, g)
 		if _laps:
 			print("MODEL %s%s: read+build %.0f ms, textures %.0f ms, motions %.0f ms, %.0f MB kept" % [path.get_file(), " (sharp)" if sharp else "",
 					(t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (Time.get_ticks_usec() - t2) / 1000.0, float(t["mb"])])
@@ -2260,6 +2275,63 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 		_tpl_trim()
 	t["used"] = Time.get_ticks_msec()
 	return t
+
+
+# ---- (0.97.1) phones and tablets: a finished dropped-in model is saved once
+# Reading a model file, sizing its pictures and fitting its motions took the S22 from half a second
+# to eight seconds a person (shark.glb: 3 s to read, 2.5 s for the motions), and it was done again
+# on every visit to a world. The finished model is now saved in the game's own folder the first
+# time; later it is loaded as it is. A changed file, motion file, picture size or game version
+# makes it again. Computers keep reading the files as before.
+const KEPT_DIR := "user://models_small"
+
+
+func _kept_stamp(key: String, path: String, sharp: bool, cap: int) -> String:
+	var bits: Array = [path, FileAccess.get_modified_time(path), int(sharp), cap, str(ProjectSettings.get_setting("application/config/version", ""))]
+	var dir := DirAccess.open(path.get_base_dir())
+	if dir != null:
+		var extras: Array = []
+		for f in dir.get_files():
+			var lf := f.to_lower()
+			if lf.begins_with(key.to_lower() + "_") and lf.ends_with(".glb"):
+				extras.append("%s@%d" % [f, FileAccess.get_modified_time(path.get_base_dir().path_join(f))])
+		extras.sort()
+		bits.append(",".join(extras))
+	return "|".join(bits.map(func(b): return str(b)))
+
+
+func _kept_file(tk: String) -> String:
+	return KEPT_DIR.path_join(tk.md5_text() + ".scn")
+
+
+func _kept_read(tk: String, want: String) -> Node:
+	var file := _kept_file(tk)
+	if not FileAccess.file_exists(file) or FileAccess.get_file_as_string(file + ".txt") != want:
+		return null
+	var ps = ResourceLoader.load(file, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE)
+	if not (ps is PackedScene):
+		return null
+	var n: Node = (ps as PackedScene).instantiate()
+	return n
+
+
+func _kept_write(tk: String, stamp: String, g: Node) -> void:
+	DirAccess.make_dir_recursive_absolute(KEPT_DIR)
+	var stack: Array = g.get_children()
+	while not stack.is_empty():
+		var c: Node = stack.pop_back()
+		c.owner = g
+		stack.append_array(c.get_children())
+	var ps := PackedScene.new()
+	if ps.pack(g) != OK:
+		return
+	var file := _kept_file(tk)
+	if ResourceSaver.save(ps, file, ResourceSaver.FLAG_COMPRESS) != OK:
+		return
+	var f := FileAccess.open(file + ".txt", FileAccess.WRITE)
+	if f != null:
+		f.store_string(stamp)
+		f.close()
 
 
 # A face that will be wanted soon (somebody you are standing next to): its file is read on another

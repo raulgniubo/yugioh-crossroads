@@ -346,6 +346,37 @@ func get_art(id: int) -> Texture2D:
 	return tex
 
 
+## (0.97.1) The pictures a duel's big scenes will need (its aces' art), read on another thread as
+## the duel opens, so a summon or an attack does not stop the game to read a file from disk (Raul
+## saw 60 drop to 35 on an iPad as an ace came in; a phone stops longer). At most a few: the rest
+## are read when they come, as before.
+func warm_art(ids: Array) -> void:
+	var t0 := Time.get_ticks_msec()
+	var n := 0
+	for id in ids:
+		if n >= 10:
+			break
+		id = int(id)
+		if _kept(_art_cache, id) != null or CardData.is_original(id):
+			continue
+		var path := Settings.card_folder.path_join("art/%d.jpg" % id)
+		if not FileAccess.file_exists(path) and CardData.IMAGE_ALT.has(id):
+			path = Settings.card_folder.path_join("art/%d.jpg" % int(CardData.IMAGE_ALT[id]))
+		if not FileAccess.file_exists(path):
+			continue
+		n += 1
+		WorkerThreadPool.add_task(func():
+			var img := _read_image(path)
+			if img != null:
+				_warm_done.call_deferred(id, img))
+	PerfJournal.note("duel: %d ace pictures sent to be read" % n, float(Time.get_ticks_msec() - t0) + 8.0)
+
+
+func _warm_done(id: int, img: Image) -> void:
+	if _kept(_art_cache, id) == null:
+		_keep(_art_cache, id, ImageTexture.create_from_image(img), ART_KEEP)
+
+
 ## The figure of a monster as it stands on the table (its hologram, its arrival). For the cards
 ## of this game that is the painted figure itself, cut out, and Lumen alive for her own card;
 ## for every other card it is the card's art.

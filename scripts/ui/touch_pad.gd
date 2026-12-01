@@ -107,6 +107,7 @@ func _make_buttons() -> void:
 	b.call(Vector2(-560, -110), 44.0, KEY_R, "Events", ["ride"], false, "☰")
 	b.call(Vector2(-660, -110), 44.0, KEY_T, "Garage", ["ride"], false, "⚙")
 	b.call(Vector2(-760, -110), 44.0, KEY_ESCAPE, "Menu", ["ride"], false, "≡")
+	b.call(Vector2(-860, -110), 44.0, KEY_G, "Grand Prix", ["ride"], false, "★")      # (0.97.1: there was no way to enter it by touch)
 	# A story scene
 	b.call(Vector2(-110, 110), 52.0, KEY_TAB, "Skip", ["cut"], false, "»»")
 
@@ -188,7 +189,44 @@ func _set_mode(m: String) -> void:
 
 # ------------------------------------------------------------------ fingers
 
+## (0.97.1) One tap, one click. On the S22 a switch in Settings made its sound but stayed as it
+## was: the tap came in as two presses, so it went on and straight back off. A second press of the
+## left button that comes within a blink of the first, on the same spot, is the same tap and is
+## dropped (with its release). A real double tap is slower than that.
+const SAME_TAP_MS := 110
+const SAME_TAP_PX := 48.0
+var _last_press_t := -100000
+var _last_press_at := Vector2(-9999, -9999)
+var _drop_release := false
+var _taps_logged := 0
+
+
+func _same_tap(event: InputEventMouseButton) -> bool:
+	if event.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	if not event.pressed:
+		if _drop_release:
+			_drop_release = false
+			return true
+		return false
+	var now := Time.get_ticks_msec()
+	var twice := now - _last_press_t < SAME_TAP_MS and event.position.distance_to(_last_press_at) < SAME_TAP_PX
+	if _taps_logged < 16:
+		_taps_logged += 1
+		StartLog._line("tap %d at %.2f s: device %d, at %s, double %s%s" % [_taps_logged, now / 1000.0, event.device,
+				str(event.position.round()), str(event.double_click), "  (the same tap again: dropped)" if twice else ""])
+	if twice:
+		_drop_release = true
+		return true
+	_last_press_t = now
+	_last_press_at = event.position
+	return false
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and _same_tap(event):
+		get_viewport().set_input_as_handled()
+		return
 	# The click Godot makes from the first finger comes before the finger itself: claimed here
 	# when it lands on the stick or a button, so it never reaches what is under them.
 	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:

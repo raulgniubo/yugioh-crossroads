@@ -53,6 +53,10 @@ static func begin() -> void:
 	_f.store_line("pictures sized for this device: %s (places %d, people %d)" % ["yes" if TexFit.on() else "no (as on a computer)", TexFit._cap_places, TexFit._cap_people])
 	_f.store_line("level %s, 3D resolution %s, view %d m, %s, at most %d catch-up steps" % [Settings.gfx_preset_name(), str(Settings.RES_NAMES[clampi(Settings.mobile_res, 0, Settings.RES_NAMES.size() - 1)]),
 			int(Settings.view_far()), "phone" if Device.phone() else ("tablet" if Device.mobile() else "computer"), Engine.max_physics_steps_per_frame])
+	var pads: Array = []
+	for d in Input.get_connected_joypads():
+		pads.append(Input.get_joy_name(d))
+	_f.store_line("controllers the system reports: %s" % (", ".join(pads) if not pads.is_empty() else "none"))
 	if failed_before:
 		_f.store_line("THE START BEFORE THIS ONE DID NOT REACH THE MENU: the opening is left out this time.")
 	_f.store_line("")
@@ -90,14 +94,23 @@ static func _last_exits() -> void:
 		return
 	var n := int(list.size())
 	_line("how the last %d runs ended (newest first):" % n)
-	for i in n:
-		var e = list.get(i)
+	# (0.97.1) The S22's log had the heading and nothing under it: the list's own get() is also
+	# the name of an engine call. Its items are taken as a plain array instead.
+	var items: Array = []
+	var arr = list.toArray()
+	if arr is Array:
+		items = arr
+	var shown := 0
+	for e in items:
 		if e == null:
 			continue
+		shown += 1
 		var reason := int(e.getReason())
 		_line("   %s UTC  %s  [%s]  it was %s, holding %d MB" % [Time.get_datetime_string_from_unix_time(int(e.getTimestamp()) / 1000, true),
 				str(EXIT_REASONS.get(reason, "reason %d" % reason)), str(e.getDescription()),
 				"on screen" if int(e.getImportance()) <= 200 else "in the background", int(e.getRss()) / 1024])
+	if shown == 0 and n > 0:
+		_line("   (the system has them, but they could not be read: %s)" % type_string(typeof(arr)))
 
 
 static func _line(text: String) -> void:
@@ -105,6 +118,11 @@ static func _line(text: String) -> void:
 		return
 	_f.store_line(text)
 	_f.flush()
+
+
+## (0.97.1) A line of its own, with the time: a setting changed, something the game noticed.
+static func say(what: String) -> void:
+	_line("%7.1f s  %s" % [Time.get_ticks_msec() / 1000.0, what])
 
 
 ## One line: when, what, and the memory. Saved at once.
@@ -115,6 +133,9 @@ static func step(what: String) -> void:
 			Time.get_ticks_msec() / 1000.0, what, int(Device.game_mb()),
 			int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
 			int(Device.free_mb()), TexFit.made, TexFit.read])
+	var heat := Device.heat_text()
+	if heat != "":
+		_f.store_line("            " + heat)
 	_f.flush()
 
 

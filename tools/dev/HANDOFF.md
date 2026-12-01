@@ -2748,3 +2748,46 @@ untouched (everything behind `Device.mobile()` / `TexFit.on()` / `Settings.devic
 - Dev: `--build-laps` (world build steps), `--roam-stroll`, `PerfPass.arena_left` in --census-after.
 - Not seen on a phone yet. Godot caps process time with physics steps: on llvmpipe (3 fps) game time runs at a
   tenth, so screenshot timers take long; use --write-movie --fixed-fps for films.
+
+## 0.97.1 (Dec 1, 2026): S22 logs on 0.97.0, clear restart notices, no keys on touch, much more logging
+
+From the brother's 0.97.0 logs (Very Low, Vulkan): worlds at 4-13 fps, frames of 100-600 ms, the chip
+reporting 17-30 ms; 900 MB of pictures; loading cards standing still for seconds (shark.glb: 3 s to
+read, 2.5 s for its motions, every visit); Settings switches that click but do not change.
+
+- Settings (devices): a level that differs from the one the game started with shows an amber strip
+  under Graphics ("close the game and open it again...") and a toast (`SettingsPanel.RESTART_NOTE`,
+  `Settings.level_at_start`). The view distance now changes live (`roam_scene._phone_far` listens to
+  `gfx_changed`; Ultra restores the world's own fog from `_far0`). Computer preset hint says ground
+  detail and people wait for the next place.
+- Touch wording: `scripts/core/touch_words.gd` holds [computer line, touch line, its Spanish]. Loc
+  adds an "en" Translation and overrides the Spanish on a device only, so every screen that shows
+  one of those lines says "tap ..." (F3, Esc, Enter, click, press G, etc. gone). Card album / card
+  list key lists hidden on touch, the big map closes on a tap, the quest list toggles on a tap,
+  the mouse-camera switch hidden. New touch button on the highway: Grand Prix (G).
+- Switches on Android: one tap arrived as two presses (toggle on, toggle off). `TouchPad._same_tap`
+  drops a second left press within 110 ms and 48 px (and its release). Not reproduced here: the
+  start log records the first 16 taps (device id, position, dropped or not) to confirm.
+- FPS counter: kept inside the visible rect on devices; its position, the safe area and the screen
+  are written once to the start log.
+- Android graphics engine choice: project.godot has `application/config/project_settings_override.android
+  = "user://engine.cfg"`; Settings > Graphics > Graphics engine writes/removes that file
+  (`rendering_method.mobile = "gl_compatibility"`). Takes effect next start (amber note + toast).
+  Checked on Linux with a `.linuxbsd` copy of the same mechanism: the renderer switches. The perf
+  journal goes to performance_opengl3.txt under OpenGL, so both runs can be compared.
+- Dropped-in character models are saved once finished (`Avatars._kept_write`, user://models_small,
+  .scn + a .txt stamp of file times, motion files, picture size and game version) and loaded from
+  there on later visits on devices. Computers unchanged.
+- Duel: the aces' art (SummonShow.wants / attack_name) is read on a worker thread as the duel opens
+  (`Cards.warm_art`), and the ace scene's shader is drawn once, tiny (`SummonShow.warm`).
+- Logs: each slow frame now says `[code, physics (steps), drawing, chip, waiting/other | draws, NEW
+  PIPELINES, +nodes]` (two `Router._Tick` nodes at priority ±1e6 time the code and physics).
+  STATS lines: real per-frame code time (the old "game code" was the engine's worst-in-a-second
+  process time, which includes waiting on the renderer), new pipelines, and on Android the phone's
+  heat (PowerManager.getCurrentThermalStatus), battery saver and battery. Journal keeps 4000 lines.
+  Start log: controllers the system reports, every settings change (`StartLog.say`), the world or
+  duel opponent on each step, heat on each step, and the exit-reason list read via toArray() (the
+  0.97.0 list's get() clashed with Object.get and printed nothing).
+
+Not checked on a device: all of the above. Next logs should say whether the S22 is held by the
+chip (then OpenGL vs Vulkan decides), by heat, or by the code.

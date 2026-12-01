@@ -13451,6 +13451,16 @@ func _test_096() -> void:
 	# ---- (0.97.0) a computer is untouched by the device levels
 	check(Settings.view_far() == 0.0 and Settings.device_lod() == 0.0 and not Settings.device_lite(), "a computer draws its worlds as far as they go, in full")
 	check(Engine.max_physics_steps_per_frame == 8, "a computer catches up as many steps as the engine likes")
+	# ---- (0.97.1) a level picked on a device says when it needs the game opened again
+	check(EsStrings.ES.has(SettingsPanel.RESTART_NOTE) and EsStrings.ES.has(SettingsPanel.RESTART_TOAST), "the 'close the game and open it again' notice has its Spanish")
+	# ---- (0.97.1) no keys or mouse named on a phone; a computer keeps its own lines
+	var tw_ok := true
+	for l in TouchWords.LINES:
+		if (l as Array).size() != 3 or str(l[1]) == "" or str(l[2]) == "" or str(l[0]).count("%") != str(l[1]).count("%") or str(l[0]).count("%") != str(l[2]).count("%"):
+			tw_ok = false
+			print("TOUCH LINE: ", l)
+	check(tw_ok, "every touch line has its English and Spanish, with the same blanks")
+	check(Loc.t("A frame counter in the corner. Press F3 any time for the full readout: where the time goes.").contains("F3"), "a computer still says F3")
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers

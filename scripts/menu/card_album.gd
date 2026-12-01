@@ -910,6 +910,7 @@ func _cycle_filter() -> void:
 func _relabel_hint() -> void:
 	if not is_instance_valid(_hint):
 		return
+	_hint.visible = not TouchPad.touching()      # (0.97.1) fingers: no keys to list
 	if Pad.connected:
 		_hint.text = Loc.t("%s move     %s / %s turn the page     %s / %s change set     %s show: all, owned, missing     %s where to find it     %s close") % [
 			Pad.g("D-pad ↑").replace(" ↑", ""), Pad.g("LB"), Pad.g("RB"), Pad.g("LT"), Pad.g("RT"), Pad.g("X"), Pad.g("A"), Pad.g("B")]

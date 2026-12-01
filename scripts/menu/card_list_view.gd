@@ -88,6 +88,7 @@ func _ready() -> void:
 	row.add_child(_detail_column(col))
 	var hints := UITheme.label(Loc.t("Arrows  move     F / Y  have or missing     R / X  rarity     LB / RB  page     Esc / B  close"), 16, UITheme.TEXT_DIM)
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hints.visible = not Device.mobile() or Pad.connected      # (0.97.1) fingers: no keys to list
 	outer.add_child(hints)
 	_apply_filters()
 	modulate.a = 0.0

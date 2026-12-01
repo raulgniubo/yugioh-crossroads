@@ -162,13 +162,18 @@ static func own_touch(e: InputEvent) -> bool:
 
 
 static var _java_ok := 1
+static var _fr_c = null
+static var _br_c = null
 
 
 static func _java_proc_kb(what: String, file: String) -> float:
 	if _java_ok == 0:
 		return 0.0
-	var fr_c = JavaClassWrapper.wrap("java.io.FileReader")
-	var br_c = JavaClassWrapper.wrap("java.io.BufferedReader")
+	if _fr_c == null:
+		_fr_c = JavaClassWrapper.wrap("java.io.FileReader")      # (wrapped once: it looks the whole class up)
+		_br_c = JavaClassWrapper.wrap("java.io.BufferedReader")
+	var fr_c = _fr_c
+	var br_c = _br_c
 	if fr_c == null or br_c == null:
 		_java_ok = 0
 		return 0.0
@@ -191,3 +196,38 @@ static func _java_proc_kb(what: String, file: String) -> float:
 			break
 	br.close()
 	return out
+
+
+## (0.97.1) Android: how hot the phone says it is, the battery saver, and the battery, in a few
+## words for the logs ("" elsewhere). A phone that heats up slows its own chips down, and the
+## battery saver holds the processor back: both make the game slow without the game changing.
+const HEAT_WORDS := ["cool", "warm (light)", "HOT (moderate: chips slowed)", "VERY HOT (severe: chips slowed a lot)", "CRITICAL", "EMERGENCY", "SHUTTING DOWN"]
+static var _power = null
+static var _battery = null
+static var _heat_tried := false
+
+
+static func heat_text() -> String:
+	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
+		return ""
+	if not _heat_tried:
+		_heat_tried = true
+		var rt = Engine.get_singleton("AndroidRuntime")
+		var act = rt.getActivity() if rt != null else null
+		if act != null:
+			_power = act.getSystemService("power")
+			_battery = act.getSystemService("batterymanager")
+	var bits: Array = []
+	if _power != null:
+		var st = _power.getCurrentThermalStatus()
+		if st != null:
+			bits.append("phone heat: %s" % (HEAT_WORDS[clampi(int(st), 0, HEAT_WORDS.size() - 1)]))
+		var saver = _power.isPowerSaveMode()
+		if saver != null and bool(saver):
+			bits.append("BATTERY SAVER ON (slows the game)")
+	if _battery != null:
+		var lv = _battery.getIntProperty(4)       # (BATTERY_PROPERTY_CAPACITY)
+		var ch = _battery.isCharging()
+		if lv != null:
+			bits.append("battery %d%%%s" % [int(lv), " charging" if ch != null and bool(ch) else ""])
+	return ", ".join(bits)
