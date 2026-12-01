@@ -13400,6 +13400,11 @@ func _test_096() -> void:
 	print("FIELD PROPS: %d pieces -> %d" % [all_before, all_after])
 	check(all_after * 2 < all_before, "field props are drawn as far fewer pieces (%d -> %d)" % [all_before, all_after])
 	fb.free()
+	# ---- (0.96.4) a computer keeps the opening's four live worlds; phones and tablets get pictures
+	check(not IntroCinema.light(), "on a computer the opening flies over the four worlds as before")
+	for sh in IntroCinema.SHOTS:
+		if (sh as Dictionary).has("still"):
+			check(((sh as Dictionary)["still"] as Array).size() == 2, "a shot's picture spot is a place and where it looks (%s)" % sh["district"])
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers

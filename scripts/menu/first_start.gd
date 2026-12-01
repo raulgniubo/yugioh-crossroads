@@ -136,7 +136,7 @@ func _ready() -> void:
 	_btn.visible = false
 	_btn.pressed.connect(_answer)
 	add_child(_btn)
-	_skip_l = UITheme.label(Loc.t("Press any key to skip"), 18, Color(1, 1, 1, 0.35))
+	_skip_l = UITheme.label(Loc.t("Tap to skip" if Device.real_mobile() else "Press any key to skip"), 18, Color(1, 1, 1, 0.35))
 	_skip_l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_skip_l.offset_left = -360
 	_skip_l.offset_top = -60

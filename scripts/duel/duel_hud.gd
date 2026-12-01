@@ -1400,7 +1400,10 @@ func inspect(inst, hidden := false) -> void:
 		var is_trap: bool = str(d.get("kind", "")) == "trap"
 		var st_names := {"quick": "Quick-Play Spell", "cont": "Continuous Spell", "field": "Field Spell", "equip": "Equip Spell",
 				"ritual": "Ritual Spell", "ctrap": "Continuous Trap", "counter": "Counter Trap"}
-		_chip(str(st_names.get(SpellRules.kind(inst), "Trap" if is_trap else "Spell")), Color("ff4dd2") if is_trap else Color("2de2a0"))
+		var sk := SpellRules.kind(inst)
+		if is_trap and sk == "cont":
+			sk = "ctrap"      # (0.96.4) a Continuous Trap the rules engine plays read "Continuous Spell"
+		_chip(str(st_names.get(sk, "Trap" if is_trap else "Spell")), Color("ff4dd2") if is_trap else Color("2de2a0"))
 		if speed_need.is_valid() and not is_trap:
 			var need: int = speed_need.call(inst)
 			if need > 0:

@@ -139,7 +139,13 @@ func mobile_suggest() -> int:
 	var gb := Device.memory_gb()
 	if gb <= 0.0:
 		return 1
-	return 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
+	var lv := 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
+	if Device.phone():
+		# (0.96.4) A phone starts on Balanced at most, whatever its memory: in a hand, with no air
+		# around it, it heats up and slows itself down long before a tablet does (a Galaxy S22,
+		# 8 GB, started on Quality). Quality is one tap away in Settings.
+		lv = mini(lv, 1)
+	return lv
 
 
 ## (0.96.1) The 3D resolution on a phone or tablet, apart from the level: the screen's own by

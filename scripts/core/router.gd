@@ -54,9 +54,14 @@ func _process(delta: float) -> void:
 			line += "\nslowest frame %.1f ms   physics %.1f ms   nodes %d" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))]
 			if _click_ms >= 0.0:
 				line += "\nlast click answered in %.0f ms" % _click_ms
-		else:
-			line += "   (F3)"
+		elif not Device.real_mobile():
+			line += "   (F3)"      # (a phone or a tablet has no F3)
 		_fps.text = line
+		if Device.real_mobile():
+			# (0.96.4) Clear of the screen's round corners and the notch: on the iPad the counter's
+			# first digit was under the curve.
+			var ins := SafeArea.insets()
+			_fps.position = Vector2(12.0 + ins.x + 30.0, 8.0 + ins.y + 14.0)
 	if _busy_since != 0:
 		_busy_frames -= 1
 		if _busy_frames <= 0:

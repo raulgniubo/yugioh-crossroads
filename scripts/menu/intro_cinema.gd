@@ -6,15 +6,32 @@ extends Control
 ## is never shown before it has been drawn (an undrawn one is noise on some graphics cards),
 ## and one world fades into the next.
 
-## The camera glides from `from` to `to`, looking at `look` (all around where you arrive).
+## The camera glides from `from` to `to`, looking at `look` (all around where you arrive). `still`:
+## where the picture is taken on phones and tablets, when the flight's start is not clear.
 const SHOTS := [
-	{"district": "domino", "tod": "night", "from": Vector3(-23, 19, 33), "to": Vector3(-3, 12, 20), "look": Vector3(4, 4, -12)},
+	{"district": "domino", "tod": "night", "from": Vector3(-23, 19, 33), "to": Vector3(-3, 12, 20), "look": Vector3(4, 4, -12),
+		"still": [Vector3(-7, 13.5, 23), Vector3(4, 4, -12)]},
 	{"district": "academy", "tod": "day", "from": Vector3(18, 26, 96), "to": Vector3(4, 12, 66), "look": Vector3(0, 8, 10)},
-	{"district": "newdomino", "tod": "night", "from": Vector3(-20, 18, 66), "to": Vector3(-4, 9, 44), "look": Vector3(4, 8, 0)},
+	{"district": "newdomino", "tod": "night", "from": Vector3(-20, 18, 66), "to": Vector3(-4, 9, 44), "look": Vector3(4, 8, 0),
+		"still": [Vector3(0, 42, 96), Vector3(0, 8, 0)]},
 	{"district": "heartland", "tod": "sunset", "from": Vector3(22, 24, 66), "to": Vector3(6, 11, 42), "look": Vector3(-2, 12, 0)},
 ]
 ## Behind the title: Domino City at night again, from high up, drifting slowly.
 const FINALE := {"view": 0, "from": Vector3(-16, 30, 56), "to": Vector3(10, 36, 50), "look": Vector3(0, 9, -14)}
+
+## (0.96.4) On phones and tablets the four worlds are not kept: each is built on its own, a
+## picture of it is taken, and it is thrown away before the next one. The show then glides over
+## the pictures. Four whole worlds at once (each with its own live picture) heated an Android
+## phone until it closed the game right after the language was picked.
+static func light() -> bool:
+	if "--intro-light" in OS.get_cmdline_user_args():
+		return true
+	if "--intro-full" in OS.get_cmdline_user_args():
+		return false
+	return Device.real_mobile()
+
+var _stills: Array[TextureRect] = []      # light: one picture per shot, the last one the finale
+var _still_tw: Tween
 
 var built := false
 var _views: Array[SubViewport] = []
@@ -50,6 +67,9 @@ func _view_size() -> Vector2i:
 ## Build the four worlds and draw each one a few times (the screen is dark while it happens),
 ## so nothing has to be prepared in the middle of the show.
 func build_all() -> void:
+	if light():
+		await _build_stills()
+		return
 	var px := _view_size()
 	for i in SHOTS.size():
 		var s: Dictionary = SHOTS[i]
@@ -125,14 +145,147 @@ func build_all() -> void:
 	built = true
 
 
+## Light: each world built alone, photographed partway along its flight (a little wider than the
+## flight's own lens, so the glide over the picture has room), then freed.
+func _build_stills() -> void:
+	var win := Vector2(DisplayServer.window_get_size())
+	if win.x < 16.0 or win.y < 16.0:
+		win = Vector2(1920, 1080)
+	var k := minf(1.0, 1080.0 / win.y)
+	var px := Vector2i(maxi(320, int(win.x * k)), maxi(180, int(win.y * k)))
+	var fin: TextureRect = null
+	for i in SHOTS.size():
+		var shot: Dictionary = SHOTS[i]
+		var vp := SubViewport.new()
+		vp.own_world_3d = true
+		vp.size = px
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		vp.msaa_3d = Settings.small_view_msaa()
+		vp.audio_listener_enable_3d = false
+		add_child(vp)
+		var d: Dictionary = RoamData.district(str(shot["district"]))
+		var city: CityBuilder
+		match str(d.get("builder", "")):
+			"academy":
+				city = AcademyBuilder.new()
+			"arena":
+				city = ArenaDistrict.new()
+			"newdomino":
+				city = NewDominoBuilder.new()
+			_:
+				city = CityBuilder.new()
+		city.make_solid = false
+		vp.add_child(city)
+		Router.pulse()
+		city.build(FieldThemes.resolve(str(d.get("theme", "battlecity")), ""), str(shot["tod"]))
+		Router.pulse()
+		city.grade(str(shot["district"]))
+		Router.pulse()
+		PerfPass.settle(city)
+		Router.pulse()
+		var cam := Camera3D.new()
+		cam.far = 400.0
+		vp.add_child(cam)
+		cam.current = true
+		var r := await _snap(vp, cam, shot)
+		if r == null:
+			return
+		_stills.append(r)
+		if i == int(FINALE["view"]):
+			fin = await _snap(vp, cam, FINALE)
+			if fin == null:
+				return
+		if "--intro-log" in OS.get_cmdline_user_args():
+			print("INTRO still %d (%s) %s" % [i, shot["district"], px])
+		# The world goes before the next one is built: only one is ever in memory.
+		vp.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_stills.append(fin)
+	move_child(_scrim, -1)
+	built = true
+
+
+## Light: a picture of the world in `vp` from partway along `path`.
+func _snap(vp: SubViewport, cam: Camera3D, path: Dictionary) -> TextureRect:
+	var a: Vector3 = path["from"]
+	var b: Vector3 = path["to"]
+	var look: Vector3 = path["look"]
+	# Near the start of the flight: high up, over everything (lower down, a sign or a highway
+	# can stand right in front of the lens).
+	cam.position = a.lerp(b, 0.15)
+	if path.has("still"):
+		# A spot of its own where the flight's start has something in front of the lens.
+		var st: Array = path["still"]
+		cam.position = st[0]
+		look = st[1]
+	cam.look_at(look)
+	cam.fov = 62.0
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for f in 8:
+		await RenderingServer.frame_post_draw
+		if not is_inside_tree():
+			return null
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var img := vp.get_texture().get_image()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--intro-dump="):
+			# (dev) the pictures, to look at: --intro-dump=<folder>
+			img.save_png(arg.trim_prefix("--intro-dump=").path_join("still_%d.png" % Time.get_ticks_usec()))
+	var r := TextureRect.new()
+	r.texture = ImageTexture.create_from_image(img)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.visible = false
+	add_child(r)
+	return r
+
+
+## Light: the picture `i` fades in and the camera seems to glide on into it.
+func _still(i: int, seconds: float, fade: float, finale_drift := false) -> void:
+	if not built or i < 0 or i >= _stills.size():
+		return
+	var r := _stills[i]
+	move_child(r, -1)
+	move_child(_scrim, -1)
+	r.pivot_offset = size * 0.5
+	r.visible = true
+	r.modulate.a = 0.0
+	r.scale = Vector2.ONE * 1.02
+	r.position = Vector2.ZERO
+	if _still_tw:
+		_still_tw.kill()
+	_still_tw = create_tween().set_parallel()
+	_still_tw.tween_property(r, "modulate:a", 1.0, fade)
+	var drift := Vector2(-1.0 if i % 2 == 0 else 1.0, -0.4) * size.x * (0.01 if finale_drift else 0.025)
+	_still_tw.tween_property(r, "scale", Vector2.ONE * (1.06 if finale_drift else 1.16), seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_still_tw.tween_property(r, "position", drift, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var keep := r
+	create_tween().tween_interval(fade + 0.05).finished.connect(func():
+		for o in _stills:
+			if o != keep and is_instance_valid(o):
+				o.visible = false)
+
+
 ## Fade to world `i` and fly over it for `seconds`.
 func show_shot(i: int, seconds: float, fade := 0.4) -> void:
+	if light():
+		_still(i, seconds, fade)
+		return
 	if i >= 0 and i < SHOTS.size():
 		_cut(i, SHOTS[i], seconds, fade, true)
 
 
 ## The picture behind the title: the city from high up, dimmed, drifting slowly.
 func finale(fade := 1.2) -> void:
+	if light():
+		_still(_stills.size() - 1, 40.0, fade, true)
+		dim(0.74, fade)
+		return
 	_cut(int(FINALE["view"]), FINALE, 40.0, fade, false)
 	dim(0.74, fade)
 
@@ -178,6 +331,8 @@ func _off(k: int) -> void:
 
 ## Hold the picture as it is (it stays on screen, nothing is drawn anymore).
 func freeze() -> void:
+	if _still_tw:
+		_still_tw.kill()
 	for k in _live.keys():
 		_views[int(k)].render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_views[int(k)].process_mode = Node.PROCESS_MODE_DISABLED
