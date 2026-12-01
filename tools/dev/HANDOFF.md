@@ -2709,3 +2709,17 @@ What changed (all behind `TexFit.on()` / `Device.mobile()` / `IntroCinema.light(
   switched off in turn. Domino: 6.6 ms a frame here, no kind above 0.3 ms.
 - STILL NOT SEEN ON A PHONE: worlds and duels on the S22 (it never got that far). Ask for performance.txt after
   a world and a duel: the STATS lines now carry memory and the phone's free memory.
+
+## 0.96.7 (Dec 1, 2026): Android: why the game starts over after a visit to another app (finding out)
+- On 0.96.6 the S22 plays a whole duel. New report: switch to another app for 3 seconds, come back, and the game
+  starts from the beginning. Not known yet whether the system ends it for memory while it waits or it falls over
+  on the way back. Nothing here reproduces it (no device).
+- `StartLog._last_exits()` (Android, deferred from begin): through the `AndroidRuntime` singleton,
+  `ActivityManager.getHistoricalProcessExitReasons(package, 0, 5)`: reason (EXIT_REASONS: 3 low memory, 4/5 crash,
+  6 ANR, 2 signal, 10 user), description, on screen or background, RSS. Also getMemoryClass / isLowRamDevice.
+  Untested JNI: it is in its own deferred function so a failed call only loses those lines.
+- start_log.txt now also has "PUT AWAY", "CAME BACK", "THE SYSTEM ASKED FOR MEMORY BACK", each with memory.
+- Put away on a phone: Cards.trim(), CityBuilder.forget_models(), TexFit.let_go().
+- Next step depends on the log: LOW_MEMORY / signal in the background -> cut what the game holds (the 264 MB it
+  holds before the menu is mostly card data; graphics 300-550 MB); CRASH_NATIVE on return -> the Vulkan surface
+  coming back (try swapchain_image_count.mobile, or the Compatibility renderer on Android); ANR -> the pause handler.

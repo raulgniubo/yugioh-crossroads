@@ -504,15 +504,25 @@ func _notification(what: int) -> void:
 		# (0.96.0) A phone or a tablet (only they send this): the game was put away, and the system
 		# may end it while it waits, with no word first. Everything saved on the way out is saved
 		# now, and it does not count as a crash if it never comes back.
+		StartLog.step("PUT AWAY (another app)")
 		PerfJournal.save(true)
 		Saves.settle_place()
 		Saves.push_live()
 		Saves.session_end()
+		if TexFit.on():
+			# (0.96.7) A phone: while it waits behind another app the game holds as little as it
+			# can, so the system has less reason to end it. What is let go is read again when asked.
+			Cards.trim()
+			CityBuilder.forget_models()
+			TexFit.let_go()
+			StartLog.step("put away: let go of what it can")
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		StartLog.step("CAME BACK")
 		Saves.mark_running()
 	elif what == NOTIFICATION_OS_MEMORY_WARNING:
 		# (0.96.0) The system is short of memory: let go of what loads again by itself.
 		Cards.trim()
+		StartLog.step("THE SYSTEM ASKED FOR MEMORY BACK")
 		print("MEMORY the system asked for memory back: card pictures let go")
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# (0.96.0) Android's Back: whatever Esc does on that screen (close a panel, open the menu).

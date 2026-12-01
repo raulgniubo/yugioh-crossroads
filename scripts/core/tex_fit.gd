@@ -224,3 +224,11 @@ static func new_place() -> void:
 		return
 	_seen.clear()
 	tidy()
+
+
+## Everything held only for later is dropped (the game was put away behind another app).
+static func let_go() -> void:
+	if _on != 1:
+		return
+	_kept.clear()
+	save_index()

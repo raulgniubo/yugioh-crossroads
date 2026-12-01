@@ -56,6 +56,53 @@ static func begin() -> void:
 	_f.store_line("")
 	_f.flush()
 	step("start")
+	_last_exits.call_deferred()
+
+
+## (0.96.7) Android keeps a note of why each of the game's last runs ended: closed by the player,
+## ended by the system for memory, a crash, not answering... Written here, newest first, so "it
+## starts over when I come back from another app" can be told apart: the system taking the memory
+## back while the game waited, or the game falling over as it came back.
+const EXIT_REASONS := {0: "not known", 1: "the game closed itself", 2: "ended by a signal (often the system wanting memory)",
+	3: "ENDED BY THE SYSTEM: LOW ON MEMORY", 4: "CRASH (game code)", 5: "CRASH (engine or graphics driver)", 6: "NOT ANSWERING (ANR)",
+	7: "could not start", 8: "a permission changed", 9: "used too much (processor or battery)", 10: "closed by the player",
+	11: "stopped by the player", 12: "something it depends on ended", 13: "other", 14: "frozen by the system", 15: "the app's state changed", 16: "the app was updated"}
+
+static func _last_exits() -> void:
+	if _f == null or OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
+		return
+	var rt = Engine.get_singleton("AndroidRuntime")
+	if rt == null:
+		return
+	var act = rt.getActivity()
+	if act == null:
+		return
+	var am = act.getSystemService("activity")
+	if am == null:
+		_line("how the last runs ended: the system would not say")
+		return
+	_line("the system allows the game %s MB (%s MB as a large app); short-of-memory phone: %s" % [str(am.getMemoryClass()), str(am.getLargeMemoryClass()), str(am.isLowRamDevice())])
+	var list = am.getHistoricalProcessExitReasons(str(act.getPackageName()), 0, 5)
+	if list == null:
+		_line("how the last runs ended: no list")
+		return
+	var n := int(list.size())
+	_line("how the last %d runs ended (newest first):" % n)
+	for i in n:
+		var e = list.get(i)
+		if e == null:
+			continue
+		var reason := int(e.getReason())
+		_line("   %s UTC  %s  [%s]  it was %s, holding %d MB" % [Time.get_datetime_string_from_unix_time(int(e.getTimestamp()) / 1000, true),
+				str(EXIT_REASONS.get(reason, "reason %d" % reason)), str(e.getDescription()),
+				"on screen" if int(e.getImportance()) <= 200 else "in the background", int(e.getRss()) / 1024])
+
+
+static func _line(text: String) -> void:
+	if _f == null:
+		return
+	_f.store_line(text)
+	_f.flush()
 
 
 ## One line: when, what, and the memory. Saved at once.
