@@ -5317,6 +5317,7 @@ const ES := {
 	"This is me": "Este soy yo",
 	"Press any key to skip": "Pulsa cualquier tecla para saltar",
 	"Tap to skip": "Toca para saltar",
+	"Made for phones. Battery: the plainest look, the nearest view, 30 frames a second, coolest and longest-lasting. Balanced: plain look, 60 frames a second. Quality: sun shadows, glow, sharper pictures and the farthest view, for the newest phones. The pictures' size changes at the next start, the view the next time you go somewhere.": "Hecho para teléfonos. Batería: el aspecto más sencillo, la vista más corta, 30 cuadros por segundo; el más fresco y el que más dura. Equilibrado: aspecto sencillo, 60 cuadros por segundo. Calidad: sombras del sol, brillo, imágenes más nítidas y la vista más lejana, para los teléfonos más nuevos. El tamaño de las imágenes cambia al volver a abrir el juego; la vista, la próxima vez que vayas a otro lugar.",
 	"Getting the pictures ready for this device. Only the first time, it is quick after that.": "Preparando las imágenes para este dispositivo. Solo la primera vez, después es rápido.",
 	"%s'S DECK": "DECK DE %s",
 	"%s Deck   ·   %d cards: %d monsters, %d Spells, %d Traps   ·   %d in the Extra Deck": "Deck %s   ·   %d cartas: %d monstruos, %d Mágicas, %d Trampas   ·   %d en el Deck Extra",

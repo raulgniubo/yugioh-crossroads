@@ -40,14 +40,34 @@ var places: Array = []        # [kind, position, rotation] of benches, vending m
 var wide := false             # the full city: DominoPlus builds the outer walls
 
 
+## (0.96.8, dev) --build-laps: each part of a city's build.
+var _clap_t := 0
+
+func _clap(what: String) -> void:
+	if not ("--build-laps" in OS.get_cmdline_user_args()):
+		return
+	var now := Time.get_ticks_msec()
+	if _clap_t == 0:
+		_clap_t = now
+	print("BUILDLAP   city %-18s %6d ms" % [what, now - _clap_t])
+	_clap_t = now
+
+
 func build(t: Dictionary, time_of_day: String) -> void:
+	_clap("start")
 	theme = t
 	_build_env()
+	_clap("build_env")
 	_build_ground()
+	_clap("build_ground")
 	_build_buildings()
+	_clap("build_buildings")
 	_build_landmarks()
+	_clap("build_landmarks")
 	_build_street_furniture()
+	_clap("build_street_furniture")
 	_build_traffic()
+	_clap("build_traffic")
 	if wide:
 		DominoPlus.build(self)
 	else:
@@ -147,7 +167,11 @@ float n3(vec3 p) {
 	float b = mix(mix(h3(i + vec3(0.0, 0.0, 1.0)), h3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 1.0)), h3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
 	return mix(a, b, f.z);
 }
+#ifdef PHONE
+float fbm3(vec3 p) { return n3(p * 1.4); }
+#else
 float fbm3(vec3 p) { return n3(p) * 0.5 + n3(p * 2.1) * 0.3 + n3(p * 4.3) * 0.2; }
+#endif
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -273,6 +297,7 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	SPECULAR = 0.3;
+#ifndef PHONE
 	// Relief without needing UVs: tilt the normal by how the height changes across the screen.
 	vec3 dpx = dFdx(VERTEX);
 	vec3 dpy = dFdy(VERTEX);
@@ -284,8 +309,13 @@ void fragment() {
 	vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
 	float fade = clamp(1.0 - length(VERTEX) / 60.0, 0.0, 1.0);
 	NORMAL = normalize(abs(det) * NORMAL - 0.035 * fade * grad);
+#endif
 }
 """
+		if Device.phone():
+			# (0.97.0) A phone: the same surfaces with one layer of grain instead of three and no
+			# relief (this shader covers most of a world, and on a phone every pixel of it counts).
+			_surf_shader.code = _surf_shader.code.replace("shader_type spatial;\n", "shader_type spatial;\n#define PHONE\n")
 	var m := ShaderMaterial.new()
 	m.shader = _surf_shader
 	m.set_shader_parameter("base", c)
@@ -2234,6 +2264,8 @@ func _apply_look(L: Dictionary) -> void:
 	env.ambient_light_energy = float(L["amb"]) * float(fp["amb"]) * (1.0 + float(fp.get("night", 0.0)) * float(L["stars"]))
 	env.fog_light_color = L["fog"]
 	env.fog_density = float(L["fog_d"]) * float(fp["fog"])
+	if env.fog_mode == Environment.FOG_MODE_DEPTH:
+		env.fog_density = 1.0      # (0.97.0: a phone's haze at the end of the world: full by its far end)
 	env.volumetric_fog_albedo = (L["fog"] as Color).lightened(0.4)
 	env.tonemap_exposure = float(L["exposure"]) * float(fp["exp"])
 	env.ambient_light_sky_contribution = float(fp["sky"])

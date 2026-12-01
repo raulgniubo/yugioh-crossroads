@@ -176,26 +176,13 @@ var _bg_vp: SubViewport
 var _bg_box: SubViewportContainer
 
 
-func _build_background() -> void:
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(svc)
-	var vp := SubViewport.new()
-	# (0.96.5) A phone or tablet: its own level's smoothing (4x here was the heaviest picture of the menu).
-	vp.msaa_3d = Settings.small_view_msaa() if Device.mobile() else Viewport.MSAA_4X
-	vp.own_world_3d = true
-	svc.add_child(vp)
-	var bg := Node3D.new()
-	bg.set_script(MenuBackground)
-	vp.add_child(bg)
-	_bg_vp = vp
-	_bg_box = svc
-	# Like a photo focused on the duelists: the city behind them is a little soft, a little
-	# darker and a little less colourful, so the people in front are what you look at.
-	var sh := Shader.new()
-	sh.code = """
+## (0.97.0) Phones and tablets: the city behind the menu is a picture. It is built and shot once
+## (the first time, and when your look changes: you stand in it), kept as a file, and the city
+## is let go: the menu then holds one picture instead of a whole city (170 MB and seconds of
+## building on a Galaxy S22, every time the menu came up).
+var _bg_pic: TextureRect
+var _bg_mat: ShaderMaterial
+const BG_SOFT := """
 shader_type canvas_item;
 uniform float radius = 1.6;
 uniform float dim = 0.72;
@@ -216,15 +203,113 @@ void fragment() {
 	COLOR = vec4(mix(vec3(g), c, sat) * dim, 1.0);
 }
 """
-	var soft := ShaderMaterial.new()
-	soft.shader = sh
-	svc.material = soft
+const BG_FILE := "user://menu_city.pic"
+const BG_SIG := "user://menu_city.txt"
+
+
+func _bg_sig() -> String:
+	return "%s|%s" % [Profile.look_sig(), str(ProjectSettings.get_setting("application/config/version", ""))]
+
+
+func _bg_from_file() -> bool:
+	if not FileAccess.file_exists(BG_FILE) or not FileAccess.file_exists(BG_SIG):
+		return false
+	if FileAccess.get_file_as_string(BG_SIG) != _bg_sig():
+		return false
+	var img := TexFit._read_pic(ProjectSettings.globalize_path(BG_FILE))
+	if img == null:
+		return false
+	_bg_show(ImageTexture.create_from_image(img))
+	return true
+
+
+func _bg_show(tex: Texture2D) -> void:
+	if _bg_pic == null or not is_instance_valid(_bg_pic):
+		_bg_pic = TextureRect.new()
+		_bg_pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_bg_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_bg_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_bg_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bg_pic.material = _bg_soft_material()
+		add_child(_bg_pic)
+		move_child(_bg_pic, 0)
+	_bg_pic.texture = tex
+
+
+## The city is shot: kept, shown as a picture, and let go.
+func _bg_keep_and_drop() -> void:
+	if _bg_vp == null or not is_instance_valid(_bg_vp):
+		return
+	await RenderingServer.frame_post_draw
+	if _bg_vp == null or not is_instance_valid(_bg_vp):
+		return
+	var img := _bg_vp.get_texture().get_image()
+	if img == null or img.is_empty():
+		return
+	TexFit._write_pic(ProjectSettings.globalize_path(BG_FILE), img)
+	var f := FileAccess.open(BG_SIG, FileAccess.WRITE)
+	if f != null:
+		f.store_string(_bg_sig())
+		f.close()
+	_bg_show(ImageTexture.create_from_image(img))
+	_bg_box.queue_free()
+	_bg_box = null
+	_bg_vp = null
+	StartLog.step("menu: the city kept as a picture and let go")
+
+
+func _on_look_changed_mobile() -> void:
+	if FileAccess.get_file_as_string(BG_SIG) == _bg_sig() or (_bg_vp != null and is_instance_valid(_bg_vp)):
+		return
+	_build_background_live()
+
+
+func _build_background() -> void:
+	if Device.mobile():
+		if not Profile.changed.is_connected(_on_look_changed_mobile):
+			Profile.changed.connect(_on_look_changed_mobile)
+		if _bg_from_file():
+			return
+	_build_background_live()
+
+
+func _bg_soft_material() -> ShaderMaterial:
+	if _bg_mat != null:
+		return _bg_mat
+	var sh := Shader.new()
+	sh.code = BG_SOFT
+	_bg_mat = ShaderMaterial.new()
+	_bg_mat.shader = sh
+	return _bg_mat
+
+
+func _build_background_live() -> void:
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(svc)
+	var vp := SubViewport.new()
+	# (0.96.5) A phone or tablet: its own level's smoothing (4x here was the heaviest picture of the menu).
+	vp.msaa_3d = Settings.small_view_msaa() if Device.mobile() else Viewport.MSAA_4X
+	vp.own_world_3d = true
+	svc.add_child(vp)
+	var bg := Node3D.new()
+	bg.set_script(MenuBackground)
+	vp.add_child(bg)
+	_bg_vp = vp
+	_bg_box = svc
+	# Like a photo focused on the duelists: the city behind them is a little soft, a little
+	# darker and a little less colourful, so the people in front are what you look at.
+	svc.material = _bg_soft_material()
 	# The city is a picture, not a place you play in: it is drawn a few times at the full
 	# sharpness of the screen and then held, so the home screen costs next to nothing and never
 	# turns to blocks, whatever the 3D resolution is set to. It stays still (a slow drift looked wrong).
 	_shoot_background()
-	get_viewport().size_changed.connect(_shoot_background)
-	Profile.changed.connect(_shoot_background)
+	if not get_viewport().size_changed.is_connected(_shoot_background):
+		get_viewport().size_changed.connect(_shoot_background)
+	if not Device.mobile() and not Profile.changed.is_connected(_shoot_background):
+		Profile.changed.connect(_shoot_background)
 
 
 var _bg_shots := 0
@@ -244,9 +329,13 @@ func _shoot_background() -> void:
 	for wait: float in [0.0, 0.35, 1.2]:
 		if wait > 0.0:
 			await get_tree().create_timer(wait).timeout
-		if not is_inside_tree() or mine != _bg_shots:
+		if not is_inside_tree() or mine != _bg_shots or _bg_vp == null:
 			return
 		_bg_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if Device.mobile():
+		await get_tree().create_timer(0.3).timeout
+		if is_inside_tree() and mine == _bg_shots:
+			_bg_keep_and_drop()
 
 
 func _build_overlay() -> void:

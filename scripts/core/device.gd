@@ -68,18 +68,27 @@ static func _pretend() -> String:
 
 
 ## The device's memory, in GB (0 when it cannot be told).
+static var _mem_gb := -1.0
+
 static func memory_gb() -> float:
+	if _mem_gb >= 0.0:
+		return _mem_gb
 	var m: Dictionary = OS.get_memory_info()
 	var bytes := float(m.get("physical", 0))
 	if bytes <= 0.0:
 		# (0.96.6) Android answers -1 (a Galaxy S22's start log read "memory -0.0 GB"): the
 		# system's own count, in kB.
 		bytes = meminfo_kb("MemTotal") * 1024.0
-	return bytes / 1073741824.0
+	_mem_gb = bytes / 1073741824.0
+	return _mem_gb
 
 
 ## A line of /proc/meminfo or /proc/self/status (Android, Linux), in kB; 0 where there is none.
+## (0.97.0) On Android the game's own file reading may not open /proc (the S22 read 0): there
+## it is read through Java's own file reader.
 static func meminfo_kb(what: String, file := "/proc/meminfo") -> float:
+	if OS.get_name() == "Android":
+		return _java_proc_kb(what, file)
 	if not FileAccess.file_exists(file):
 		return 0.0
 	var f := FileAccess.open(file, FileAccess.READ)
@@ -150,3 +159,35 @@ static func widen_fov(vfov: float) -> float:
 static func own_touch(e: InputEvent) -> bool:
 	return e is InputEventScreenTouch and e.pressed \
 			and not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true))
+
+
+static var _java_ok := 1
+
+
+static func _java_proc_kb(what: String, file: String) -> float:
+	if _java_ok == 0:
+		return 0.0
+	var fr_c = JavaClassWrapper.wrap("java.io.FileReader")
+	var br_c = JavaClassWrapper.wrap("java.io.BufferedReader")
+	if fr_c == null or br_c == null:
+		_java_ok = 0
+		return 0.0
+	var fr = fr_c.FileReader(file)
+	if fr == null:
+		_java_ok = 0
+		return 0.0
+	var br = br_c.BufferedReader(fr)
+	if br == null:
+		_java_ok = 0
+		return 0.0
+	var out := 0.0
+	for i in 80:
+		var line = br.readLine()
+		if line == null:
+			break
+		var t := str(line)
+		if t.begins_with(what + ":"):
+			out = float(t.trim_prefix(what + ":").strip_edges().get_slice(" ", 0))
+			break
+	br.close()
+	return out

@@ -129,8 +129,32 @@ const MOBILE_LEVELS := [
 	{"res": 4, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
 ]
 const MOBILE_FPS := [30, 60, 60]
+## (0.97.0) Phones get their own three levels, made for a phone the way a phone game is: no sun
+## shadows and no glow below Quality, no smoothing on Battery, the plainer versions of every
+## model and of the ground, fewer people, and a world that ends in haze at `far` metres (a city
+## drawn out to 1.2 km kept a Galaxy S22's graphics chip at 26-44 ms a frame). Tablets keep
+## MOBILE_LEVELS. "pic": the size the models' pictures are held to (places, people).
+const PHONE_LEVELS := [
+	{"res": 3, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512]},
+	{"res": 3, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024]},
+	{"res": 4, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 200.0, "pic": [512, 1024]},
+]
+
+
+## The levels this device picks from.
+func device_levels() -> Array:
+	return PHONE_LEVELS if Device.phone() else MOBILE_LEVELS
+
+
+## How far a world is drawn on this device at this level (0: as far as it goes, computers and tablets).
+func view_far() -> float:
+	if not Device.mobile() or mobile_level < 0:
+		return 0.0
+	return float((device_levels()[mobile_level] as Dictionary).get("far", 0.0))
 var mobile_level := -1
 var _repicked := false
+const REPICK := 2
+const PHONE_RES := 1      # (0.97.0) a phone draws its 3D at 900 lines (FSR brings it up to the screen)
 var auto_throttle := true      # touch screens: the Turbo throttle is held for you (brake to slow)
 
 
@@ -162,7 +186,9 @@ func set_mobile_res(i: int) -> void:
 
 func set_mobile_level(i: int) -> void:
 	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
-	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
+	gfx = (device_levels()[mobile_level] as Dictionary).duplicate()
+	gfx.erase("far")
+	gfx.erase("pic")
 	gfx["res"] = mobile_res
 	gfx_preset = -1
 	fps_cap = MOBILE_FPS[mobile_level]
@@ -605,6 +631,9 @@ func load_settings() -> void:
 			fullscreen = true          # a game starts on the whole screen the first time, not in a small window
 			set_gfx_preset(suggest_preset())
 		if Device.mobile():
+			if Device.phone():
+				mobile_res = PHONE_RES
+				_repicked = true
 			set_mobile_level(mobile_suggest())
 			mouse_look = false
 		return
@@ -698,11 +727,18 @@ func load_settings() -> void:
 		mouse_look = false      # (no pointer to hide on a touch screen: a drag turns the camera)
 		auto_throttle = bool(cfg.get_value("mobile", "auto_throttle", true))
 		rain_fx = bool(cfg.get_value("mobile", "rain_fx", false))
-		mobile_res = clampi(int(cfg.get_value("mobile", "res", 4)), 0, RES_LINES.size() - 1)
+		mobile_res = clampi(int(cfg.get_value("mobile", "res", PHONE_RES if Device.phone() else 4)), 0, RES_LINES.size() - 1)
 		var lv := int(cfg.get_value("mobile", "level", -1))
 		if lv < 0 or (was != "" and was != machine()):
 			first_run_pick = true
 			lv = mobile_suggest()
+			save_settings.call_deferred()
+		elif Device.phone() and int(cfg.get_value("mobile", "repicked", 0)) < REPICK:
+			# (0.97.0) Once, on a phone: the phone levels are new (made for a phone), so the level and
+			# the 3D resolution start again from what this phone is. After this, only by hand.
+			lv = mobile_suggest()
+			mobile_res = PHONE_RES
+			_repicked = true
 			save_settings.call_deferred()
 		elif OS.get_name() == "Android" and lv == 0 and int(cfg.get_value("mobile", "repicked", 0)) < 1:
 			# (0.96.6) Once, on Android: the first builds could not read the phone's memory and
@@ -785,7 +821,7 @@ func save_settings() -> void:
 	if Device.mobile():
 		cfg.set_value("mobile", "level", mobile_level)
 		if _repicked:
-			cfg.set_value("mobile", "repicked", 1)
+			cfg.set_value("mobile", "repicked", REPICK)
 		cfg.set_value("mobile", "rain_fx", rain_fx)
 		cfg.set_value("mobile", "res", mobile_res)
 		cfg.set_value("mobile", "auto_throttle", auto_throttle)

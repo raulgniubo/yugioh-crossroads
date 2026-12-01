@@ -207,6 +207,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _ready() -> void:
+	if Device.mobile():
+		# (0.97.0) A phone that falls behind catches up at most three steps of the world a frame
+		# (full speed down to 20 frames a second). With the engine's eight, one slow frame made the
+		# next ones slower (the S22 spent 60 to 175 ms a frame in them): below 20 the game now
+		# slows down for a moment instead of stuttering more and more.
+		Engine.max_physics_steps_per_frame = 3
 	TexFit.on()
 	StartLog.begin()
 	if Device.mobile():
@@ -563,7 +569,8 @@ func _debug_args() -> void:
 				var sc := get_tree().current_scene
 				if sc != null:
 					PerfPass.census(sc)
-					PerfPass.drawcalls(sc))
+					PerfPass.drawcalls(sc)
+					PerfPass.arena_left(sc))
 		elif a.begins_with("--story="):
 			var parts := a.substr(8).split(":")
 			await get_tree().create_timer(0.5).timeout

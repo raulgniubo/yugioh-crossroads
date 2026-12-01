@@ -77,7 +77,44 @@ var _air := false                 # off the ground (for the landing sound)
 var _rooms := {}                  # rooms you can walk into in this district (door filled in)
 
 
+## (0.97.0) A phone: the world ends at the level's distance, fading into the haze before it,
+## so nothing pops. Computers and tablets: as before (the camera sees 1.2 km).
+func _phone_far() -> void:
+	var far := Settings.view_far()
+	if far <= 0.0 or _cam == null:
+		return
+	_cam.far = far
+	var env: Environment = city.env if city != null and city.get("env") != null else null
+	if env == null:
+		for c in find_children("*", "WorldEnvironment", true, false):
+			env = (c as WorldEnvironment).environment
+			break
+	if env == null:
+		return
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = far * 0.55
+	env.fog_depth_end = far * 0.97
+	env.fog_depth_curve = 1.0
+	env.fog_density = 1.0
+	env.fog_sky_affect = 0.0
+
+
+## (0.96.8, dev) --build-laps: how long each part of building a world took.
+var _lap_t := 0
+
+func _lap(what: String) -> void:
+	if not ("--build-laps" in OS.get_cmdline_user_args()):
+		return
+	var now := Time.get_ticks_msec()
+	if _lap_t == 0:
+		_lap_t = now
+	print("BUILDLAP %-12s %6d ms" % [what, now - _lap_t])
+	_lap_t = now
+
+
 func _ready() -> void:
+	_lap("start")
 	district = RoamData.district(Router.roam.get("district", "domino"))
 	_theme = FieldThemes.resolve(district.get("theme", "battlecity"), "")
 	# (0.72.3) The world is built a slice at a time while the loading card is up, so the card keeps
@@ -104,8 +141,10 @@ func _ready() -> void:
 		Avatars.warm(mk, false)
 	CityBuilder.read_ahead(str(Router.roam.get("district", "domino")))
 	_build_world()
+	_lap("world")
 	await _breath()
 	_build_player()
+	_lap("player")
 	# Where you are, written down as you go (for "Go back to where you were"), and the autosave
 	# every few minutes and as you arrive.
 	var spot := Timer.new()
@@ -121,13 +160,17 @@ func _ready() -> void:
 	var in_story := str(Router.roam.get("story", "")) != ""
 	if not in_story and not _skip("npcs"):
 		await _build_npcs()
+		_lap("npcs")
 	if not _skip("walkers"):
 		await _build_walkers()
+		_lap("walkers")
 	await _breath()
 	await _build_places()
+	_lap("places")
 	await _breath()
 	city.player = _player
 	_build_ui()
+	_lap("ui")
 	Router.pulse()
 	if district.get("builder", "") == "" and _player.position.distance_to(ShopInterior.AT) < 30.0:
 		_set_inside("kame")
@@ -165,10 +208,12 @@ func _ready() -> void:
 		life = WorldLife.new()
 		add_child(life)
 		life.setup(self)
+		_lap("life")
 	if not _skip("weather"):
 		weather = Weather.new()
 		add_child(weather)
 		weather.setup(self)
+		_lap("weather")
 	_update_fill()
 	Router.pulse()
 	if in_story:
@@ -202,6 +247,7 @@ func _ready() -> void:
 			stars = StarLife.new()
 			add_child(stars)
 			stars.setup(self)
+		_lap("stars")
 	if "--wheel-test" in OS.get_cmdline_user_args():
 		_wheel_test.call_deferred()
 	if "--task-check" in OS.get_cmdline_user_args():
@@ -210,6 +256,7 @@ func _ready() -> void:
 	# Everything is built: make it cheap to draw (see PerfPass).
 	await _breath()
 	var saved = (await PerfPass.apply(self, _breath)) if not _skip("perf") else null
+	_lap("perf pass")
 	if "--perf-probe" in OS.get_cmdline_user_args():
 		print("PERFPASS ", saved)
 		PerfPass.census(self)
@@ -748,6 +795,7 @@ func _build_player() -> void:
 	_cam.far = 1200.0
 	_arm.add_child(_cam)
 	_cam.current = true
+	_phone_far()
 
 
 ## The renderer only draws so many lights at once, and it picks them by what the camera
@@ -3227,6 +3275,15 @@ func _debug() -> void:
 			await get_tree().create_timer(0.5).timeout
 			_yaw = PI * 0.8
 			Input.action_press("ui_up")
+		elif a == "--roam-stroll":
+			# (0.97.0, dev) For a film: walk on, turning gently now one way, now the other.
+			await get_tree().create_timer(1.0).timeout
+			Input.action_press("ui_up")
+			var st := 0.0
+			while is_inside_tree():
+				await get_tree().process_frame
+				st += get_process_delta_time()
+				_yaw += sin(st * 0.3) * 0.006
 
 
 ## Dev (--task-check): in a chapter's free stretch, stand at each open task and say which E prompt

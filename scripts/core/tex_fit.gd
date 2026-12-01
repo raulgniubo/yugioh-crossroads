@@ -44,6 +44,11 @@ static func on() -> bool:
 			var gb := Device.memory_gb()
 			if Device.phone():
 				_on = 1
+				# (0.97.0) The phone's level says how small (Battery: 256 / 512).
+				var lv: int = clampi(int(Settings.mobile_level), 0, Settings.PHONE_LEVELS.size() - 1) if Settings.mobile_level >= 0 else 1
+				var pic: Array = Settings.PHONE_LEVELS[lv]["pic"]
+				_cap_places = int(pic[0])
+				_cap_people = int(pic[1])
 			elif gb > 0.0 and gb < 7.0:
 				# A tablet with little memory (a plain iPad has 3 to 6 GB; an iPad Pro, 8 or more,
 				# keeps everything as it is).

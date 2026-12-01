@@ -17,22 +17,38 @@ static func apply(root: Node, breath := Callable()) -> Dictionary:
 	var stats := {"small": 0, "noshadow": 0, "lights": 0, "people": 0}
 	# (Before anything is joined or shared: the pieces are still themselves here.)
 	# (`breath`: the caller's "let the loading card draw a frame", between the big steps)
+	var lt := Time.get_ticks_msec()
+	var laps := "--build-laps" in OS.get_cmdline_user_args()
 	stats["unfight"] = settle(root)
+	if laps:
+		print("BUILDLAP   perf settle (unfight) %6d ms" % (Time.get_ticks_msec() - lt))
+		lt = Time.get_ticks_msec()
 	if breath.is_valid():
 		await breath.call()
 	stats["merged"] = merge_static(root)
+	if laps:
+		print("BUILDLAP   perf merge_static   %6d ms" % (Time.get_ticks_msec() - lt))
+		lt = Time.get_ticks_msec()
 	if breath.is_valid():
 		await breath.call()
 	_one_mat.clear()
 	if not ("--no-share" in OS.get_cmdline_user_args()):      # dev: to measure what sharing saves
 		stats.merge(await share(root, breath))
+	if laps:
+		print("BUILDLAP   perf share          %6d ms" % (Time.get_ticks_msec() - lt))
+		lt = Time.get_ticks_msec()
 	if breath.is_valid():
 		await breath.call()
 	_walk(root, stats, k, false)
+	if laps:
+		print("BUILDLAP   perf walk           %6d ms" % (Time.get_ticks_msec() - lt))
+		lt = Time.get_ticks_msec()
 	if breath.is_valid():
 		await breath.call()
 	if not ("--no-weld" in OS.get_cmdline_user_args()):      # dev: to measure what welding saves
 		stats.merge(await weld(root, breath))
+	if laps:
+		print("BUILDLAP   perf weld           %6d ms" % (Time.get_ticks_msec() - lt))
 	return stats
 
 
@@ -223,10 +239,12 @@ static func _same_look(a: MeshInstance3D, b: MeshInstance3D) -> bool:
 ## in one call (and all of them together in each shadow pass). Nothing looks different.
 static var _shared := {}       # key -> Mesh
 static var _one_mat := {}      # material key -> Material
+static var _key_memo := {}     # instance id -> its key, for one pass
 
 
 static func share(root: Node, breath := Callable()) -> Dictionary:
 	var out := {"shared": 0, "one_mat": 0}
+	_key_memo.clear()
 	var count := 0
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		# (thousands of pieces: the loading card gets its frames in between)
@@ -276,7 +294,11 @@ static func share(root: Node, breath := Callable()) -> Dictionary:
 			key = ""
 		if key == "":
 			# Any other shape: the same shape with the same numbers is still shared, as it is.
-			key = _prim_key(pm)
+			var pid := -pm.get_instance_id()
+			key = _key_memo.get(pid, "")
+			if key == "":
+				key = _prim_key(pm)
+				_key_memo[pid] = key
 			grow = Vector3.ONE
 		if not _shared.has(key):
 			_shared[key] = _unit_mesh(pm, grow)
@@ -340,12 +362,30 @@ static func _prim_key(pm: PrimitiveMesh) -> String:
 ## (lamps at night, traffic lights, screens).
 static func _one_material(mi: MeshInstance3D, out: Dictionary) -> void:
 	var m: Material = mi.material_override
+	if m is ShaderMaterial and Device.mobile() and (m as ShaderMaterial).shader == CityBuilder._surf_shader and CityBuilder._surf_shader != null:
+		# (0.97.0, devices) The world's surface shader: one material per look (color, kind, tile), so
+		# that what shares it can be welded into one piece. Every surf() call made its own.
+		var sm := m as ShaderMaterial
+		var sk := "surf|%s|%d|%.3f" % [str(sm.get_shader_parameter("base")), int(sm.get_shader_parameter("kind")), float(sm.get_shader_parameter("tile"))]
+		if not _one_mat.has(sk) or not is_instance_valid(_one_mat[sk]):
+			_one_mat[sk] = sm
+		elif _one_mat[sk] != sm:
+			mi.material_override = _one_mat[sk]
+			out["one_mat"] += 1
+		return
 	if not (m is StandardMaterial3D) or m.resource_path != "":
 		return
 	var b := m as StandardMaterial3D
 	if b.emission_enabled or b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or b.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or b.has_meta("keep"):
 		return
-	var key := mat_key(b)
+	# (0.96.8) Worked out once per material, not once per piece: a material is shared by many
+	# pieces, and its key reads every one of its ~150 values (3 s of a world's load, 12 s or more
+	# on a phone).
+	var iid := b.get_instance_id()
+	var key: String = _key_memo.get(iid, "")
+	if key == "":
+		key = mat_key(b)
+		_key_memo[iid] = key
 	if not _one_mat.has(key) or not is_instance_valid(_one_mat[key]):
 		_one_mat[key] = b
 	elif _one_mat[key] != b:
@@ -852,6 +892,8 @@ static func _weldable(mi: MeshInstance3D, city: Node, touched := {}) -> bool:
 			return false
 	for si in mi.mesh.get_surface_count():
 		var mat: Material = mi.get_active_material(si)
+		if mat is ShaderMaterial and Device.mobile() and (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader == CityBuilder._surf_shader:
+			continue      # (0.97.0, devices: the world's surface shader works from where a point is in the world: welding changes nothing)
 		if mat == null or not (mat is BaseMaterial3D):
 			return false      # (shaders of their own: water, windows, grass; they may be told things per piece)
 		var b := mat as BaseMaterial3D
@@ -1007,3 +1049,44 @@ static func proc_census(root: Node) -> void:
 		print("PROCROW %6.2f ms  %4d x  %s" % [r[0], r[2], r[1]])
 	var again: float = await measure.call()
 	print("PROCCENSUS a frame is %.2f ms again at the end" % again)
+
+
+## (0.96.8, dev) Why the arena's pieces were not welded: for each mesh left under `root`, what about it.
+static func arena_left(root: Node) -> void:
+	var tally := {}
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if not mi.is_visible_in_tree() or mi.mesh == null:
+			continue
+		var a: Node = mi
+		var arena := false
+		while a != null:
+			if a.get_script() != null and str(a.get_script().resource_path).ends_with("duel_arena.gd"):
+				arena = true
+				break
+			a = a.get_parent()
+		if not arena:
+			continue
+		var m: Material = mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0)
+		var why := []
+		if m is BaseMaterial3D:
+			var bm := m as BaseMaterial3D
+			if bm.emission_enabled: why.append("glows")
+			if bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED: why.append("see-through")
+			if bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED: why.append("unshaded")
+		elif m is ShaderMaterial:
+			var code := (m as ShaderMaterial).shader.code if (m as ShaderMaterial).shader else ""
+			var i0 := code.find("uniform")
+			why.append("shader[%s%s]" % [code.substr(i0, 40).replace("\n", " ") if i0 >= 0 else "?", " MODEL" if "MODEL_MATRIX" in code or "NODE_POSITION" in code else ""])
+		if mi.get_child_count() > 0: why.append("has children")
+		if mi.get_script() != null: why.append("script")
+		if mi.has_meta("keep"): why.append("keep")
+		var par := mi.get_parent()
+		var moving := par.has_meta("spin") or par.has_meta("spin_z") or par.get_script() != null
+		if moving: why.append("parent moves/scripted")
+		var k := "%s | %s | parent %s" % [mi.mesh.get_class(), ",".join(why) if not why.is_empty() else "plain", par.get_class()]
+		tally[k] = int(tally.get(k, 0)) + 1
+	var ks := tally.keys()
+	ks.sort_custom(func(x, y): return int(tally[x]) > int(tally[y]))
+	for k in ks.slice(0, 20):
+		print("ARENALEFT %4d  %s" % [tally[k], k])

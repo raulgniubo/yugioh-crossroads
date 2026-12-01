@@ -737,7 +737,10 @@ static func _graphics_card(p: SidePanel) -> void:
 		lv.item_selected.connect(func(i):
 			Settings.set_mobile_level(i)
 			Settings.save_settings())
-		_row(g, "Quality", "Shadows, detail, people and the frame rate. Battery runs cooler and lasts longer (30 frames a second). If the game feels slow or the device gets hot, go down one step. The sharpness stays as set below.", lv)
+		if Device.phone():
+			_row(g, "Quality", "Made for phones. Battery: the plainest look, the nearest view, 30 frames a second, coolest and longest-lasting. Balanced: plain look, 60 frames a second. Quality: sun shadows, glow, sharper pictures and the farthest view, for the newest phones. The pictures' size changes at the next start, the view the next time you go somewhere.", lv)
+		else:
+			_row(g, "Quality", "Shadows, detail, people and the frame rate. Battery runs cooler and lasts longer (30 frames a second). If the game feels slow or the device gets hot, go down one step. The sharpness stays as set below.", lv)
 		var rs := OptionButton.new()
 		for i in Settings.RES_NAMES.size():
 			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)

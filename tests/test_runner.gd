@@ -13436,6 +13436,13 @@ func _test_096() -> void:
 	for nm in IntroCinema.STILL_NAMES:
 		check(ResourceLoader.exists(IntroCinema.STILL_DIR + nm + ".jpg"), "the opening's picture of %s comes with the game" % nm)
 	check(not Avatars.baked_ready("kaiba") and Avatars._baked.is_empty(), "a computer keeps its portraits moving (no plain pictures)")
+	# ---- (0.97.0) phone levels: three, each with its view and picture sizes; a computer is untouched
+	check(Settings.PHONE_LEVELS.size() == Settings.MOBILE_LEVELS.size() and Settings.PHONE_LEVELS.size() == Settings.MOBILE_LEVEL_NAMES.size(), "a phone has as many levels as the names in Settings")
+	for pl in Settings.PHONE_LEVELS:
+		check(float(pl["far"]) >= 80.0 and (pl["pic"] as Array).size() == 2 and int(pl["shadows"]) <= 1, "a phone level has a view, picture sizes and at most light shadows")
+	check(int(Settings.PHONE_LEVELS[0]["shadows"]) == 0 and int(Settings.PHONE_LEVELS[1]["shadows"]) == 0 and not bool(Settings.PHONE_LEVELS[1]["glow"]), "Battery and Balanced on a phone: no sun shadows, no glow")
+	check(Settings.device_levels() == Settings.MOBILE_LEVELS and Settings.view_far() == 0.0, "a computer draws its worlds as far as they go")
+	check(Engine.max_physics_steps_per_frame == 8, "a computer catches up as many steps as the engine likes")
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers

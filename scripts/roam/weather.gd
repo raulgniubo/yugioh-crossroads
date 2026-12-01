@@ -181,12 +181,14 @@ func _dim() -> void:
 		return
 	if dust:
 		city.sun.light_energy *= lerpf(1.0, 0.62, wet)
-		city.env.fog_density = city.env.fog_density * lerpf(1.0, 2.6, wet) + 0.0012 * wet
+		if city.env.fog_mode != Environment.FOG_MODE_DEPTH:
+			city.env.fog_density = city.env.fog_density * lerpf(1.0, 2.6, wet) + 0.0012 * wet
 		city.env.fog_light_color = city.env.fog_light_color.lerp(Color(0.62, 0.48, 0.34), 0.6 * wet)
 		return
 	# Overcast, not milky: a dimmer sun and a touch more air, but the world keeps its contrast.
 	city.sun.light_energy *= lerpf(1.0, 0.7, wet)
-	city.env.fog_density = city.env.fog_density * lerpf(1.0, 1.4, wet) + 0.0006 * wet
+	if city.env.fog_mode != Environment.FOG_MODE_DEPTH:
+		city.env.fog_density = city.env.fog_density * lerpf(1.0, 1.4, wet) + 0.0006 * wet
 	city.env.ambient_light_energy *= lerpf(1.0, 0.9, wet)
 	city.env.fog_light_color = city.env.fog_light_color.lerp(Color(0.5, 0.56, 0.64), 0.35 * wet)
 

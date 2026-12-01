@@ -42,12 +42,23 @@ func _weld_in(holder: Node3D, moving: Dictionary) -> void:
 		if mi == null or moving.has(mi) or mi.mesh == null or mi.mesh.get_surface_count() != 1 or mi.get_child_count() > 0 or mi.get_script() != null or not mi.visible or mi.has_meta("keep") or mi.skeleton != NodePath("..") and mi.skin != null:
 			continue
 		var m: Material = mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0)
+		if Device.mobile() and m is ShaderMaterial and (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader == CityBuilder._surf_shader and mi.transparency <= 0.0:
+			# (0.97.0) A phone or tablet: pieces painted with the world's surface shader (it works
+			# from where each point is in the world, so a welded piece looks the same) are welded
+			# too, per material. 96 posts and 28 blocks were each their own draw call.
+			var sk := "surf/%d/%d" % [m.get_instance_id(), mi.cast_shadow]
+			if not groups.has(sk):
+				groups[sk] = {"mat": m, "plain": false, "shadow": mi.cast_shadow, "nodes": []}
+			(groups[sk]["nodes"] as Array).append(mi)
+			continue
 		var bm := m as BaseMaterial3D
-		if bm == null or bm.emission_enabled or bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.transparency > 0.0 or bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		var glow_ok := Device.mobile() and bm != null and bm.emission_enabled
+		if bm == null or (bm.emission_enabled and not glow_ok) or bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.transparency > 0.0 or bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
 			continue
 		# Plain painted pieces differ only in their color: the color goes into the mesh, and they
 		# all share one material. Textured pieces are grouped by the material they already share.
-		var plain: bool = bm.albedo_texture == null and bm.normal_texture == null and not bm.vertex_color_use_as_albedo
+		# (0.97.0, devices: glowing pieces too, only with the very material they share.)
+		var plain: bool = bm.albedo_texture == null and bm.normal_texture == null and not bm.vertex_color_use_as_albedo and not glow_ok
 		var key := ("plain/%.1f/%.1f/%d/%d" % [bm.roughness, bm.metallic, bm.cull_mode, mi.cast_shadow]) if plain else ("%d/%d" % [bm.get_instance_id(), mi.cast_shadow])
 		if not groups.has(key):
 			groups[key] = {"mat": bm, "plain": plain, "shadow": mi.cast_shadow, "nodes": []}
@@ -96,7 +107,7 @@ func _weld_in(holder: Node3D, moving: Dictionary) -> void:
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
 		var one := MeshInstance3D.new()
 		one.mesh = am
-		var shared: BaseMaterial3D = groups[key]["mat"]
+		var shared = groups[key]["mat"]
 		if plain:
 			shared = shared.duplicate()
 			shared.albedo_color = Color.WHITE
