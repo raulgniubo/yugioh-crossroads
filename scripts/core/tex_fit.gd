@@ -16,7 +16,7 @@ class_name TexFit
 ##
 ## Computers and big iPads: `on()` is false and nothing here runs.
 
-const KEEP_MS := 90000
+const KEEP_MS := 30000      # (0.97.1: was 90 s; 48 MB of them were still held in a world)
 
 static var _on := -1
 static var _cap_places := 512
@@ -56,6 +56,14 @@ static func on() -> bool:
 
 
 ## The size a dropped-in character's pictures are held to (Avatars asks 2048 or 1024).
+## (0.97.1) A dropped-in building or prop (Crossroads Data/places): its pictures were read at full
+## size on phones too (the S22-like test: a 2048 dome, 43 MB). Held to twice a place's own size.
+static func places_cap() -> int:
+	if not on():
+		return 0
+	return maxi(512, _cap_places * 2)
+
+
 static func people_cap(asked: int) -> int:
 	if not on() or asked <= 0:
 		return asked

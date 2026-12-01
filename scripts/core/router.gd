@@ -571,6 +571,12 @@ func _debug_args() -> void:
 						bone = str(sk.get_bone_pose_rotation(5)).left(28)
 					line += "  [%s pos %s anim %s %.2f bone %s]" % [f.name, str(f.global_position.snapped(Vector3(0.1, 0.1, 0.1))), ap.current_animation if ap else "-", ap.current_animation_position if ap and ap.is_playing() else -1.0, bone]
 				print(line))
+		elif a.begins_with("--gfx-ab="):
+			_ab_wait = float(a.trim_prefix("--gfx-ab="))      # (seconds of real time after a world is up)
+		elif a.begins_with("--world-hops="):
+			# (0.97.1, dev) Go from world to world as a player would, and after each one say what
+			# pictures the graphics chip holds and who they belong to (VRAMHOP lines).
+			_hops = Array(a.trim_prefix("--world-hops=").split(","))
 		elif a.begins_with("--proc-census-after="):
 			var pw := float(a.trim_prefix("--proc-census-after="))
 			get_tree().create_timer(pw).timeout.connect(func(): PerfPass.proc_census(get_tree().root))
@@ -1158,6 +1164,17 @@ func go(path: String) -> void:
 		await _settle()
 	_shown()
 	StartLog.step("shown: " + path.get_file().get_basename() + _where_word(path))
+	if path == ROAM and not _hops.is_empty():
+		_hop_next.call_deferred()
+	if StartLog.on():
+		_log_pictures_later()
+	if path == ROAM and _ab_wait > 0.0:
+		var until := Time.get_ticks_msec() + int(_ab_wait * 1000.0)
+		_ab_wait = 0.0
+		while Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+		PerfPass.draws_near(get_tree().current_scene)
+		PerfPass.ab_test(get_tree().current_scene)
 	# The new screen takes clicks straight away; the fade-in is only for the eye.
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
@@ -1682,6 +1699,37 @@ func _clip_scan(top: Node) -> void:
 			found += 1
 			print("CLIPPED %s | %s | %s" % [why, text.replace("\n", " / ").left(80), str(c.get_path()).right(90)])
 	print("CLIP SCAN: %d" % found)
+
+
+var _hops: Array = []
+var _ab_wait := 0.0
+
+
+## (0.97.1) A few seconds after a place is up: who holds the pictures, in the start log.
+func _log_pictures_later() -> void:
+	await get_tree().create_timer(4.0).timeout
+	var t0 := Time.get_ticks_msec()
+	var sc := get_tree().current_scene
+	if sc != null:
+		for l in PerfPass.tree_pictures_lines(sc):
+			StartLog._line("            " + l)
+	for l in PerfPass.holders():
+		StartLog._line("            " + l)
+	StartLog._line("            (counted in %d ms)" % (Time.get_ticks_msec() - t0))
+
+
+func _hop_next() -> void:
+	await get_tree().create_timer(12.0).timeout
+	for l in PerfPass.tree_pictures_lines(get_tree().current_scene):
+		print("VRAMHOP %s %s" % [str(roam.get("district", "?")), l])
+	for l in PerfPass.holders():
+		print("VRAMHOP %s %s" % [str(roam.get("district", "?")), l])
+	if _hops.is_empty():
+		get_tree().quit()
+		return
+	roam["district"] = str(_hops.pop_front())
+	roam["pos"] = null
+	go(ROAM)
 
 
 ## (0.97.1) Which world or duel, for the start log: "roam" alone said nothing of where.

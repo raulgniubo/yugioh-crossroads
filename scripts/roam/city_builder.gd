@@ -782,9 +782,11 @@ static func own_instance(name: String) -> Node3D:
 		return null
 	var src = _own_places.get(p)
 	if src == null or not is_instance_valid(src):
-		src = Avatars._load_glb(p)
+		src = Avatars._load_glb(p, TexFit.places_cap())
 		if src == null:
 			return null
+		if TexFit.on():
+			Avatars._fit_textures(src, TexFit.places_cap())
 		_own_places[p] = src
 	var copy = (src as Node).duplicate()
 	return copy as Node3D
@@ -2092,11 +2094,19 @@ void sky() {
 			col += vec3(0.9, 0.95, 1.0) * st * stars * (0.5 + 0.5 * h1(floor(sp) + 3.0));
 		}
 		vec2 uv = d.xz / (y + 0.16) * 1.1;
+#ifdef PHONE
+		// (0.97.1) A phone's light levels: one cloud layer of three steps instead of three layers of
+		// five (the sky is worked out for every point of it, every frame), lit from one side.
+		float c = n2(uv + vec2(4.0, 1.5)) * 0.55 + n2(uv * 2.03 + vec2(17.1, 9.2)) * 0.3 + n2(uv * 4.1 + vec2(3.0, 21.0)) * 0.15;
+		float m = smoothstep(1.0 - cloud - 0.08, 1.0 - cloud + 0.2, c * 0.9 + 0.12);
+		float lit = clamp(0.55 + (c - 0.5) * 1.2, 0.0, 1.0);
+#else
 		float c = fbm(uv + vec2(4.0, 1.5));
 		float wisps = fbm(uv * 2.7 + 11.0);
 		float m = smoothstep(1.0 - cloud - 0.08, 1.0 - cloud + 0.2, c * 0.8 + wisps * 0.2 + 0.18);
 		vec2 toward = LIGHT0_ENABLED ? LIGHT0_DIRECTION.xz : vec2(0.3, 0.2);
 		float lit = clamp((c - fbm(uv + vec2(4.0, 1.5) + toward * 0.22)) * 3.5 + 0.55, 0.0, 1.0);
+#endif
 		vec3 cc = mix(cloud_shade, cloud_col, lit);
 		cc += sun_col * pow(sd, 8.0) * 0.25;
 		m *= smoothstep(0.0, 0.12, y);
@@ -2105,6 +2115,8 @@ void sky() {
 	COLOR = col;
 }
 """
+		if Settings.device_lite():
+			_sky_sh.code = _sky_sh.code.replace("shader_type sky;\n", "shader_type sky;\n#define PHONE\n")
 	return _sky_sh
 
 
@@ -3049,7 +3061,7 @@ func _tournament_dressing() -> void:
 		for f in 3:
 			var a := f * TAU / 3.0 + k * 0.4
 			var pm := StandardMaterial3D.new()
-			pm.albedo_texture = Cards.get_face(ids[rng.randi() % ids.size()])
+			pm.albedo_texture = Cards.get_face_world(ids[rng.randi() % ids.size()])
 			pm.roughness = 0.5
 			pm.emission_enabled = true
 			pm.emission_texture = pm.albedo_texture

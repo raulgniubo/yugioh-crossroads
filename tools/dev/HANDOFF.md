@@ -2791,3 +2791,26 @@ read, 2.5 s for its motions, every visit); Settings switches that click but do n
 
 Not checked on a device: all of the above. Next logs should say whether the S22 is held by the
 chip (then OpenGL vs Vulkan decides), by heat, or by the code.
+
+## 0.97.2 (Dec 1, 2026): phones' light levels measured and cut: fewer things drawn, smaller pictures, cheaper sky
+
+Measured here as a phone on Very Low (GL, software drawing, Domino), with two new dev tools:
+`--gfx-ab=<s>` (s seconds of real time after a world is up: `PerfPass.draws_near` lists what the
+camera draws by size and distance, `PerfPass.ab_test` turns each part off and prints its cost) and
+`--world-hops=a,b,c` (goes world to world and prints the picture holders after each).
+
+- Before: 662 draws; 501 surfaces in view, 188 of them under 1 m and 196 past 45 m. Pictures 326 MB.
+- Small and middling pieces on Very Low/Low/Medium (`PerfPass._phone_k` 1 / 1.25 / 1.6) stop being
+  drawn much sooner (under 3.2 m: 12-30 m; up to 9 m: 32-70 m; snapped to 6 m steps so they still
+  weld), with no fade (a fade draws them see-through first). After: 427 draws, 282 surfaces.
+- Cards hung up in worlds use the 256-wide picture on light levels (`Cards.get_face_world`):
+  85 MB -> 21 MB in Domino. Dropped-in buildings (Crossroads Data/places) are held to
+  `TexFit.places_cap()` (2048 dome -> 512). Kept models 80 MB on light levels (they come back fast
+  from the saved copy), pictures waiting for their model 30 s instead of 90. Pictures 326 -> 255 MB.
+  Between worlds pictures do not pile up here (Domino 324, Satellite 284, Heartland 290).
+- Sky on light levels: one 3-step cloud layer instead of three 5-step ones (`#define PHONE`).
+- Start log: a few seconds after each place is up, its pictures by size (with an example) and the
+  picture holders outside the scene (`PerfPass.tree_pictures_lines`, `PerfPass.holders`), so the
+  brother's own content (his cards and characters) can be seen in his log.
+- Still the heaviest in that measure: the world's buildings (about 70%), then people, the screen's
+  buttons (184 canvas draws) and the sky. Not checked on a device.

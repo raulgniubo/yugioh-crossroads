@@ -846,7 +846,7 @@ static func kame(city: CityBuilder, o: Vector3, _half: Vector2, hgt: float) -> v
 		for k in 6:
 			var card := Sprite3D.new()
 			var up := (k + t) % 3 != 0
-			card.texture = Cards.get_face(int(pool[(k + t * 3 + day) % pool.size()])) if up else Cards.get_back()
+			card.texture = Cards.get_face_world(int(pool[(k + t * 3 + day) % pool.size()])) if up else Cards.get_back()
 			if card.texture == null:
 				card.texture = Cards.get_back()
 			card.pixel_size = 0.15 / maxf(1.0, card.texture.get_height())

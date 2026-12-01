@@ -111,7 +111,7 @@ static func _dress(city: CityBuilder, o: Vector3) -> void:
 		var at := o + Vector3(px, 2.25, -HALF.y + 0.06)
 		city.box(Vector3(0.72, 1.02, 0.05), at, brass, false)
 		# Each poster is the real card on the front of that pack.
-		var poster: Texture2D = Cards.get_face(Collection.pack_cover(keys[i])) if Collection.pack_cover(keys[i]) != 0 else null
+		var poster: Texture2D = Cards.get_face_world(Collection.pack_cover(keys[i])) if Collection.pack_cover(keys[i]) != 0 else null
 		if poster:
 			var pm := StandardMaterial3D.new()
 			pm.albedo_texture = poster
@@ -162,7 +162,7 @@ static func _dress(city: CityBuilder, o: Vector3) -> void:
 		city.add_child(holder)
 		for side in 2:
 			var cm := StandardMaterial3D.new()
-			cm.albedo_texture = Cards.get_face(best[i]) if side == 0 else Cards.get_back()
+			cm.albedo_texture = Cards.get_face_world(best[i]) if side == 0 else Cards.get_back()
 			cm.emission_enabled = true
 			cm.emission_texture = cm.albedo_texture
 			cm.emission_energy_multiplier = 0.35

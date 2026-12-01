@@ -482,6 +482,14 @@ static func _glows(g: GeometryInstance3D) -> bool:
 	return m is ShaderMaterial
 
 
+## (0.97.1) On a phone or a tablet on one of the light levels, how far small things are drawn
+## (1 on Very Low, more on Low and Medium); 0 elsewhere (computers, High, Ultra: as before).
+static func _phone_k() -> float:
+	if not Device.mobile() or not Settings.device_lite():
+		return 0.0
+	return [1.0, 1.25, 1.6][clampi(Settings.mobile_level, 0, 2)]
+
+
 static func _walk(n: Node, stats: Dictionary, k: float, in_person: bool) -> void:
 	if n is CanvasItem or n is CanvasLayer or n is LumenSpirit:
 		return
@@ -515,7 +523,21 @@ static func _walk(n: Node, stats: Dictionary, k: float, in_person: bool) -> void
 			var big := maxf(size.x, maxf(size.y, size.z))
 			if _level <= 1:
 				_round_less((g as MeshInstance3D).mesh, big, stats)
-			if big > 0.0 and big < 3.2:
+			var ph := _phone_k()
+			if ph > 0.0 and big > 0.0 and big < 9.0:
+				# (0.97.1) A phone on Very Low, Low or Medium. Measured on Domino (Very Low): 500
+				# draws in view, 188 of them pieces under a meter, 196 of them past 45 m. On a 6 inch
+				# screen a bench 25 m away is a few pixels: small things go much sooner, middling
+				# ones (a stall, a car) a little sooner, and they simply stop being drawn (a fade
+				# would draw them see-through first, which costs a phone more than drawing them).
+				var pfar := clampf(big * 13.0, 12.0, 30.0) if big < 3.2 else clampf(big * 9.0, 32.0, 70.0)
+				if _glows(g):
+					pfar *= 1.6
+				g.visibility_range_end = maxf(6.0, snappedf(pfar * ph, 6.0))      # (a few steps only, so pieces still weld together)
+				g.visibility_range_end_margin = 2.0
+				g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				stats["small"] += 1
+			elif big > 0.0 and big < 3.2:
 				# Things that glow are seen from further off (a lamp at night), so they stay longer.
 				var far := clampf(big * 42.0, 40.0, 150.0) * k
 				if _glows(g):
@@ -1090,3 +1112,239 @@ static func arena_left(root: Node) -> void:
 	ks.sort_custom(func(x, y): return int(tally[x]) > int(tally[y]))
 	for k in ks.slice(0, 20):
 		print("ARENALEFT %4d  %s" % [tally[k], k])
+
+
+## (0.97.1, dev) --gfx-ab=N: N seconds after a world is up, turn its parts off one at a time and
+## measure what each costs the drawing (processor and chip, averaged over 30 frames). Run under
+## software drawing the chip time stands in for how much shading work each part asks for.
+static func ab_test(scene: Node) -> void:
+	var tree := scene.get_tree()
+	var rid := tree.root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var measure := func() -> Array:
+		for i in 6:
+			await tree.process_frame
+		var c := 0.0
+		var g := 0.0
+		var d := 0
+		for i in 20:
+			await tree.process_frame
+			c += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+			g += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			d += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		return [c / 20.0, g / 20.0, d / 20]
+	var base: Array = await measure.call()
+	print("ABTEST base: drawing %.1f ms, chip %.1f ms, %d draws" % base)
+	var figures: Array = scene.find_children("*", "Node3D", true, false).filter(func(n): return n.get_script() != null and str(n.get_script().resource_path).ends_with("roam_figure.gd"))
+	var layers: Array = tree.root.find_children("*", "CanvasLayer", true, false)
+	var env: Environment = null
+	for w in scene.find_children("*", "WorldEnvironment", true, false):
+		env = (w as WorldEnvironment).environment
+	var meshes: Array = scene.find_children("*", "GeometryInstance3D", true, false).filter(func(n):
+		var a: Node = n
+		while a != null and a != scene:
+			if a.get_script() != null and str(a.get_script().resource_path).ends_with("roam_figure.gd"):
+				return false
+			a = a.get_parent()
+		return (n as GeometryInstance3D).visible)
+	var trans: Array = meshes.filter(func(n):
+		var m: Material = (n as GeometryInstance3D).material_override
+		if m == null and n is MeshInstance3D and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).mesh.get_surface_count() > 0:
+			m = (n as MeshInstance3D).get_active_material(0)
+		return m is BaseMaterial3D and (m as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+	var shaded: Array = meshes.filter(func(n):
+		var m: Material = (n as GeometryInstance3D).material_override
+		if m == null and n is MeshInstance3D and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).mesh.get_surface_count() > 0:
+			m = (n as MeshInstance3D).get_active_material(0)
+		return m is ShaderMaterial)
+	var parts := [
+		["people (%d)" % figures.size(), func(on): _ab_vis(figures, on)],
+		["screen menus and buttons (%d layers)" % layers.size(), func(on): _ab_vis(layers, on)],
+		["sky (as a flat color)", func(on): _ab_env(env, "background_mode", Environment.BG_SKY if on else Environment.BG_COLOR)],
+		["haze", func(on): _ab_env(env, "fog_enabled", on)],
+		["see-through things (%d)" % trans.size(), func(on): _ab_vis(trans, on)],
+		["shader surfaces (%d)" % shaded.size(), func(on): _ab_vis(shaded, on)],
+		["everything else in the world (%d)" % meshes.size(), func(on): _ab_vis(meshes, on)],
+	]
+	for pt in parts:
+		(pt[1] as Callable).call(false)
+		var r: Array = await measure.call()
+		(pt[1] as Callable).call(true)
+		print("ABTEST without %s: drawing %.1f ms (saves %.1f), chip %.1f ms (saves %.1f), %d draws (%d fewer)" % [pt[0], r[0], base[0] - r[0], r[1], base[1] - r[1], r[2], base[2] - r[2]])
+	var sc: float = tree.root.scaling_3d_scale
+	tree.root.scaling_3d_scale = sc * 0.5
+	var rh: Array = await measure.call()
+	tree.root.scaling_3d_scale = sc
+	print("ABTEST at half the 3D resolution: chip %.1f ms (saves %.1f)" % [rh[1], base[1] - rh[1]])
+	print("ABTEST done")
+
+
+static func _ab_vis(list: Array, on: bool) -> void:
+	for n in list:
+		if is_instance_valid(n):
+			n.visible = on
+
+
+static func _ab_env(env: Environment, prop: String, v) -> void:
+	if env != null:
+		env.set(prop, v)
+
+
+## (0.97.1) The pictures the game keeps outside the scene, by who keeps them: card pictures,
+## portraits, kept character models, pictures waiting for their model. One line each, roughly in
+## MB (as the graphics chip holds them). For the start log on a device and for tests here.
+static func holders() -> PackedStringArray:
+	var out: PackedStringArray = []
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return out
+	var root := tree.root
+	var cards: Node = root.get_node_or_null("Cards")
+	if cards != null:
+		for nm in ["_face_cache", "_art_cache", "_full_cache", "_thumb_cache", "_made_faces", "_made_lru", "_sleeve_cache"]:
+			var d = cards.get(nm)
+			if d is Dictionary:
+				out.append("cards %s: %d, %.0f MB" % [nm.trim_prefix("_"), (d as Dictionary).size(), _tex_mb((d as Dictionary).values())])
+	var av: Node = root.get_node_or_null("Avatars")
+	if av != null:
+		var tpl = av.get("_tpl")
+		if tpl is Dictionary:
+			var mb := 0.0
+			for t in (tpl as Dictionary).values():
+				mb += float((t as Dictionary).get("mb", 0.0))
+			out.append("people kept as models: %d, %.0f MB" % [(tpl as Dictionary).size(), mb])
+		var st = av.get("_stages")
+		if st is Dictionary:
+			var px := 0.0
+			for v in (st as Dictionary).values():
+				if is_instance_valid(v):
+					px += float((v as SubViewport).size.x * (v as SubViewport).size.y)
+			out.append("portrait stages: %d, %.0f MB" % [(st as Dictionary).size(), px * 4.0 * 3.0 / 1048576.0])
+		var bk = av.get("_baked")
+		if bk is Dictionary:
+			out.append("portraits as pictures: %d, %.0f MB" % [(bk as Dictionary).size(), _tex_mb((bk as Dictionary).values())])
+	var pt: Node = root.get_node_or_null("Portraits")
+	if pt != null and pt.get("_cache") is Dictionary:
+		out.append("portraits (other): %d, %.0f MB" % [(pt.get("_cache") as Dictionary).size(), _tex_mb((pt.get("_cache") as Dictionary).values())])
+	var kept: Array = []
+	for v in TexFit._kept.values():
+		kept.append(v[0])
+	out.append("small pictures waiting for their model: %d, %.0f MB" % [kept.size(), _tex_mb(kept)])
+	return out
+
+
+static func _tex_mb(list: Array) -> float:
+	var b := 0.0
+	for v in list:
+		if v is Array and not (v as Array).is_empty():
+			v = (v as Array)[0]
+		if v is Texture2D and v != null:
+			b += float((v as Texture2D).get_width() * (v as Texture2D).get_height()) * 4.0 * 1.33
+	return b / 1048576.0
+
+
+## (0.97.1) A quick count of the pictures the place on show uses, by size, with one example of
+## each and where it hangs (no reading back from the graphics chip: sizes are worked out). For the
+## start log on a device, once a place is up.
+static func tree_pictures_lines(root: Node) -> PackedStringArray:
+	var seen := {}
+	var groups := {}       # "WxH" -> [count, bytes, example]
+	var total := 0.0
+	for n in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := n as GeometryInstance3D
+		var mats: Array = [gi.material_override, gi.material_overlay]
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			for si in (gi as MeshInstance3D).mesh.get_surface_count():
+				mats.append((gi as MeshInstance3D).get_active_material(si))
+		for m in mats:
+			if m is BaseMaterial3D:
+				for slot in [BaseMaterial3D.TEXTURE_ALBEDO, BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_ORM, BaseMaterial3D.TEXTURE_EMISSION, BaseMaterial3D.TEXTURE_ROUGHNESS, BaseMaterial3D.TEXTURE_METALLIC]:
+					_tp_add((m as BaseMaterial3D).get_texture(slot), n, seen, groups)
+			elif m is ShaderMaterial and (m as ShaderMaterial).shader != null:
+				for u in (m as ShaderMaterial).shader.get_shader_uniform_list():
+					var v = (m as ShaderMaterial).get_shader_parameter(u["name"])
+					if v is Texture2D:
+						_tp_add(v, n, seen, groups)
+	for k in groups:
+		total += float(groups[k][1])
+	var out: PackedStringArray = ["pictures in this place: %d, about %.0f MB" % [seen.size(), total / 1048576.0]]
+	var keys := groups.keys()
+	keys.sort_custom(func(a, b): return float(groups[a][1]) > float(groups[b][1]))
+	for k in keys.slice(0, 8):
+		out.append("   %5.0f MB  %4d x %s  (e.g. %s)" % [float(groups[k][1]) / 1048576.0, int(groups[k][0]), k, str(groups[k][2])])
+	return out
+
+
+static func _tp_add(t, n: Node, seen: Dictionary, groups: Dictionary) -> void:
+	if not (t is Texture2D) or t is ViewportTexture:
+		return
+	var rid: RID = (t as Texture2D).get_rid()
+	if seen.has(rid):
+		return
+	seen[rid] = true
+	var w := (t as Texture2D).get_width()
+	var h := (t as Texture2D).get_height()
+	var k := "%dx%d" % [w, h]
+	if not groups.has(k):
+		var nm := str((t as Texture2D).resource_path).get_file()
+		groups[k] = [0, 0.0, (nm if nm != "" else str(n.name)) + " on " + str(n.get_parent().name if n.get_parent() else "")]
+	groups[k][0] += 1
+	groups[k][1] += float(w * h) * 4.0 * 1.33
+
+
+## (0.97.1, dev) The pieces the camera draws now (in view and nearer than the camera's far end),
+## grouped by what they are and by size, counting each surface as a draw.
+static func draws_near(scene: Node) -> void:
+	var cam := scene.get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var planes := cam.get_frustum()
+	var eye := cam.global_position
+	var by := {}
+	var sizes := {"under 1 m": 0, "1-3 m": 0, "3-8 m": 0, "8 m and up": 0}
+	var dist := {"0-15 m": 0, "15-30 m": 0, "30-45 m": 0, "45 m on": 0}
+	for n in scene.find_children("*", "GeometryInstance3D", true, false):
+		var gi := n as GeometryInstance3D
+		if not gi.is_visible_in_tree():
+			continue
+		var surf := 1
+		if gi is MeshInstance3D:
+			if (gi as MeshInstance3D).mesh == null:
+				continue
+			surf = (gi as MeshInstance3D).mesh.get_surface_count()
+		var ab: AABB = gi.global_transform * gi.get_aabb()
+		var c := ab.get_center()
+		var r := ab.size.length() * 0.5
+		if c.distance_to(eye) - r > cam.far:
+			continue
+		if gi.visibility_range_end > 0.0 and c.distance_to(eye) > gi.visibility_range_end + gi.visibility_range_end_margin:
+			continue
+		var inside := true
+		for pl in planes:
+			if pl.distance_to(c) > r:
+				inside = false
+				break
+		if not inside:
+			continue
+		var a: Node = gi
+		var owner_name := ""
+		while a != null and a != scene:
+			if a.get_script() != null and str(a.get_script().resource_path).ends_with("roam_figure.gd"):
+				owner_name = "people"
+				break
+			a = a.get_parent()
+		if owner_name == "":
+			var p := gi.get_parent()
+			owner_name = str(p.name).rstrip("0123456789@") if p else "?"
+			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh.resource_path != "":
+				owner_name = (gi as MeshInstance3D).mesh.resource_path.get_file()
+		by[owner_name] = int(by.get(owner_name, 0)) + surf
+		var big := ab.get_longest_axis_size()
+		sizes["under 1 m" if big < 1.0 else ("1-3 m" if big < 3.0 else ("3-8 m" if big < 8.0 else "8 m and up"))] += surf
+		var d := c.distance_to(eye)
+		dist["0-15 m" if d < 15.0 else ("15-30 m" if d < 30.0 else ("30-45 m" if d < 45.0 else "45 m on"))] += surf
+	var keys := by.keys()
+	keys.sort_custom(func(x, y): return int(by[x]) > int(by[y]))
+	print("DRAWSNEAR by size: ", sizes, "  by distance: ", dist)
+	for k in keys.slice(0, 25):
+		print("DRAWSNEAR %5d  %s" % [int(by[k]), k])

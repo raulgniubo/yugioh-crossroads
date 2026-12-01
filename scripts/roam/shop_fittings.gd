@@ -36,7 +36,7 @@ static func faces() -> Array:
 		for id in picked:
 			Router.pulse()
 			var m := StandardMaterial3D.new()
-			m.albedo_texture = Cards.get_face(id)
+			m.albedo_texture = Cards.get_face_world(id)
 			m.roughness = 0.35
 			m.emission_enabled = true
 			m.emission_texture = m.albedo_texture

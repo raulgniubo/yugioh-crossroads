@@ -161,6 +161,14 @@ func get_face(id: int, big := false) -> Texture2D:
 
 
 ## The card's face for a small tile in a grid: a quarter of the memory of get_face.
+## (0.97.1) A card hung up in a world (a poster, a shelf, a column): on a phone's light levels
+## the small picture, a quarter of the memory; it is a few centimetres across on the screen.
+func get_face_world(id: int) -> Texture2D:
+	if Settings.device_lite():
+		return get_thumb(id)
+	return get_face(id)
+
+
 func get_thumb(id: int) -> Texture2D:
 	var have = _kept(_thumb_cache, id)
 	if have != null:

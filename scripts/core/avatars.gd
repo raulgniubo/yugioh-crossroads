@@ -2220,6 +2220,7 @@ func dressed(key: String) -> String:
 # and motions, so a second one costs a few milliseconds and no memory to speak of.
 var _tpl := {}        # "<file>|<sharp>" -> {"node": Node, "stamp": int, "used": int, "mb": float}; a bundled one: "<res path>" -> {"scene": PackedScene, ...}
 var _laps := OS.get_environment("MODEL_LAPS") != ""      # dev: what the first reading of each model cost
+const TPL_BUDGET_LITE_MB := 80.0       # (0.97.1) Very Low, Low and Medium: half (a model saved on the phone comes back fast)
 const TPL_BUDGET_PHONE_MB := 160.0      # (0.96.5) on a phone, where that memory is the game's own
 const TPL_BUDGET_MB := 700.0      # what the kept models may weigh together (meshes + textures, roughly)
 
@@ -2519,7 +2520,7 @@ func _tpl_trim() -> void:
 			total += float(_tpl[k]["mb"])
 			if oldest == "" or int(_tpl[k]["used"]) < int(_tpl[oldest]["used"]):
 				oldest = k
-		if total <= (TPL_BUDGET_PHONE_MB if TexFit.on() else TPL_BUDGET_MB):
+		if total <= ((TPL_BUDGET_LITE_MB if Settings.device_lite() else TPL_BUDGET_PHONE_MB) if TexFit.on() else TPL_BUDGET_MB):
 			return
 		_tpl_drop(oldest)
 

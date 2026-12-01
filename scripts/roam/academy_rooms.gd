@@ -289,7 +289,7 @@ static func _hall(city: CityBuilder, o: Vector3, half: Vector2, hgt: float) -> v
 		qm.size = Vector2(0.6, 0.8)
 		q.mesh = qm
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = Cards.get_face(Collection.pack_cover(packs[i]))
+		m.albedo_texture = Cards.get_face_world(Collection.pack_cover(packs[i]))
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
 		m.emission_energy_multiplier = 0.35
