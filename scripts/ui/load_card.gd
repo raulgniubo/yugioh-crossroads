@@ -90,6 +90,13 @@ func setup(key: String, title: String, sub: String) -> void:
 	_layout()
 
 
+## (0.96.5) A line in place of the tip, for a wait that needs explaining.
+func note(text: String) -> void:
+	var tip := get_node_or_null("tip")
+	if tip is Label:
+		(tip as Label).text = text
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE

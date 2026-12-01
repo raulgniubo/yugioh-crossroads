@@ -47,8 +47,10 @@ func _ready() -> void:
 		Router.toast.call_deferred(Loc.t("Graphics set to %s for this machine. You can change it in Settings.") % Loc.t(Settings.gfx_preset_name()), 6.0)
 		if Device.real_mobile() and not DeviceCheck.all_good():
 			DeviceCheck.open.call_deferred(self)      # (0.96.0: the first start on a device says what is missing)
+	StartLog.step("menu: start")
 	_build_background()
 	Router.pulse()
+	StartLog.step("menu: the city behind it")
 	_build_overlay()
 	Router.pulse()
 	_build_title()
@@ -85,17 +87,22 @@ func _ready() -> void:
 	if boot:
 		if opening > 0:
 			# (0.92.0) Its four worlds and its faces are made now, behind the card, not in front of you.
+			StartLog.step("menu: built, the opening next")
 			_first_start(opening == 2, true)
 			await _first.prepare()
 			if not is_inside_tree():
 				return
+			StartLog.step("the opening is ready")
 		Router.prepare()
 		CityBuilder.start_done()
 		process_mode = Node.PROCESS_MODE_INHERIT
 		await Router.boot_end()
 		if not is_inside_tree():
 			return
+		StartLog.step("the start card is gone")
 	Router.opening_shown = true
+	if opening == 0:
+		StartLog.reached_menu()
 	var replay := opening == 2
 	if opening == 0 and _language_due():
 		_pick_language()
@@ -175,7 +182,8 @@ func _build_background() -> void:
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	var vp := SubViewport.new()
-	vp.msaa_3d = Viewport.MSAA_4X
+	# (0.96.5) A phone or tablet: its own level's smoothing (4x here was the heaviest picture of the menu).
+	vp.msaa_3d = Settings.small_view_msaa() if Device.mobile() else Viewport.MSAA_4X
 	vp.own_world_3d = true
 	svc.add_child(vp)
 	var bg := Node3D.new()

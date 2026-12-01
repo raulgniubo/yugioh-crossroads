@@ -30,6 +30,7 @@ var _fps: Label
 
 
 var _perf_t := 0.0
+var _tidy_t := 0.0
 var _perf_full := false
 var _probe_t := 0.0
 
@@ -39,6 +40,10 @@ func _process(delta: float) -> void:
 	Settings.hold_tick(delta, cam != null and not _busy)
 	_fps.visible = Settings.show_fps
 	_perf_t += delta
+	_tidy_t += delta
+	if _tidy_t > 15.0:
+		_tidy_t = 0.0
+		TexFit.tidy()
 	if _fps.visible and _perf_t > 0.25:
 		_perf_t = 0.0
 		var line := Loc.t("%d FPS") % Engine.get_frames_per_second()
@@ -202,6 +207,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _ready() -> void:
+	TexFit.on()
+	StartLog.begin()
 	if Device.mobile():
 		UITheme.add_symbol_fallbacks()      # (computers keep borrowing symbols from their own fonts, as before)
 	apply_own_icon.call_deferred()
@@ -542,6 +549,10 @@ func _debug_args() -> void:
 						bone = str(sk.get_bone_pose_rotation(5)).left(28)
 					line += "  [%s pos %s anim %s %.2f bone %s]" % [f.name, str(f.global_position.snapped(Vector3(0.1, 0.1, 0.1))), ap.current_animation if ap else "-", ap.current_animation_position if ap and ap.is_playing() else -1.0, bone]
 				print(line))
+		elif a.begins_with("--tex-census-after="):
+			# (0.96.5, dev) What the pictures on the graphics chip are: the biggest, and by size and kind.
+			var tw := float(a.trim_prefix("--tex-census-after="))
+			get_tree().create_timer(tw).timeout.connect(func(): PerfPass.pictures(get_tree().root))
 		elif a.begins_with("--census-after="):
 			# (0.96.0, dev) Where the triangles and draw calls of the screen on show come from.
 			var wait := float(a.trim_prefix("--census-after="))
@@ -1092,6 +1103,11 @@ func go(path: String) -> void:
 		await get_tree().process_frame
 		if is_instance_valid(leaving):
 			await get_tree().process_frame
+	if TexFit.on():
+		# (0.96.5) A phone: what the place you left was made of is let go before the next is read.
+		CityBuilder.forget_models()
+		TexFit.new_place()
+	StartLog.step("going to " + path.get_file().get_basename())
 	# (0.88.0) Under the loading card the scene is read on another thread while the card keeps
 	# turning. Read here it stopped the card for most of a second (the world's script is 3,000 lines
 	# and brings a hundred others with it). Without a card, or if that fails, it is read the old way.
@@ -1111,6 +1127,7 @@ func go(path: String) -> void:
 	if loading:
 		await _settle()
 	_shown()
+	StartLog.step("shown: " + path.get_file().get_basename())
 	# The new screen takes clicks straight away; the fade-in is only for the eye.
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_busy = false
@@ -1284,6 +1301,12 @@ var _fake_load := OS.get_environment("LOADING_HEADLESS") != ""      # dev: the l
 ## is up, and when the last frame is 24 ms old, the card's light is moved on and one frame is drawn
 ## right now. So the card keeps moving through work that cannot be cut into frames. Anywhere else it
 ## does nothing.
+## (0.96.5) Words on the loading card in place of its tip.
+func card_note(text: String) -> void:
+	if _card != null and _card.visible and _card.has_method("note"):
+		_card.call("note", text)
+
+
 func pulse() -> void:
 	if _busy_since != 0:
 		_busy_pulse()

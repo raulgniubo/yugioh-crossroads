@@ -67,6 +67,8 @@ func _view_size() -> Vector2i:
 ## Build the four worlds and draw each one a few times (the screen is dark while it happens),
 ## so nothing has to be prepared in the middle of the show.
 func build_all() -> void:
+	if StartLog.failed_before:
+		return      # (0.96.5) the start before this one never reached the menu: the words alone, on the dark
 	if light():
 		await _build_stills()
 		return
@@ -187,9 +189,11 @@ func _build_stills() -> void:
 		cam.far = 400.0
 		vp.add_child(cam)
 		cam.current = true
+		StartLog.step("opening: %s built" % shot["district"])
 		var r := await _snap(vp, cam, shot)
 		if r == null:
 			return
+		StartLog.step("opening: %s pictured" % shot["district"])
 		_stills.append(r)
 		if i == int(FINALE["view"]):
 			fin = await _snap(vp, cam, FINALE)
@@ -199,6 +203,9 @@ func _build_stills() -> void:
 			print("INTRO still %d (%s) %s" % [i, shot["district"], px])
 		# The world goes before the next one is built: only one is ever in memory.
 		vp.queue_free()
+		if TexFit.on():
+			CityBuilder.forget_models()
+			TexFit.new_place()
 		await get_tree().process_frame
 		await get_tree().process_frame
 		if not is_inside_tree():

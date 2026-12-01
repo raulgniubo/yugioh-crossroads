@@ -330,6 +330,7 @@ func _vehicle(file: String, pos: Vector3, rot: float, length: float, parent: Nod
 	var path := "res://assets/models/vehicles/%s.glb" % file
 	if not ResourceLoader.exists(path):
 		return null
+	TexFit.before(path)
 	var inst: Node3D = (load(path) as PackedScene).instantiate()
 	var holder := Node3D.new()
 	holder.add_child(inst)

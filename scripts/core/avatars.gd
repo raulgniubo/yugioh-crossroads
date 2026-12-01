@@ -191,6 +191,7 @@ func warm(key: String, sharp := true) -> void:
 	var path := path_for(key)
 	if path.begins_with("res://"):
 		if not _tpl.has(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			TexFit.before(path)
 			ResourceLoader.load_threaded_request(path)
 			_res_reading.append(path)
 		return
@@ -253,7 +254,7 @@ func _warm_read(path: String, cap: int) -> void:
 	var state := GLTFState.new()
 	state.handle_binary_image = GLTFState.HANDLE_BINARY_EMBED_AS_UNCOMPRESSED
 	if cap > 0:
-		state.set_additional_data(&"yc_cap", cap)      # (its textures are sized as they are decoded, here on this thread)
+		state.set_additional_data(&"yc_cap", TexFit.people_cap(cap))      # (its textures are sized as they are decoded, here on this thread)
 	var ok := gltf.append_from_file(path, state) == OK
 	_warm_lock.lock()
 	# A file that cannot be read is marked too, so nobody waits on it forever.
@@ -309,6 +310,9 @@ func _reap_warm() -> void:
 ## with the card moving (0.92.0: a person whose model nobody had read ahead stopped the card for a
 ## fifth of a second, and a world has several of those); anywhere else, read here and now.
 func _scene_now(path: String):
+	var st0 := ResourceLoader.load_threaded_get_status(path)
+	if st0 == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		TexFit.before(path)      # (not being read yet: a phone gets its small pictures first)
 	if not Router.loading or ResourceLoader.has_cached(path):
 		return load(path)
 	var st := ResourceLoader.load_threaded_get_status(path)
@@ -361,7 +365,7 @@ func _load_glb(path: String, cap := 0) -> Node:
 	var state := GLTFState.new()
 	state.handle_binary_image = GLTFState.HANDLE_BINARY_EMBED_AS_UNCOMPRESSED
 	if cap > 0:
-		state.set_additional_data(&"yc_cap", cap)
+		state.set_additional_data(&"yc_cap", TexFit.people_cap(cap))
 	if gltf.append_from_file(path, state) != OK:
 		return null
 	return gltf.generate_scene(state)
@@ -489,6 +493,7 @@ func _borrow_clips(g: Node, file := "", one := false) -> bool:
 		return false
 	if _donor == null or not is_instance_valid(_donor):
 		Router.pulse()
+		TexFit.before(DONOR)
 		var ps = load(DONOR)
 		if not (ps is PackedScene):
 			return false
@@ -2215,6 +2220,7 @@ func dressed(key: String) -> String:
 # and motions, so a second one costs a few milliseconds and no memory to speak of.
 var _tpl := {}        # "<file>|<sharp>" -> {"node": Node, "stamp": int, "used": int, "mb": float}; a bundled one: "<res path>" -> {"scene": PackedScene, ...}
 var _laps := OS.get_environment("MODEL_LAPS") != ""      # dev: what the first reading of each model cost
+const TPL_BUDGET_PHONE_MB := 160.0      # (0.96.5) on a phone, where that memory is the game's own
 const TPL_BUDGET_MB := 700.0      # what the kept models may weigh together (meshes + textures, roughly)
 
 
@@ -2236,7 +2242,7 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 		if g == null:
 			return {}
 		var t1 := Time.get_ticks_usec()
-		_fit_textures(g, 2048 if sharp else 1024)      # (a net: they were sized as the file was read)
+		_fit_textures(g, TexFit.people_cap(2048 if sharp else 1024))      # (a net: they were sized as the file was read)
 		var t2 := Time.get_ticks_usec()
 		g = _merge_clip_files(key, path, g)
 		_borrow_clips(g, path)
@@ -2399,6 +2405,7 @@ func reading() -> bool:
 ## from, and the library of everyday motions. (The first person of the session used to pay for both.)
 func prime() -> void:
 	if _donor == null or not is_instance_valid(_donor):
+		TexFit.before(DONOR)
 		var ps = load(DONOR)
 		if ps is PackedScene:
 			_donor = ps.instantiate()
@@ -2440,7 +2447,7 @@ func _tpl_trim() -> void:
 			total += float(_tpl[k]["mb"])
 			if oldest == "" or int(_tpl[k]["used"]) < int(_tpl[oldest]["used"]):
 				oldest = k
-		if total <= TPL_BUDGET_MB:
+		if total <= (TPL_BUDGET_PHONE_MB if TexFit.on() else TPL_BUDGET_MB):
 			return
 		_tpl_drop(oldest)
 
@@ -3092,7 +3099,7 @@ func _portrait_now(key: String, hi := false) -> Texture2D:
 	vp.size = stage_size()
 	vp.transparent_bg = true
 	vp.own_world_3d = true
-	vp.msaa_3d = Settings.small_view_msaa()
+	vp.msaa_3d = Viewport.MSAA_DISABLED if TexFit.on() else Settings.small_view_msaa()      # (a phone: FXAA below does it)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	var stage := Node3D.new()
@@ -3224,8 +3231,10 @@ func portrait_view(key: String) -> float:
 func _sharpen(key: String) -> void:
 	_hi.erase(key)
 	_hi.push_front(key)
-	(_stages[key] as SubViewport).size = HI_SIZE
-	while _hi.size() > HI_MAX:
+	# (0.96.5) A phone: a sharp portrait is 640 x 800 and only three are kept sharp (each one is
+	# a picture of its own on the graphics chip, and a phone's screen shows no more than that).
+	(_stages[key] as SubViewport).size = Vector2i(640, 800) if TexFit.on() else HI_SIZE
+	while _hi.size() > (3 if TexFit.on() else HI_MAX):
 		var old: String = _hi.pop_back()
 		if _stages.has(old):
 			_restage(old)

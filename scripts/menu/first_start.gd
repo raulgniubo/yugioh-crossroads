@@ -625,6 +625,7 @@ func leave() -> void:
 ## as it appeared: they go one at a time, a few frames apart, with nothing on screen anymore.
 func _take_down() -> void:
 	visible = false
+	StartLog.reached_menu()
 	if _cine != null and is_instance_valid(_cine):
 		_cine.freeze()
 		for vp in _cine.get_children():

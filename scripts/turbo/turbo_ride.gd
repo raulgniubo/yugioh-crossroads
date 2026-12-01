@@ -509,6 +509,7 @@ static var _traffic_ps := {}
 func _vehicle(node: Node3D, pick: Dictionary) -> Vector3:
 	var file := str(pick["file"])
 	if not _traffic_ps.has(file):
+		TexFit.before("res://assets/models/vehicles/traffic_%s.glb" % file)
 		_traffic_ps[file] = load("res://assets/models/vehicles/traffic_%s.glb" % file)
 	var want := float(pick["len"])
 	var size := Vector3(want, 2.6, 2.2)

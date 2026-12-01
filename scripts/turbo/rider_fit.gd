@@ -136,6 +136,7 @@ static func add_bike(holder: Node3D, frame: int) -> Array:
 	var own := CityBuilder.own_instance("runner_" + letter)
 	var bike: Node3D = own
 	if bike == null:
+		TexFit.before(TurboTrack.RUNNERS[posmod(frame, TurboTrack.RUNNERS.size())])
 		var ps = load(TurboTrack.RUNNERS[posmod(frame, TurboTrack.RUNNERS.size())])
 		if not (ps is PackedScene):
 			return []

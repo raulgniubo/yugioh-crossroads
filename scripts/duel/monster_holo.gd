@@ -382,6 +382,7 @@ func _setup_spirit(color: Color) -> void:
 	var id := int(inst.id)
 	var path := ECHO_MODEL % id
 	if ResourceLoader.exists(path):
+		TexFit.before(path)
 		_model = (load(path) as PackedScene).instantiate() as Node3D
 		_pivot.add_child(_model)
 		_fit_model(height * 1.12)

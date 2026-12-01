@@ -1221,6 +1221,7 @@ func replace_rider(index: int, key: String, color: Color, look := {}) -> RoamFig
 func ghost_runner(frame: int, color: Color) -> Node3D:
 	var holder := Node3D.new()
 	add_child(holder)
+	TexFit.before(RUNNERS[frame % RUNNERS.size()])
 	var ps = load(RUNNERS[frame % RUNNERS.size()])
 	if ps is PackedScene:
 		var bike: Node3D = ps.instantiate()

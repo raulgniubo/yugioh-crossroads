@@ -114,6 +114,8 @@ func _kept(cache: Dictionary, id: int):
 
 func _keep(cache: Dictionary, id: int, tex, most: int) -> void:
 	cache[id] = tex
+	if most > 12 and TexFit.on():
+		most = maxi(12, most / 3)      # (0.96.5) a phone keeps a third as many card pictures for later
 	while cache.size() > most:
 		cache.erase(cache.keys()[0])
 

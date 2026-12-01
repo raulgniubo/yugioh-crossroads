@@ -13405,6 +13405,25 @@ func _test_096() -> void:
 	for sh in IntroCinema.SHOTS:
 		if (sh as Dictionary).has("still"):
 			check(((sh as Dictionary)["still"] as Array).size() == 2, "a shot's picture spot is a place and where it looks (%s)" % sh["district"])
+	# ---- (0.96.5) pictures sized for a phone: nothing of it on a computer; the small copies read back as written
+	check(not TexFit.on(), "on a computer the models' pictures are left as they are")
+	check(TexFit.people_cap(2048) == 2048 and TexFit.people_cap(1024) == 1024 and TexFit.people_cap(0) == 0, "and a dropped-in character keeps its sizes")
+	check(not StartLog.on(), "a computer writes no start log")
+	var keep_on := TexFit._on
+	TexFit._on = 1
+	TexFit._cap_people = 1024
+	check(TexFit.people_cap(2048) == 1024 and TexFit.people_cap(1024) == 512, "a phone holds a duelist's pictures to 1024 (512 for the crowd)")
+	TexFit._on = keep_on
+	var pim := Image.create(48, 32, false, Image.FORMAT_RGBA8)
+	pim.fill(Color(0.2, 0.6, 0.9, 1.0))
+	pim.set_pixel(5, 7, Color(1, 0, 0, 1))
+	var pfile := OS.get_temp_dir().path_join("cr_pic_%d.pic" % randi())
+	TexFit._write_pic(pfile, pim)
+	var back := TexFit._read_pic(pfile)
+	check(back != null and back.get_width() == 48 and back.get_height() == 32 and back.get_pixel(5, 7).is_equal_approx(Color(1, 0, 0, 1)) and back.get_data() == pim.get_data(),
+		"a small picture kept on the disk comes back as it was")
+	check(TexFit._read_pic(pfile + ".nothing") == null, "and one that is not there is simply made again")
+	DirAccess.remove_absolute(pfile)
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers

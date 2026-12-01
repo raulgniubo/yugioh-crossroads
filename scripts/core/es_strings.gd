@@ -5317,6 +5317,7 @@ const ES := {
 	"This is me": "Este soy yo",
 	"Press any key to skip": "Pulsa cualquier tecla para saltar",
 	"Tap to skip": "Toca para saltar",
+	"Getting the pictures ready for this device. Only the first time, it is quick after that.": "Preparando las imágenes para este dispositivo. Solo la primera vez, después es rápido.",
 	"%s'S DECK": "DECK DE %s",
 	"%s Deck   ·   %d cards: %d monsters, %d Spells, %d Traps   ·   %d in the Extra Deck": "Deck %s   ·   %d cartas: %d monstruos, %d Mágicas, %d Trampas   ·   %d en el Deck Extra",
 	"Spell Card": "Carta Mágica",

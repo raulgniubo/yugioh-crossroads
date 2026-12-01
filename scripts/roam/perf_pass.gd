@@ -874,3 +874,74 @@ static func _weldable(mi: MeshInstance3D, city: Node, touched := {}) -> bool:
 				return false
 		p = p.get_parent()
 	return p == city
+
+
+## (0.96.5, dev) The pictures the tree holds on the graphics chip: every texture of every material,
+## control and off-screen picture under `root`, counted once. Biggest first, and by size.
+static func pictures(root: Node) -> void:
+	var seen := {}
+	var rows: Array = []
+	var views := 0
+	var view_mb := 0.0
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(true):
+			stack.append(c)
+		if n is SubViewport:
+			var vs := Vector2((n as SubViewport).size)
+			views += 1
+			view_mb += vs.x * vs.y * 4.0 * 3.0 / 1048576.0      # color, depth and a copy, roughly
+			print("TEXVIEW %dx%d msaa %d own world %s update %d  %s" % [int(vs.x), int(vs.y), (n as SubViewport).msaa_3d, (n as SubViewport).own_world_3d, (n as SubViewport).render_target_update_mode, str(n.get_path()).right(70)])
+		var texs: Array = []
+		if n is GeometryInstance3D:
+			var mats: Array = [(n as GeometryInstance3D).material_override, (n as GeometryInstance3D).material_overlay]
+			if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+				for si in (n as MeshInstance3D).mesh.get_surface_count():
+					mats.append((n as MeshInstance3D).get_active_material(si))
+			if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null and (n as MultiMeshInstance3D).multimesh.mesh != null:
+				var mm: Mesh = (n as MultiMeshInstance3D).multimesh.mesh
+				for si in mm.get_surface_count():
+					mats.append(mm.surface_get_material(si))
+			for m in mats:
+				if m == null:
+					continue
+				for pr in (m as Material).get_property_list():
+					if int(pr["type"]) == TYPE_OBJECT:
+						var v = (m as Material).get(pr["name"])
+						if v is Texture2D:
+							texs.append(v)
+		else:
+			for pr in n.get_property_list():
+				if int(pr["type"]) == TYPE_OBJECT and str(pr["name"]) != "owner":
+					var v = n.get(pr["name"])
+					if typeof(v) == TYPE_OBJECT and is_instance_valid(v) and v is Texture2D:
+						texs.append(v)
+		for t in texs:
+			if t is ViewportTexture or t is GradientTexture2D or t is GradientTexture1D:
+				continue
+			var rid: RID = (t as Texture2D).get_rid()
+			if seen.has(rid):
+				continue
+			seen[rid] = true
+			var img: Image = (t as Texture2D).get_image()
+			if img == null:
+				continue
+			rows.append([img.get_data_size(), img.get_width(), img.get_height(), img.get_format(), img.has_mipmaps(), str((t as Texture2D).resource_path).get_file(), str(n.get_path()).right(60)])
+	rows.sort_custom(func(x, y): return int(x[0]) > int(y[0]))
+	var total := 0
+	var groups := {}
+	for r in rows:
+		total += int(r[0])
+		var gk := "%dx%d fmt%d%s" % [r[1], r[2], r[3], " mips" if r[4] else ""]
+		if not groups.has(gk):
+			groups[gk] = [0, 0]
+		groups[gk][0] += 1
+		groups[gk][1] += int(r[0])
+	print("TEXCENSUS %d pictures in the tree, %d MB; %d off-screen pictures, about %d MB" % [rows.size(), total / 1048576, views, int(view_mb)])
+	var gkeys := groups.keys()
+	gkeys.sort_custom(func(x, y): return int(groups[x][1]) > int(groups[y][1]))
+	for gk in gkeys.slice(0, 16):
+		print("TEXGROUP %5d MB  %4d x  %s" % [int(groups[gk][1]) / 1048576, groups[gk][0], gk])
+	for r in rows.slice(0, 30):
+		print("TEXTOP %4d MB %dx%d fmt%d %s  %s" % [int(r[0]) / 1048576, r[1], r[2], r[3], r[5], r[6]])

@@ -2647,3 +2647,29 @@ fps, game code, drawing on the processor and on the graphics chip, draw calls, t
 - FPS counter on devices: below the safe area and clear of the round corner, no "(F3)". "Tap to skip".
 - Inspector: a Continuous Trap the rules engine plays read "Continuous Spell" (SpellRules.kind gives "cont").
 - Android version code 97 (it was 96 for 0.96.0 to 0.96.3).
+
+## 0.96.5 (Nov 30, 2026): phones run out of memory: pictures sized for the device, a start log
+- **The Galaxy S22 locked up at the start (had to be forced off), also on 0.96.4.** Not the opening as such:
+  memory. Every bundled model (props and people) brings a 2048 x 2048 picture, imported lossless, so it sits
+  uncompressed on the graphics chip: ~21 MB each. Measured (GL, 720p): the menu 1,095 MB of pictures, Domino
+  1,297 MB, on top of ~450 MB of game memory. A phone shares its RAM with its graphics chip.
+- **`TexFit`** (scripts/core/tex_fit.gd). `on()`: every real phone; tablets under 7 GB (512 under 5 GB, else
+  1024); never a computer or an 8 GB+ iPad. `TexFit.before(scene_path)` before a res:// model is read: for each
+  picture the model depends on, a small copy (512 places, 1024 people) is put in the resource cache under the
+  picture's own path (`take_over_path`), so the model picks that up and the big one is never read. Small copies
+  are made once (load, read back, halve, ZSTD file in `user://pictures_small/`, index stamped with version,
+  base size and caps) and read from there afterwards. The loading card says so while they are made. Hooked in
+  CityBuilder (read_ahead, read_ahead_start, _model), Avatars (warm, _scene_now, DONOR), NewDominoBuilder,
+  MonsterHolo, TurboRide, TurboTrack, RiderFit, HeroLook. A load site without the hook simply stays big.
+  Dropped-in characters: `TexFit.people_cap()` on the yc_cap. Dev: `--tex-fit=512,1024` on a computer.
+- With TexFit on also: `CityBuilder.forget_models()` and `TexFit.new_place()` at every scene change (the model
+  cache was never emptied), Avatars' kept models 160 MB (700), card picture caches a third, sharp portraits
+  640x800 and three of them (1024x1280, six), portrait views without MSAA. Menu background: the level's MSAA
+  on devices (it was 4x everywhere).
+- Measured as a phone (`--as-mobile=phone --tex-fit=512,1024`): menu pictures 1,095 -> 325 MB, Domino 1,297 -> 442.
+- **`StartLog`** (devices, `--start-log`): `Crossroads Data/Crash reports/start_log.txt`, flushed at every step
+  of the start with game / pictures / graphics memory and the phone's free memory; the one before is kept as
+  `start_log_previous.txt`. `user://starting.flag` until the menu is up: if it is still there at the next
+  start, `StartLog.failed_before` and the opening shows its words without building the worlds.
+- Journal STATS lines end with memory, pictures, graphics (all platforms). `--tex-census-after=N` (PerfPass.pictures).
+- NOT confirmed on the S22: nobody here has one. If it still locks up, the start log's last line says where.

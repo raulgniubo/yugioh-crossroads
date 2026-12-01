@@ -615,6 +615,12 @@ func solid_cyl(r: float, h: float, pos: Vector3) -> void:
 
 const MODELS := "res://assets/models/city/%s.glb"
 static var _model_cache := {}
+
+
+## (0.96.5) On a phone the models of the place you left are let go when you go somewhere else
+## (a computer keeps them, so coming back is quick: it has the memory for it).
+static func forget_models() -> void:
+	_model_cache.clear()
 ## (0.89.0) The models a place used the last time you were there start being read on other threads
 ## the moment it begins to load, so the loading card does not stop for each of them (each was a
 ## tenth of a second or more with the card standing still). The list is written when the place is
@@ -632,6 +638,7 @@ static func read_ahead(district: String) -> int:
 	for nm in f.get_as_text().split("\n", false):
 		var path := MODELS % nm
 		if not _model_cache.has(nm) and not _wanted.has(nm) and own_place(nm) == "" and ResourceLoader.exists(path):
+			TexFit.before(path)
 			if ResourceLoader.load_threaded_request(path) == OK:
 				_wanted[nm] = true
 				n += 1
@@ -661,13 +668,16 @@ static func read_ahead_start(districts: Array) -> int:
 	for nm in names:
 		var path := MODELS % nm
 		if not _model_cache.has(nm) and not _wanted.has(nm) and own_place(nm) == "" and ResourceLoader.exists(path):
+			TexFit.before(path)
 			if ResourceLoader.load_threaded_request(path) == OK:
 				_wanted[nm] = true
 				n += 1
 	# (and the runners on show in New Domino: read with a plain load() in the middle of its build)
 	for path in START_ALSO:
-		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path) == OK:
-			_also.append(path)
+		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
+			TexFit.before(path)
+			if ResourceLoader.load_threaded_request(path) == OK:
+				_also.append(path)
 	return n
 
 
@@ -918,6 +928,7 @@ func prop(name: String, pos: Vector3, rot: float, size: float, by_height := fals
 					OS.delay_msec(3)
 				ps = ResourceLoader.load_threaded_get(MODELS % name) as PackedScene
 			if ps == null:
+				TexFit.before(MODELS % name)
 				ps = load(MODELS % name)
 			_model_cache[name] = ps
 		used_now[name] = true

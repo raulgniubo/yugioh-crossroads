@@ -528,6 +528,7 @@ static func recolor(scene: Node, p, accent: Color) -> void:
 ## Another model's head and hair, riding on this body's skeleton. Both come from the same rig,
 ## so the head sits on the head bone exactly as it did on its own body.
 static func _attach_head(scene: Node, head_model: String, neck := 0.03) -> MeshInstance3D:
+	TexFit.before(PEOPLE + head_model + ".glb")
 	var ps = load(PEOPLE + head_model + ".glb")
 	if not (ps is PackedScene):
 		return null
