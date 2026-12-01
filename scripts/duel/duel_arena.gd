@@ -1452,12 +1452,15 @@ func _crowd(center: Vector3, radius_from: float, radius_to: float, rows: int, ar
 	rng.seed = 3
 	var palette := [Color("e0533f"), Color("3f7be0"), Color("e8e8ee"), Color("2b2b33"), Color("f0c040"), Color("3fbf8a"), Color("8a4fd9"), Color("d9d2c4"), Color("26364f")]
 	var spots: Array = []
+	# (0.96.4) A phone or tablet on Battery or Balanced seats about half: on a small screen the
+	# stands still read as full, and the crowd was most of a duel's triangles.
+	var empty := 0.5 if (Device.real_mobile() and int(Settings.gfx.get("people", 2)) <= 0) else 0.1
 	for r in rows:
 		var rad := lerpf(radius_from, radius_to, float(r) / maxf(1.0, rows - 1.0))
 		# Rows fill by how long they are, with the odd empty seat.
 		var per_row := int(rad * absf(arc_to - arc_from) / 0.62)
 		for k in per_row:
-			if rng.randf() < 0.1:
+			if rng.randf() < empty:
 				continue
 			var a := lerpf(arc_from, arc_to, (k + 0.2 + rng.randf() * 0.6) / per_row)
 			spots.append([a, rad, base_y + r * step_h + 0.02])
