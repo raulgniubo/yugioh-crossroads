@@ -2632,3 +2632,18 @@ fps, game code, drawing on the processor and on the graphics chip, draw calls, t
 - iPad: the Field Spell sign anchored to the middle like the phase box (it covered the turn buttons); DejaVu
   Sans as a symbol fallback on devices (`UITheme.add_symbol_fallbacks`, Battle Phase and Settings Game icons).
 - Still open: loading stalls behind the card (0.5-2 s frames), unnamed 0.6-0.7 s duel stalls.
+
+## 0.96.4 (Nov 30, 2026): phones and tablets: the opening as pictures, lighter starting level and crowd
+- **Android closed at the opening** (Raul's brother, Galaxy S22: heated up and closed right after the language,
+  every start, since the short opening plays on every start). The opening built four whole worlds at once,
+  each in its own live SubViewport. `IntroCinema.light()` (any real phone or tablet; `--intro-light`,
+  `--intro-full`): each world is built alone, photographed (`_snap`; Domino and New Domino have their own
+  `still` spot, the flight's start had a sign or a highway in front), freed before the next; the show glides
+  and zooms over the five pictures (`_still`). Computers keep the live flight. `--intro-dump=<dir>` saves them.
+  Not yet confirmed on the S22 itself: ask for `Crossroads Data/Crash reports/performance.txt` if it still closes.
+- `Settings.mobile_suggest`: a phone starts on Balanced at most (the S22 has 8 GB and started on Quality).
+  Only the first start; nothing changes on its own after that.
+- Duel crowd: on a phone or tablet with people 0 (Battery, Balanced) about half the seats are filled.
+- FPS counter on devices: below the safe area and clear of the round corner, no "(F3)". "Tap to skip".
+- Inspector: a Continuous Trap the rules engine plays read "Continuous Spell" (SpellRules.kind gives "cont").
+- Android version code 97 (it was 96 for 0.96.0 to 0.96.3).
