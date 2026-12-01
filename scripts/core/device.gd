@@ -70,7 +70,41 @@ static func _pretend() -> String:
 ## The device's memory, in GB (0 when it cannot be told).
 static func memory_gb() -> float:
 	var m: Dictionary = OS.get_memory_info()
-	return float(m.get("physical", 0)) / 1073741824.0
+	var bytes := float(m.get("physical", 0))
+	if bytes <= 0.0:
+		# (0.96.6) Android answers -1 (a Galaxy S22's start log read "memory -0.0 GB"): the
+		# system's own count, in kB.
+		bytes = meminfo_kb("MemTotal") * 1024.0
+	return bytes / 1073741824.0
+
+
+## A line of /proc/meminfo or /proc/self/status (Android, Linux), in kB; 0 where there is none.
+static func meminfo_kb(what: String, file := "/proc/meminfo") -> float:
+	if not FileAccess.file_exists(file):
+		return 0.0
+	var f := FileAccess.open(file, FileAccess.READ)
+	if f == null:
+		return 0.0
+	# (these files say they are 0 bytes long: read line by line, a few dozen at most)
+	for i in 80:
+		var line := f.get_line()
+		if line.begins_with(what + ":"):
+			return float(line.trim_prefix(what + ":").strip_edges().get_slice(" ", 0))
+		if line == "" and f.eof_reached():
+			break
+	return 0.0
+
+
+## What the phone still has free, and what the game itself holds, in MB (0 when it cannot be told).
+static func free_mb() -> float:
+	var m: Dictionary = OS.get_memory_info()
+	var b := float(m.get("available", m.get("free", 0)))
+	return b / 1048576.0 if b > 0.0 else meminfo_kb("MemAvailable") / 1024.0
+
+
+static func game_mb() -> float:
+	var b := float(OS.get_static_memory_usage())
+	return b / 1048576.0 if b > 0.0 else meminfo_kb("VmRSS", "/proc/self/status") / 1024.0
 
 
 # ------------------------------------------------------------------ Android: the shared folder

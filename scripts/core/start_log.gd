@@ -45,10 +45,9 @@ static func begin() -> void:
 	if _f == null:
 		return
 	var win := DisplayServer.window_get_size()
-	var mem: Dictionary = OS.get_memory_info()
 	_f.store_line("Yu-Gi-Oh! Crossroads %s, start log, %s" % [str(ProjectSettings.get_setting("application/config/version", "")), Time.get_datetime_string_from_system(false, true)])
 	_f.store_line("%s %s, %s, memory %.1f GB (free now %.1f GB), %d processors" % [OS.get_name(), OS.get_version(), OS.get_model_name(),
-			float(mem.get("physical", 0)) / 1073741824.0, float(mem.get("available", mem.get("free", 0))) / 1073741824.0, OS.get_processor_count()])
+			Device.memory_gb(), Device.free_mb() / 1024.0, OS.get_processor_count()])
 	_f.store_line("graphics chip %s, %s (%s), screen %d x %d" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_method(),
 			RenderingServer.get_current_rendering_driver_name(), win.x, win.y])
 	_f.store_line("pictures sized for this device: %s" % ("yes" if TexFit.on() else "no (as on a computer)"))
@@ -63,11 +62,10 @@ static func begin() -> void:
 static func step(what: String) -> void:
 	if _f == null or _done:
 		return
-	var mem: Dictionary = OS.get_memory_info()
 	_f.store_line("%7.1f s  %-34s | game %d MB, pictures %d MB, graphics %d MB | phone free %d MB | small pictures made %d, read %d" % [
-			Time.get_ticks_msec() / 1000.0, what, int(OS.get_static_memory_usage() / 1048576.0),
+			Time.get_ticks_msec() / 1000.0, what, int(Device.game_mb()),
 			int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
-			int(float(mem.get("available", mem.get("free", 0))) / 1048576.0), TexFit.made, TexFit.read])
+			int(Device.free_mb()), TexFit.made, TexFit.read])
 	_f.flush()
 
 

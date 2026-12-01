@@ -67,8 +67,6 @@ func _view_size() -> Vector2i:
 ## Build the four worlds and draw each one a few times (the screen is dark while it happens),
 ## so nothing has to be prepared in the middle of the show.
 func build_all() -> void:
-	if StartLog.failed_before:
-		return      # (0.96.5) the start before this one never reached the menu: the words alone, on the dark
 	if light():
 		await _build_stills()
 		return
@@ -147,9 +145,49 @@ func build_all() -> void:
 	built = true
 
 
+## (0.96.6) The pictures of the four worlds (and the city behind the title) that come with the
+## game on phones and tablets: made on a computer with `--intro-light --intro-build
+## --intro-dump=<folder>`, kept as JPG in assets/mobile/intro. With them the opening builds
+## nothing at all. (A Galaxy S22's start log: the four worlds built for their pictures left
+## 700 MB behind that never came back, 1 GB in use before the menu was ever touched.)
+const STILL_DIR := "res://assets/mobile/intro/"
+const STILL_NAMES := ["domino", "academy", "newdomino", "heartland", "finale"]
+
+func _shipped_stills() -> bool:
+	if "--intro-build" in OS.get_cmdline_user_args():
+		return false
+	for nm in STILL_NAMES:
+		if not ResourceLoader.exists(STILL_DIR + nm + ".jpg"):
+			return false
+	for nm in STILL_NAMES:
+		var tex = load(STILL_DIR + nm + ".jpg")
+		if not (tex is Texture2D):
+			for o in _stills:
+				o.queue_free()
+			_stills.clear()
+			return false
+		var r := TextureRect.new()
+		r.texture = tex
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.visible = false
+		add_child(r)
+		_stills.append(r)
+	move_child(_scrim, -1)
+	built = true
+	StartLog.step("opening: pictures that came with the game")
+	return true
+
+
 ## Light: each world built alone, photographed partway along its flight (a little wider than the
 ## flight's own lens, so the glide over the picture has room), then freed.
 func _build_stills() -> void:
+	if _shipped_stills():
+		return
+	if StartLog.failed_before:
+		return      # (0.96.5) the start before this one never reached the menu: the words alone, on the dark
 	var win := Vector2(DisplayServer.window_get_size())
 	if win.x < 16.0 or win.y < 16.0:
 		win = Vector2(1920, 1080)
@@ -190,13 +228,13 @@ func _build_stills() -> void:
 		vp.add_child(cam)
 		cam.current = true
 		StartLog.step("opening: %s built" % shot["district"])
-		var r := await _snap(vp, cam, shot)
+		var r := await _snap(vp, cam, shot, str(shot["district"]))
 		if r == null:
 			return
 		StartLog.step("opening: %s pictured" % shot["district"])
 		_stills.append(r)
 		if i == int(FINALE["view"]):
-			fin = await _snap(vp, cam, FINALE)
+			fin = await _snap(vp, cam, FINALE, "finale")
 			if fin == null:
 				return
 		if "--intro-log" in OS.get_cmdline_user_args():
@@ -216,7 +254,7 @@ func _build_stills() -> void:
 
 
 ## Light: a picture of the world in `vp` from partway along `path`.
-func _snap(vp: SubViewport, cam: Camera3D, path: Dictionary) -> TextureRect:
+func _snap(vp: SubViewport, cam: Camera3D, path: Dictionary, tag := "") -> TextureRect:
 	var a: Vector3 = path["from"]
 	var b: Vector3 = path["to"]
 	var look: Vector3 = path["look"]
@@ -240,7 +278,7 @@ func _snap(vp: SubViewport, cam: Camera3D, path: Dictionary) -> TextureRect:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--intro-dump="):
 			# (dev) the pictures, to look at: --intro-dump=<folder>
-			img.save_png(arg.trim_prefix("--intro-dump=").path_join("still_%d.png" % Time.get_ticks_usec()))
+			img.save_png(arg.trim_prefix("--intro-dump=").path_join("%s.png" % tag))
 	var r := TextureRect.new()
 	r.texture = ImageTexture.create_from_image(img)
 	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

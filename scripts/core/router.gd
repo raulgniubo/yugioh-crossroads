@@ -549,6 +549,9 @@ func _debug_args() -> void:
 						bone = str(sk.get_bone_pose_rotation(5)).left(28)
 					line += "  [%s pos %s anim %s %.2f bone %s]" % [f.name, str(f.global_position.snapped(Vector3(0.1, 0.1, 0.1))), ap.current_animation if ap else "-", ap.current_animation_position if ap and ap.is_playing() else -1.0, bone]
 				print(line))
+		elif a.begins_with("--proc-census-after="):
+			var pw := float(a.trim_prefix("--proc-census-after="))
+			get_tree().create_timer(pw).timeout.connect(func(): PerfPass.proc_census(get_tree().root))
 		elif a.begins_with("--tex-census-after="):
 			# (0.96.5, dev) What the pictures on the graphics chip are: the biggest, and by size and kind.
 			var tw := float(a.trim_prefix("--tex-census-after="))
@@ -1107,6 +1110,8 @@ func go(path: String) -> void:
 		# (0.96.5) A phone: what the place you left was made of is let go before the next is read.
 		CityBuilder.forget_models()
 		TexFit.new_place()
+		if has_node("/root/Cards"):
+			get_node("/root/Cards").call("trim")      # (0.96.6: the card pictures kept for later, too)
 	StartLog.step("going to " + path.get_file().get_basename())
 	# (0.88.0) Under the loading card the scene is read on another thread while the card keeps
 	# turning. Read here it stopped the card for most of a second (the world's script is 3,000 lines

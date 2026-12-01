@@ -24,7 +24,8 @@ func _ready() -> void:
 	if boot:
 		process_mode = Node.PROCESS_MODE_DISABLED      # (nothing of the menu runs until it is whole)
 		Router.boot_begin()
-		CityBuilder.read_ahead_start(["domino", "academy", "newdomino", "heartland"])
+		# (0.96.6: a phone or tablet builds no world for the opening, so reads none ahead for it)
+		CityBuilder.read_ahead_start([] if IntroCinema.light() else ["domino", "academy", "newdomino", "heartland"])
 		OcgCore.load_ahead()
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -664,7 +665,11 @@ func _build_featured() -> void:
 	var t := Timer.new()
 	t.wait_time = 3.4
 	t.autostart = true
+	if Device.mobile():
+		t.wait_time = 7.0      # (0.96.6) a phone: each newcomer is a model to read; half as often
 	t.timeout.connect(func():
+		if Device.mobile() and (_panel_open or TouchPad.menu_up() or not (_line[0]["tex"] as Control).is_visible_in_tree()):
+			return      # (0.96.6) nobody is looking at the line of duelists: it waits
 		# Take turns; a series with only one duelist keeps the one it has.
 		for tries in LINEUP:
 			var slot: Dictionary = _line[[1, 3, 2, 0][_feat_turn % LINEUP]]

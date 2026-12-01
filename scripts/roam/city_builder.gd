@@ -655,8 +655,14 @@ static func read_ahead_start(districts: Array) -> int:
 	# What the start itself used last time; failing that, what those districts used when visited.
 	# (Not "every model there is": that is 200 MB read to use a quarter of it.)
 	var f0 := FileAccess.open(Saves.u("props_start.txt"), FileAccess.READ)
+	var listed: PackedStringArray = f0.get_as_text().split("\n", false) if f0 != null else PackedStringArray()
+	if f0 != null and districts.is_empty() and listed.size() > 70:
+		# (0.96.6) A phone whose last start still built the opening's worlds: that list is four
+		# worlds long and none of it is wanted any more. The menu reads what it needs as it goes,
+		# and the list is written again, short, when the start is over.
+		return 0
 	if f0 != null:
-		for nm in f0.get_as_text().split("\n", false):
+		for nm in listed:
 			names[nm] = true
 	else:
 		for d in districts:
@@ -673,7 +679,7 @@ static func read_ahead_start(districts: Array) -> int:
 				_wanted[nm] = true
 				n += 1
 	# (and the runners on show in New Domino: read with a plain load() in the middle of its build)
-	for path in START_ALSO:
+	for path in (START_ALSO if not districts.is_empty() else []):
 		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
 			TexFit.before(path)
 			if ResourceLoader.load_threaded_request(path) == OK:

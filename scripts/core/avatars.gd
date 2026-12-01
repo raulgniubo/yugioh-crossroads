@@ -3081,12 +3081,42 @@ func _portrait_now(key: String, hi := false) -> Texture2D:
 	_asked += 1
 	key = dressed(key)
 	_asked_at[key] = Time.get_ticks_msec()
+	if TexFit.on() and not hi and not _bake_making and (not _stages.has(key) or _baking.has(key)):
+		# (0.96.6) A phone: a portrait that is not one of the big moving ones is a plain picture.
+		# It is drawn once on a little stage of its own (a few at a time), copied, and the stage
+		# and its model are let go. See _bake_later.
+		if _baked.has(key):
+			var have: Texture2D = _baked[key]
+			_baked.erase(key)
+			_baked[key] = have      # (asked for again: the last to go)
+			return have
+		var kept := _bake_read(key)
+		if kept != null:
+			_baked[key] = kept
+			return kept
+		var blank := Image.create(8, 10, false, Image.FORMAT_RGBA8)
+		var pic := ImageTexture.create_from_image(blank)
+		_baked[key] = pic
+		if not _bake_q.has(key):
+			_bake_q.append(key)
+		while _baked.size() > BAKED_KEEP:
+			var first: String = _baked.keys()[0]
+			if _baking.has(first) or _bake_q.has(first):
+				break
+			_baked.erase(first)
+		return pic
 	if _stages.has(key):
 		_restage(key)
 		_touch(key)
 		if hi:
 			_sharpen(key)
 		return (_stages[key] as SubViewport).get_texture()
+	if "--bake-log" in OS.get_cmdline_user_args():
+		var who := ""
+		var stk := get_stack()
+		for i in range(1, mini(stk.size(), 5)):
+			who += "%s:%d < " % [str(stk[i]["source"]).get_file(), stk[i]["line"]]
+		print("STAGE made for %s hi %s baking %s  %s" % [key, hi, _bake_making, who])
 	var lap0 := Time.get_ticks_usec()
 	var model := _load_plain(key.get_slice("@", 0), true)
 	if model == null:
@@ -3225,7 +3255,179 @@ func portrait_view(key: String) -> float:
 		var stage: Node = (_stages[key] as SubViewport).get_child(0)
 		if stage and stage.get("view_h") != null:
 			return float(stage.get("view_h"))
-	return 1.22
+	return float(_baked_view.get(key, 1.22))
+
+
+# ---- (0.96.6) portraits as plain pictures, on a phone
+## Every portrait ever shown kept a little off-screen picture of its own (and, while on screen,
+## its whole model): the list of duelists in Free Duel alone was 40 to 100 of them. A Galaxy S22
+## had 1.7 GB of pictures in use by the time a duel started, and the duel on top closed the game.
+## On a phone only the big moving portraits (a duel's two duelists, a cut-in, somebody talking)
+## keep a stage; every other portrait is drawn once, copied into a plain picture and let go.
+const BAKED_KEEP := 60
+const BAKE_AT_ONCE := 3
+var _baked := {}            # key -> ImageTexture (blank until its picture is copied in)
+var _baked_view := {}       # key -> how many meters its picture shows
+var _bake_q: Array[String] = []
+var _baking := {}
+var _bake_making := false
+
+
+func _bake_step() -> void:
+	var started := 0
+	while not _bake_q.is_empty() and _baking.size() < BAKE_AT_ONCE and (started == 0 or Router.loading):
+		var k: String = _bake_q.pop_front()
+		if not _baked.has(k):
+			continue
+		if _stages.has(k):
+			# A big moving one of the same duelist is up: its picture as it is now.
+			_bake_copy(k, false)
+			continue
+		_bake_making = true
+		var t := _portrait_now(k, false)
+		_bake_making = false
+		started += 1
+		if t != null and _stages.has(k):
+			_baking[k] = true
+			_bake_later(k)
+
+
+func _bake_copy(key: String, keep_file := true) -> bool:
+	if not _stages.has(key) or not _baked.has(key):
+		return false
+	var img := (_stages[key] as SubViewport).get_texture().get_image()
+	if img == null or img.is_empty():
+		return false
+	var stage := _stage_of(key)
+	if stage != null and stage.get("view_h") != null:
+		_baked_view[key] = float(stage.get("view_h"))
+	(_baked[key] as ImageTexture).set_image(img)
+	if keep_file:
+		_bake_write(key, img)
+	return true
+
+
+## The plain pictures are kept in the app's own folder, so a duelist's portrait is drawn on a
+## stage only the first time it is ever shown: after that it is a small file read in a moment,
+## with no model read and no motions fitted (each of those was a tenth of a second on a Galaxy
+## S22, thirty of them in a row when Free Duel opened). A file is good for the model file it was
+## made from (its date) and this version of the game. Not for "player": that look is yours to change.
+var _bake_index := {}
+var _bake_index_read := false
+var _bake_index_dirty := false
+
+
+## A phone: is the plain picture of this duelist there already (in memory or as a file)? Then
+## nothing has to be read for it: not the model, not its motions.
+func baked_ready(key: String) -> bool:
+	if not TexFit.on():
+		return false
+	key = dressed(key)
+	if _baked.has(key) and not _bake_q.has(key) and not _baking.has(key):
+		return true
+	if key.get_slice("@", 0) == "player":
+		return false
+	_bake_index_load()
+	var e = _bake_index.get(key)
+	return e is Dictionary and str((e as Dictionary).get("stamp", "")) == _bake_stamp(key)
+
+
+func _bake_dir() -> String:
+	return OS.get_user_data_dir().path_join("portraits_small")
+
+
+func _bake_stamp(key: String) -> String:
+	var path := path_for(key.get_slice("@", 0))
+	var when := 0 if path.begins_with("res://") else int(FileAccess.get_modified_time(path))
+	return "%s|%s|%d|%s" % [key, path, when, str(ProjectSettings.get_setting("application/config/version", ""))]
+
+
+func _bake_index_load() -> void:
+	if _bake_index_read:
+		return
+	_bake_index_read = true
+	DirAccess.make_dir_recursive_absolute(_bake_dir())
+	var p := _bake_dir().path_join("index.json")
+	if FileAccess.file_exists(p):
+		var got = JSON.parse_string(FileAccess.get_file_as_string(p))
+		if got is Dictionary:
+			_bake_index = got
+
+
+func _bake_read(key: String) -> ImageTexture:
+	if key.get_slice("@", 0) == "player":
+		return null
+	_bake_index_load()
+	var e = _bake_index.get(key)
+	if not (e is Dictionary) or str((e as Dictionary).get("stamp", "")) != _bake_stamp(key):
+		return null
+	var img := TexFit._read_pic(_bake_dir().path_join(str(e["file"])))
+	if img == null:
+		return null
+	_baked_view[key] = float(e.get("view", 1.22))
+	return ImageTexture.create_from_image(img)
+
+
+func _bake_write(key: String, img: Image) -> void:
+	if key.get_slice("@", 0) == "player":
+		return
+	_bake_index_load()
+	var file := key.md5_text() + ".pic"
+	TexFit._write_pic(_bake_dir().path_join(file), img)
+	_bake_index[key] = {"stamp": _bake_stamp(key), "file": file, "view": float(_baked_view.get(key, 1.22))}
+	_bake_index_dirty = true
+
+
+func _bake_index_save() -> void:
+	if not _bake_index_dirty:
+		return
+	_bake_index_dirty = false
+	var f := FileAccess.open(_bake_dir().path_join("index.json"), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(_bake_index))
+		f.close()
+
+
+## (0.96.6) A phone: a stage nothing shows any more is let go whole (the menu's line of duelists
+## made a new one every 3.4 s and every one of them stayed).
+func _sweep_stages() -> void:
+	var now := Time.get_ticks_msec()
+	for k in _stages.keys():
+		if _baking.has(k) or _hi.find(k) in [0, 1] or now - int(_asked_at.get(k, 0)) < 6000:
+			continue
+		if not _shown(k):
+			_hi.erase(k)
+			forget(k)
+	if _bake_q.is_empty() and _baking.is_empty():
+		_bake_index_save()
+
+
+func _bake_later(key: String) -> void:
+	var tries := 0
+	while _stages.has(key) and not _framed(key) and tries < 600:
+		tries += 1
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var checks := 0
+	while _stages.has(key) and checks < 60 and _blank(_stages[key]):
+		checks += 1
+		await get_tree().create_timer(0.2).timeout
+	if _stages.has(key):
+		var ok := _bake_copy(key)
+		# Unless somebody asked for the big moving one in the meantime, the stage goes.
+		if not _hi.has(key):
+			forget(key)
+		if "--bake-log" in OS.get_cmdline_user_args():
+			var views := 0
+			var dying := 0
+			for c in get_children():
+				if c is SubViewport:
+					views += 1
+					if c.is_queued_for_deletion():
+						dying += 1
+			print("BAKE %s copied %s, stages now %d, waiting %d, views under Avatars %d (%d going)" % [key, ok, _stages.size(), _bake_q.size(), views, dying])
+	_baking.erase(key)
 
 
 func _sharpen(key: String) -> void:
@@ -3236,6 +3438,9 @@ func _sharpen(key: String) -> void:
 	(_stages[key] as SubViewport).size = Vector2i(640, 800) if TexFit.on() else HI_SIZE
 	while _hi.size() > (3 if TexFit.on() else HI_MAX):
 		var old: String = _hi.pop_back()
+		if TexFit.on() and _stages.has(old) and not _shown(old) and not _baking.has(old):
+			forget(old)      # (0.96.6) a phone: a big portrait nothing shows any more is let go whole
+			continue
 		if _stages.has(old):
 			_restage(old)
 			(_stages[old] as SubViewport).size = stage_size()
@@ -3290,8 +3495,12 @@ func _process(_delta: float) -> void:
 			pass
 	if not _fit_tasks.is_empty() and _tick % 30 == 0:
 		_fit_wait()
+	if not _bake_q.is_empty():
+		_bake_step()
 	if _tick % 90 == 0:
 		_trim_stages()
+		if TexFit.on():
+			_sweep_stages()
 		_warm_expire()
 	if _count_asks and _tick % 120 == 0:
 		var drawing := 0

@@ -716,6 +716,10 @@ func _paced(delta: float) -> float:
 			_view.clear()
 	var d := _eye.distance_squared_to(global_position)
 	var p := 0 if d < 26.0 * 26.0 else (1 if d < 55.0 * 55.0 else 2)
+	if TexFit.on():
+		# (0.96.6) A phone: everything of a person (every frame, head turn, shadow) within 15 m,
+		# every other frame to 34 m, every fourth beyond. On a 6 inch screen nobody can tell.
+		p = 0 if d < 15.0 * 15.0 else (1 if d < 34.0 * 34.0 else 2)
 	if d > 49.0 and not _in_view():
 		p = 3
 	_set_pace(p)
@@ -723,7 +727,7 @@ func _paced(delta: float) -> float:
 	if p == 0:
 		if _look:
 			# Eased out over the last 8 m, so nothing pops when the touches go off at 26 m.
-			_look.fade = clampf((26.0 - sqrt(d)) / 8.0, 0.0, 1.0)
+			_look.fade = clampf(((15.0 if TexFit.on() else 26.0) - sqrt(d)) / (5.0 if TexFit.on() else 8.0), 0.0, 1.0)
 		return delta
 	if p == 3:
 		return 0.0

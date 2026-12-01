@@ -266,7 +266,7 @@ func _process(delta: float) -> void:
 		if _pending.is_empty() or not _big_wait.is_empty():
 			break
 		var job: Array = _pending.pop_front()
-		if is_instance_valid(job[0]) and not (Avatars.ready_now(str(job[1])) or Portraits.holds(str(job[1]))):
+		if is_instance_valid(job[0]) and not (Avatars.ready_now(str(job[1])) or Portraits.holds(str(job[1])) or Avatars.baked_ready(str(job[1]))):
 			Avatars.warm(str(job[1]))
 			_pending.append(job)
 			break

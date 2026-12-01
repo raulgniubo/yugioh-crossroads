@@ -945,3 +945,65 @@ static func pictures(root: Node) -> void:
 		print("TEXGROUP %5d MB  %4d x  %s" % [int(groups[gk][1]) / 1048576, groups[gk][0], gk])
 	for r in rows.slice(0, 30):
 		print("TEXTOP %4d MB %dx%d fmt%d %s  %s" % [int(r[0]) / 1048576, r[1], r[2], r[3], r[5], r[6]])
+
+
+## (0.96.6, dev) Where a frame's processor time goes: every kind of node that does something each
+## frame is switched off for a moment, one kind at a time, and the frame time compared. Run with
+## --headless (no drawing, so a frame is only the game's own work): --proc-census-after=<seconds>.
+static func proc_census(root: Node) -> void:
+	var tree := root.get_tree()
+	var frames := 40
+	var measure := func() -> float:
+		var t0 := Time.get_ticks_usec()
+		for i in frames:
+			await tree.process_frame
+		return (Time.get_ticks_usec() - t0) / 1000.0 / frames
+	var groups := {}       # name -> [nodes]
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children(true):
+			stack.append(c)
+		var nm := ""
+		var sc: Script = n.get_script()
+		if sc != null and (n.is_processing() or n.is_physics_processing()):
+			nm = sc.resource_path.get_file()
+		elif n is AnimationPlayer or n is CPUParticles3D or n is GPUParticles3D or n is AnimationTree or n is SkeletonModifier3D:
+			nm = n.get_class()
+		if nm != "":
+			if not groups.has(nm):
+				groups[nm] = []
+			(groups[nm] as Array).append(n)
+	var base: float = await measure.call()
+	print("PROCCENSUS a frame is %.2f ms with everything on (%d kinds of busy node)" % [base, groups.size()])
+	var rows: Array = []
+	for nm in groups:
+		var nodes: Array = groups[nm]
+		var was: Array = []
+		for n in nodes:
+			if not is_instance_valid(n):
+				was.append(null)
+				continue
+			if (n as Node).get_script() != null:
+				was.append([(n as Node).is_processing(), (n as Node).is_physics_processing()])
+				(n as Node).set_process(false)
+				(n as Node).set_physics_process(false)
+			else:
+				was.append((n as Node).process_mode)
+				(n as Node).process_mode = Node.PROCESS_MODE_DISABLED
+		var t: float = await measure.call()
+		for i in nodes.size():
+			var n = nodes[i]
+			if not is_instance_valid(n) or was[i] == null:
+				continue
+			if was[i] is Array:
+				(n as Node).set_process(was[i][0])
+				(n as Node).set_physics_process(was[i][1])
+			else:
+				(n as Node).process_mode = was[i]
+		rows.append([base - t, nm, nodes.size()])
+	rows.sort_custom(func(a, b): return float(a[0]) > float(b[0]))
+	for r in rows.slice(0, 22):
+		print("PROCROW %6.2f ms  %4d x  %s" % [r[0], r[2], r[1]])
+	var again: float = await measure.call()
+	print("PROCCENSUS a frame is %.2f ms again at the end" % again)

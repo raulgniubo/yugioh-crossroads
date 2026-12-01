@@ -2673,3 +2673,39 @@ fps, game code, drawing on the processor and on the graphics chip, draw calls, t
   start, `StartLog.failed_before` and the opening shows its words without building the worlds.
 - Journal STATS lines end with memory, pictures, graphics (all platforms). `--tex-census-after=N` (PerfPass.pictures).
 - NOT confirmed on the S22: nobody here has one. If it still locks up, the start log's last line says where.
+
+## 0.96.6 (Dec 1, 2026): phones, from the Galaxy S22's own logs: nothing built for the opening, portraits as pictures
+The S22 (SM-S906U, Adreno 730, Vulkan mobile) opened on 0.96.5 but was slow and died going into a duel. Its
+start_log.txt and performance.txt:
+- the opening's four worlds (built one at a time for their pictures) left ~700 MB behind: 325 MB of pictures
+  when the menu was built, 1,023 MB when it came up;
+- Free Duel made a stage (off-screen view + model) per duelist, ~100 ms each ("model X motions"), and the menu's
+  line of duelists a new one every 3.4 s; none were ever freed: 1,702 MB of pictures / 2,006 MB graphics at
+  "going to duel", and the duel on top closed the game;
+- the graphics chip draws a frame in 8-14 ms: the phone is not short of GPU. (STATS "game code" is
+  Performance.TIME_PROCESS, which is the whole frame, not scripts: do not read it as script time.)
+- `OS.get_memory_info()` is -1 on Android and static memory 0 in a release build; the level was stuck on
+  Battery (30 FPS) from 0.96.0's automatic step-down.
+What changed (all behind `TexFit.on()` / `Device.mobile()` / `IntroCinema.light()`; computers untouched):
+- **Opening:** `assets/mobile/intro/*.jpg` (domino, academy, newdomino, heartland, finale), made with
+  `--open=intro --intro-light --intro-build --intro-dump=<dir>` at 1600x900 and saved as JPG. `_shipped_stills()`
+  loads them; nothing is built. (`--intro-build` forces the old picture-taking.)
+- **Portraits (`Avatars`, phone only):** a portrait asked for without `hi` is an ImageTexture: read from
+  `user://portraits_small/` (index.json: stamp = key, model path and date, game version) or drawn once on a
+  stage (`_bake_q`, one new stage a frame, three at a time), copied (`_bake_copy`), written, and the stage
+  forgotten. `hi` portraits (duel HUD, cut-ins, menu line, the two big ones in Free Duel) stay live;
+  `Portraits` does not cache on a phone. `_sweep_stages()` every 90 ticks forgets any stage nothing shows.
+  `Avatars.baked_ready(key)` lets Free Duel and the opening skip reading the model. Free Duel as a phone: 43
+  stages -> 6. Dev: `--bake-log`.
+- Menu line of duelists on devices: every 7 s, and not while a panel or Free Duel covers it.
+- `Device.memory_gb()/free_mb()/game_mb()` fall back to /proc/meminfo and /proc/self/status. StartLog and STATS
+  use them (STATS adds "phone free" on devices). Android, once (`mobile/repicked`): a level of Battery is
+  picked again from the real memory.
+- People on a phone: full rate within 15 m, half to 34 m (26 / 55 elsewhere). Card caches trimmed at every
+  scene change.
+- Measured as a phone (`--as-mobile=phone --tex-fit=512,1024`, GL 720p): menu 325 MB of pictures, Free Duel
+  491, deck builder 315, album 329, duel 272, Domino 442.
+- Dev: `--proc-census-after=N` with --headless (PerfPass.proc_census): frame time with each kind of busy node
+  switched off in turn. Domino: 6.6 ms a frame here, no kind above 0.3 ms.
+- STILL NOT SEEN ON A PHONE: worlds and duels on the S22 (it never got that far). Ask for performance.txt after
+  a world and a duel: the STATS lines now carry memory and the phone's free memory.

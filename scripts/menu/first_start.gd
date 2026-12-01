@@ -269,7 +269,8 @@ func prepare() -> void:
 	# The duelists' models are read on other threads from now, while the worlds are built here.
 	for w in WORLDS:
 		for key in w["faces"]:
-			Avatars.prepare_face(str(key))
+			if not Avatars.baked_ready(str(key)):      # (0.96.6: a phone that has their picture reads no model for it)
+				Avatars.prepare_face(str(key))
 	await _cine.build_all()
 	if not is_inside_tree():
 		return
@@ -439,7 +440,7 @@ func _prepare_bands() -> void:
 				# was done on the spot, half a second with the start card standing still. It is being got
 				# ready a step a frame (Avatars.ahead); this waits for that, at most a few seconds.
 				var waited := 0
-				while not Avatars.eased(str(key)) and Avatars.is_ahead(str(key)) and waited < 480:
+				while not Avatars.baked_ready(str(key)) and not Avatars.eased(str(key)) and Avatars.is_ahead(str(key)) and waited < 480:
 					await get_tree().process_frame
 					waited += 1
 					if not is_inside_tree():

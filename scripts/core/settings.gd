@@ -130,6 +130,7 @@ const MOBILE_LEVELS := [
 ]
 const MOBILE_FPS := [30, 60, 60]
 var mobile_level := -1
+var _repicked := false
 var auto_throttle := true      # touch screens: the Turbo throttle is held for you (brake to slow)
 
 
@@ -693,6 +694,16 @@ func load_settings() -> void:
 			first_run_pick = true
 			lv = mobile_suggest()
 			save_settings.call_deferred()
+		elif OS.get_name() == "Android" and lv == 0 and int(cfg.get_value("mobile", "repicked", 0)) < 1:
+			# (0.96.6) Once, on Android: the first builds could not read the phone's memory and
+			# stepped the level down by themselves, which left a Galaxy S22 on Battery (30 FPS)
+			# for good. Its level is picked again from its real memory; after this it is only
+			# ever changed by hand.
+			lv = mobile_suggest()
+			_repicked = true
+			save_settings.call_deferred()
+		if OS.get_name() == "Android":
+			_repicked = true
 		set_mobile_level(lv)
 
 
@@ -763,6 +774,8 @@ func save_settings() -> void:
 		cfg.set_value("display", "machine", machine())
 	if Device.mobile():
 		cfg.set_value("mobile", "level", mobile_level)
+		if _repicked:
+			cfg.set_value("mobile", "repicked", 1)
 		cfg.set_value("mobile", "rain_fx", rain_fx)
 		cfg.set_value("mobile", "res", mobile_res)
 		cfg.set_value("mobile", "auto_throttle", auto_throttle)

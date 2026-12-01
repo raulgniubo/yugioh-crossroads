@@ -13424,6 +13424,18 @@ func _test_096() -> void:
 		"a small picture kept on the disk comes back as it was")
 	check(TexFit._read_pic(pfile + ".nothing") == null, "and one that is not there is simply made again")
 	DirAccess.remove_absolute(pfile)
+	# ---- (0.96.6) phones: memory read from the system's own count, the opening's pictures come with the game,
+	# portraits as plain pictures; none of it on a computer
+	var mfile := OS.get_temp_dir().path_join("cr_meminfo_%d.txt" % randi())
+	var mf := FileAccess.open(mfile, FileAccess.WRITE)
+	mf.store_string("MemTotal:        7654321 kB\nMemFree:          123456 kB\nMemAvailable:    2345678 kB\n")
+	mf.close()
+	check(Device.meminfo_kb("MemTotal", mfile) == 7654321.0 and Device.meminfo_kb("MemAvailable", mfile) == 2345678.0, "the phone's memory is read from its own count")
+	check(Device.meminfo_kb("Nothing", mfile) == 0.0 and Device.meminfo_kb("MemTotal", mfile + ".no") == 0.0, "and a line or a file that is not there counts as unknown")
+	DirAccess.remove_absolute(mfile)
+	for nm in IntroCinema.STILL_NAMES:
+		check(ResourceLoader.exists(IntroCinema.STILL_DIR + nm + ".jpg"), "the opening's picture of %s comes with the game" % nm)
+	check(not Avatars.baked_ready("kaiba") and Avatars._baked.is_empty(), "a computer keeps its portraits moving (no plain pictures)")
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()
 	# ---- online stays on computers

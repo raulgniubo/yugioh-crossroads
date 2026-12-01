@@ -113,8 +113,10 @@ static func _stat_frame(real: float, place: String) -> void:
 			win.x, win.y, scale * 100.0])
 	# (0.96.5) Memory: what the game holds, and what sits on the graphics chip (on a phone the two
 	# share the same few GB, and running out of it is what closes a game or locks the phone up).
-	line += " | memory %d MB, pictures %d MB, graphics %d MB" % [int(OS.get_static_memory_usage() / 1048576.0),
+	line += " | memory %d MB, pictures %d MB, graphics %d MB" % [int(Device.game_mb()),
 			int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)]
+	if Device.real_mobile():
+		line += ", phone free %d MB" % int(Device.free_mb())
 	_add(line)
 	print(line)
 	_st_t = now

@@ -44,7 +44,9 @@ func get_portrait(key: String, hi := false) -> Texture2D:
 	if Avatars.has_avatar(key):
 		key = Avatars.dressed(key)      # in a dorm jacket for this duel: that picture, not the usual one
 	if hi and Avatars.has_avatar(key):
-		Avatars.portrait(key, true)
+		var live := Avatars.portrait(key, true)
+		if TexFit.on() and live != null:
+			return live      # (0.96.6) a phone: the big moving one is handed out as it is, never kept here
 	if _cache.has(key) and Avatars.file_changed(key):
 		_forget(key)      # (0.80.2: its model file was dropped in or changed while the game was open)
 		flushed.emit.call_deferred()
@@ -53,6 +55,8 @@ func get_portrait(key: String, hi := false) -> Texture2D:
 		return _cache[key]
 	var tex: Texture2D = Avatars.portrait(key, hi) if Avatars.has_avatar(key) else null
 	if tex != null:
+		if TexFit.on():
+			return tex      # (a phone: Avatars keeps the plain pictures itself, the last 60)
 		_cache[key] = tex
 		return tex
 	var path := _find_file(key)
