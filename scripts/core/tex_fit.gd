@@ -41,19 +41,17 @@ static func on() -> bool:
 				_cap_people = maxi(64, int(parts[1])) if parts.size() > 1 else _cap_places
 				_on = 1
 		if _on == 0 and Device.real_mobile():
+			# (0.97.0) The level says how small: Very Low and Low 256 / 512 ... High 512 / 1024. Ultra
+			# keeps everything as it comes on a device with the memory for it (an iPad Pro: 8 GB or
+			# more), and holds a phone or a smaller tablet to 1024 / 2048.
 			var gb := Device.memory_gb()
-			if Device.phone():
+			var lv: int = Settings.mobile_level if Settings.mobile_level >= 0 else 2
+			var pic: Array = (Settings.MOBILE_LEVELS[clampi(lv, 0, Settings.MOBILE_LEVELS.size() - 1)] as Dictionary)["pic"]
+			var full := lv >= Settings.MOBILE_LEVELS.size() - 1 and not Device.phone() and (gb <= 0.0 or gb >= 7.0)
+			if not full:
 				_on = 1
-				# (0.97.0) The phone's level says how small (Battery: 256 / 512).
-				var lv: int = clampi(int(Settings.mobile_level), 0, Settings.PHONE_LEVELS.size() - 1) if Settings.mobile_level >= 0 else 1
-				var pic: Array = Settings.PHONE_LEVELS[lv]["pic"]
 				_cap_places = int(pic[0])
 				_cap_people = int(pic[1])
-			elif gb > 0.0 and gb < 7.0:
-				# A tablet with little memory (a plain iPad has 3 to 6 GB; an iPad Pro, 8 or more,
-				# keeps everything as it is).
-				_on = 1
-				_cap_places = 512 if gb < 5.0 else 1024
 	return _on == 1
 
 

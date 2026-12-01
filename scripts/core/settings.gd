@@ -114,67 +114,87 @@ static func upscale_names() -> Array:
 ## Upscaling needs the full renderer (Forward+). The light one only stretches the picture.
 static func upscale_ok() -> bool:
 	return RenderingServer.get_current_rendering_method() == "forward_plus"
-## (0.96.0) Phones and tablets: three levels instead of the computer's presets, picked for the
-## device the first time (by its memory) and changed in Settings. The computer's presets and
-## switches are not shown there. Saved apart ("mobile"/"level"); the graphics keys a phone writes
-## are taken for another machine's when the folder goes back to a computer (see `machine()`).
-const MOBILE_LEVEL_NAMES := ["Battery (30 FPS)", "Balanced", "Quality"]
-## "res" is how many lines the 3D picture is drawn at (RES_LINES). The levels trade shadows, detail,
-## people and frame rate, not sharpness (Raul, on an iPad Pro: "que la resolución se mantenga bien"):
-## a phone (about 1170 lines) is at its full screen on every level, a big iPad at 1440 lines brought
-## up with FSR, and at its full screen on Quality. (0.96.0 first had 720/720/1080 lines, stretched.)
+## (0.97.0) Phones and tablets: five graphics levels instead of the computer's presets, the
+## frame rate on its own and the 3D resolution on its own (Raul: "muy bajo, bajo, medio, alto y
+## ultra"; 720p on a phone "se ve perfectamente, como el Switch"). Picked for the device the first
+## time (by its memory and graphics chip) and changed in Settings. Saved apart ("mobile"/"gfx").
+## Each level: the effects, how far a world is drawn ("far", 0 = all of it), the size the models'
+## pictures are held to ("pic": places, people; [] = as they come) and "lod": how soon models
+## switch to their plainer versions. Lower levels also use less battery.
+const MOBILE_LEVEL_NAMES := ["Very Low", "Low", "Medium", "High", "Ultra"]
 const MOBILE_LEVELS := [
-	{"res": 3, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
-	{"res": 3, "aa": 1, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
-	{"res": 4, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
+	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1, "far": 60.0, "pic": [256, 512], "lod": 8.0, "lite": true},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true},
+	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false},
+	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false},
 ]
-const MOBILE_FPS := [30, 60, 60]
-## (0.97.0) Phones get their own three levels, made for a phone the way a phone game is: no sun
-## shadows and no glow below Quality, no smoothing on Battery, the plainer versions of every
-## model and of the ground, fewer people, and a world that ends in haze at `far` metres (a city
-## drawn out to 1.2 km kept a Galaxy S22's graphics chip at 26-44 ms a frame). Tablets keep
-## MOBILE_LEVELS. "pic": the size the models' pictures are held to (places, people).
-const PHONE_LEVELS := [
-	{"res": 3, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512]},
-	{"res": 3, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024]},
-	{"res": 4, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 200.0, "pic": [512, 1024]},
-]
+## The frame rates on offer (those the screen can show): 30 is the coolest and lasts longest.
+const MOBILE_FPS_CHOICES := [30, 60, 90, 120]
+var mobile_fps := 60
 
 
-## The levels this device picks from.
+## The levels this device picks from (one list for phones and tablets now).
 func device_levels() -> Array:
-	return PHONE_LEVELS if Device.phone() else MOBILE_LEVELS
+	return MOBILE_LEVELS
 
 
-## How far a world is drawn on this device at this level (0: as far as it goes, computers and tablets).
+func _level() -> Dictionary:
+	return MOBILE_LEVELS[clampi(mobile_level, 0, MOBILE_LEVELS.size() - 1)] if mobile_level >= 0 else {}
+
+
+## How far a world is drawn on this device at this level (0: as far as it goes).
 func view_far() -> float:
 	if not Device.mobile() or mobile_level < 0:
 		return 0.0
-	return float((device_levels()[mobile_level] as Dictionary).get("far", 0.0))
+	return float(_level().get("far", 0.0))
+
+
+## How soon models switch to their plainer versions on this device (0: the usual rule).
+func device_lod() -> float:
+	if not Device.mobile() or mobile_level < 0:
+		return 0.0
+	return float(_level().get("lod", 0.0))
+
+
+## The plainer surfaces (one layer of grain, no relief): the three lower levels.
+func device_lite() -> bool:
+	return Device.mobile() and mobile_level >= 0 and bool(_level().get("lite", false))
+
+
 var mobile_level := -1
 var _repicked := false
-const REPICK := 2
-const PHONE_RES := 1      # (0.97.0) a phone draws its 3D at 900 lines (FSR brings it up to the screen)
+const REPICK := 3
+const PHONE_RES := 0      # (0.97.0) a phone draws its 3D at 720 lines (FSR brings it up to the screen)
 var auto_throttle := true      # touch screens: the Turbo throttle is held for you (brake to slow)
 
 
-## The level a phone or tablet starts on: by how much memory it has (the thing that runs out
-## first on these, before the speed does).
+## A graphics chip of the kind budget phones have (they get Low at most to start).
+static func weak_chip() -> bool:
+	var g := RenderingServer.get_video_adapter_name().to_lower()
+	for k in ["mali-g5", "mali-g6", "mali-g7", "mali-t", "adreno (tm) 5", "adreno (tm) 60", "adreno (tm) 61", "adreno (tm) 62", "adreno (tm) 63", "adreno (tm) 64", "powervr", "img bxm"]:
+		if k in g:
+			return true
+	return false
+
+
+## The level a phone or tablet starts on: by its memory (the thing that runs out first on these)
+## and its graphics chip. A phone starts at most on Medium (in a hand, with no air around it, it
+## heats up and slows itself down long before a tablet does); High and Ultra are a tap away.
 func mobile_suggest() -> int:
 	var gb := Device.memory_gb()
-	if gb <= 0.0:
-		return 1
-	var lv := 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
+	var lv := 2
+	if gb > 0.0:
+		lv = 0 if gb < 3.5 else (1 if gb < 5.5 else (2 if gb < 7.0 else 4))
 	if Device.phone():
-		# (0.96.4) A phone starts on Balanced at most, whatever its memory: in a hand, with no air
-		# around it, it heats up and slows itself down long before a tablet does (a Galaxy S22,
-		# 8 GB, started on Quality). Quality is one tap away in Settings.
+		lv = mini(lv, 2)
+	if weak_chip():
 		lv = mini(lv, 1)
 	return lv
 
 
-## (0.96.1) The 3D resolution on a phone or tablet, apart from the level: the screen's own by
-## default (index into RES_LINES; 4 = Native), whatever the level.
+## (0.96.1) The 3D resolution on a phone or tablet, apart from the level (index into RES_LINES;
+## 0 = 720p, 4 = Native). Phones start at 720p, tablets at their own sharpness.
 var mobile_res := 4
 
 
@@ -186,15 +206,33 @@ func set_mobile_res(i: int) -> void:
 
 func set_mobile_level(i: int) -> void:
 	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
-	gfx = (device_levels()[mobile_level] as Dictionary).duplicate()
-	gfx.erase("far")
-	gfx.erase("pic")
+	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
+	for k in ["far", "pic", "lod", "lite"]:
+		gfx.erase(k)
 	gfx["res"] = mobile_res
 	gfx_preset = -1
-	fps_cap = MOBILE_FPS[mobile_level]
 	vsync = true
+	set_mobile_fps(mobile_fps)
+
+
+## The frame rate the game aims for on a phone or tablet: 30, 60, 90 or 120 (as far as the screen goes).
+func set_mobile_fps(f: int) -> void:
+	mobile_fps = f if f in MOBILE_FPS_CHOICES else 60
+	fps_cap = mobile_fps
 	apply_graphics()
 	apply_fps()
+
+
+## The frame rates this screen can show.
+static func mobile_fps_choices() -> Array:
+	var hz := DisplayServer.screen_get_refresh_rate()
+	if hz <= 0.0:
+		hz = 60.0
+	var out: Array = []
+	for f in MOBILE_FPS_CHOICES:
+		if f <= 60 or float(f) <= hz + 1.0:
+			out.append(f)
+	return out
 
 
 ## -1 = Custom, otherwise an index into GFX_PRESETS.
@@ -271,6 +309,8 @@ func apply_graphics() -> void:
 	# On Max nothing ever switches: every model is drawn with all it has.
 	var maxed := gfx_preset == GFX_PRESETS.size() - 1
 	vp.mesh_lod_threshold = 0.0 if maxed else [4.0, 2.0, 1.0, 1.0][clampi(int(gfx.get("detail", 2)), 0, 3)]
+	if device_lod() > 0.0:
+		vp.mesh_lod_threshold = device_lod()      # (0.97.0: a phone or tablet, by its level)
 	if fplus:
 		# Bounce light is worked out at half size and spread over a few frames, except on Max.
 		# It is soft by nature, so the picture is the same and the cost is a fraction.
@@ -728,28 +768,35 @@ func load_settings() -> void:
 		auto_throttle = bool(cfg.get_value("mobile", "auto_throttle", true))
 		rain_fx = bool(cfg.get_value("mobile", "rain_fx", false))
 		mobile_res = clampi(int(cfg.get_value("mobile", "res", PHONE_RES if Device.phone() else 4)), 0, RES_LINES.size() - 1)
-		var lv := int(cfg.get_value("mobile", "level", -1))
+		var lv := int(cfg.get_value("mobile", "gfx", -1))
+		mobile_fps = int(cfg.get_value("mobile", "fps", -1))
+		if lv < 0 and int(cfg.get_value("mobile", "level", -1)) >= 0:
+			# (0.97.0) From the three old levels: Battery, Balanced, Quality. A tablet on Quality
+			# stays as it was (Ultra); Battery keeps its 30 frames a second.
+			var old := int(cfg.get_value("mobile", "level", 1))
+			lv = [1, 2, 3][clampi(old, 0, 2)] if Device.phone() else [1, 3, 4][clampi(old, 0, 2)]
+			if mobile_fps < 0:
+				mobile_fps = 30 if old == 0 else 60
+		if mobile_fps < 0:
+			mobile_fps = 60
 		if lv < 0 or (was != "" and was != machine()):
 			first_run_pick = true
 			lv = mobile_suggest()
 			save_settings.call_deferred()
 		elif Device.phone() and int(cfg.get_value("mobile", "repicked", 0)) < REPICK:
-			# (0.97.0) Once, on a phone: the phone levels are new (made for a phone), so the level and
-			# the 3D resolution start again from what this phone is. After this, only by hand.
+			# (0.97.0) Once, on a phone: the levels are new (made for phones and tablets), so the level,
+			# the frame rate and the 3D resolution start again from what this phone is. After this,
+			# only by hand.
 			lv = mobile_suggest()
 			mobile_res = PHONE_RES
-			_repicked = true
-			save_settings.call_deferred()
-		elif OS.get_name() == "Android" and lv == 0 and int(cfg.get_value("mobile", "repicked", 0)) < 1:
-			# (0.96.6) Once, on Android: the first builds could not read the phone's memory and
-			# stepped the level down by themselves, which left a Galaxy S22 on Battery (30 FPS)
-			# for good. Its level is picked again from its real memory; after this it is only
-			# ever changed by hand.
-			lv = mobile_suggest()
+			mobile_fps = 60
 			_repicked = true
 			save_settings.call_deferred()
 		if OS.get_name() == "Android":
 			_repicked = true
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--mobile-gfx="):
+				lv = int(a.trim_prefix("--mobile-gfx="))      # (dev: a level for this run)
 		set_mobile_level(lv)
 
 
@@ -819,7 +866,8 @@ func save_settings() -> void:
 	if DisplayServer.get_name() != "headless":
 		cfg.set_value("display", "machine", machine())
 	if Device.mobile():
-		cfg.set_value("mobile", "level", mobile_level)
+		cfg.set_value("mobile", "gfx", mobile_level)
+		cfg.set_value("mobile", "fps", mobile_fps)
 		if _repicked:
 			cfg.set_value("mobile", "repicked", REPICK)
 		cfg.set_value("mobile", "rain_fx", rain_fx)

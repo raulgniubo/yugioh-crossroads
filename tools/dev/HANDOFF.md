@@ -2723,3 +2723,28 @@ What changed (all behind `TexFit.on()` / `Device.mobile()` / `IntroCinema.light(
 - Next step depends on the log: LOW_MEMORY / signal in the background -> cut what the game holds (the 264 MB it
   holds before the menu is mostly card data; graphics 300-550 MB); CRASH_NATIVE on return -> the Vulkan surface
   coming back (try swapchain_image_count.mobile, or the Compatibility renderer on Android); ANR -> the pause handler.
+
+## 0.97.0 (Dec 1, 2026): phones and tablets get their own graphics: five levels, frame rate and 720p apart
+Raul: phones need a real mobile version ("como la Switch, 720p"), levels "muy bajo, bajo, medio, alto, ultra"
+(no "Battery": a lower level simply uses less battery), and people who want 60/90 fps over detail. PC and Mac
+untouched (everything behind `Device.mobile()` / `TexFit.on()` / `Settings.device_*`).
+- **Settings.MOBILE_LEVELS** (phones and tablets): Very Low, Low, Medium, High, Ultra. Each: effects, "far"
+  (world drawn to 60/90/130/220 m, Ultra all of it), "pic" (model pictures: 256/512 ... 1024/2048; Ultra on an
+  8 GB+ tablet: as they come, so the iPad Pro is as before), "lod" (mesh_lod_threshold 8/6/4/2/1), "lite" (the
+  plainer surf shader on the three lower). Very Low: people -1 (one in five passers-by, a quarter of the duel
+  seats), no smoothing. `mobile_fps` on its own: 30/60/90/120 (`mobile_fps_choices()` by the screen's refresh).
+  `mobile_res`: phones start at 720p (PHONE_RES 0), tablets at Native. Saved as mobile/gfx, mobile/fps; old
+  mobile/level moved over (phone: Battery->Low at 30, Balanced->Medium, Quality->High; tablet: ->Low, High,
+  Ultra). Phones re-pick once (mobile/repicked 3). `mobile_suggest()`: by memory (<3.5 Very Low, <5.5 Low,
+  <7 Medium, else Ultra), a phone at most Medium, a budget graphics chip (`weak_chip()`: Mali, Adreno 5xx/60x-64x,
+  PowerVR) at most Low. Dev: `--mobile-gfx=N`.
+- Worlds on devices: `RoamScene._phone_far()` (camera far + depth fog; city_builder and weather keep density 1
+  in depth mode). Surf shader `#define PHONE` when `Settings.device_lite()`.
+- Devices: arena surf / shared-glow pieces welded (duel 700 -> 434 draws); world weld takes surf pieces; one
+  surf material per look. Menu city shot once into user://menu_city.pic (by Profile.look_sig) and freed.
+  `Engine.max_physics_steps_per_frame = 3`. Android memory via Java readers (/proc through JavaClassWrapper).
+- Everywhere (no visual change): PerfPass.share memoizes material/shape keys (Domino share 3.0 -> 1.3 s).
+- Vulkan -> OpenGL fallback: already on by default (rendering/rendering_device/fallback_to_opengl3).
+- Dev: `--build-laps` (world build steps), `--roam-stroll`, `PerfPass.arena_left` in --census-after.
+- Not seen on a phone yet. Godot caps process time with physics steps: on llvmpipe (3 fps) game time runs at a
+  tenth, so screenshot timers take long; use --write-movie --fixed-fps for films.

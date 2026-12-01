@@ -312,9 +312,10 @@ void fragment() {
 #endif
 }
 """
-		if Device.phone():
-			# (0.97.0) A phone: the same surfaces with one layer of grain instead of three and no
-			# relief (this shader covers most of a world, and on a phone every pixel of it counts).
+		if Settings.device_lite():
+			# (0.97.0) A phone or tablet on Very Low, Low or Medium: the same surfaces with one layer
+			# of grain instead of three and no relief (this shader covers most of a world, and on a
+			# phone every pixel of it counts).
 			_surf_shader.code = _surf_shader.code.replace("shader_type spatial;\n", "shader_type spatial;\n#define PHONE\n")
 	var m := ShaderMaterial.new()
 	m.shader = _surf_shader

@@ -50,7 +50,9 @@ static func begin() -> void:
 			Device.memory_gb(), Device.free_mb() / 1024.0, OS.get_processor_count()])
 	_f.store_line("graphics chip %s, %s (%s), screen %d x %d" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_current_rendering_method(),
 			RenderingServer.get_current_rendering_driver_name(), win.x, win.y])
-	_f.store_line("pictures sized for this device: %s" % ("yes" if TexFit.on() else "no (as on a computer)"))
+	_f.store_line("pictures sized for this device: %s (places %d, people %d)" % ["yes" if TexFit.on() else "no (as on a computer)", TexFit._cap_places, TexFit._cap_people])
+	_f.store_line("level %s, 3D resolution %s, view %d m, %s, at most %d catch-up steps" % [Settings.gfx_preset_name(), str(Settings.RES_NAMES[clampi(Settings.mobile_res, 0, Settings.RES_NAMES.size() - 1)]),
+			int(Settings.view_far()), "phone" if Device.phone() else ("tablet" if Device.mobile() else "computer"), Engine.max_physics_steps_per_frame])
 	if failed_before:
 		_f.store_line("THE START BEFORE THIS ONE DID NOT REACH THE MENU: the opening is left out this time.")
 	_f.store_line("")

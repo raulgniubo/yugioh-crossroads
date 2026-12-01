@@ -729,7 +729,8 @@ static func _rain_switch() -> CheckButton:
 static func _graphics_card(p: SidePanel) -> void:
 	var g := _card(p, "Graphics", "◆", Color("ffb62e"), "How the 3D world looks and how fast it runs.")
 	if Device.mobile():
-		# (0.96.0) A phone or a tablet: three levels, nothing else to tune.
+		# (0.97.0) A phone or a tablet: five graphics levels, the frame rate and the 3D resolution,
+		# each on its own.
 		var lv := OptionButton.new()
 		for i in Settings.MOBILE_LEVEL_NAMES.size():
 			lv.add_item(Loc.t(Settings.MOBILE_LEVEL_NAMES[i]), i)
@@ -737,10 +738,16 @@ static func _graphics_card(p: SidePanel) -> void:
 		lv.item_selected.connect(func(i):
 			Settings.set_mobile_level(i)
 			Settings.save_settings())
-		if Device.phone():
-			_row(g, "Quality", "Made for phones. Battery: the plainest look, the nearest view, 30 frames a second, coolest and longest-lasting. Balanced: plain look, 60 frames a second. Quality: sun shadows, glow, sharper pictures and the farthest view, for the newest phones. The pictures' size changes at the next start, the view the next time you go somewhere.", lv)
-		else:
-			_row(g, "Quality", "Shadows, detail, people and the frame rate. Battery runs cooler and lasts longer (30 frames a second). If the game feels slow or the device gets hot, go down one step. The sharpness stays as set below.", lv)
+		_row(g, "Graphics", "From Very Low (the smoothest and coolest, the plainest look, the nearest view) to Ultra (shadows, glow, the sharpest pictures and the whole world, for the newest phones and tablets). Lower levels also use less battery. The pictures' size changes the next time you open the game, the view the next time you go somewhere.", lv)
+		var fr := OptionButton.new()
+		var fps_list: Array = Settings.mobile_fps_choices()
+		for i in fps_list.size():
+			fr.add_item(Loc.t("%d FPS") % int(fps_list[i]), int(fps_list[i]))
+		fr.select(maxi(0, fps_list.find(Settings.mobile_fps)))
+		fr.item_selected.connect(func(i):
+			Settings.set_mobile_fps(int(fps_list[i]))
+			Settings.save_settings())
+		_row(g, "Frame rate", "How smooth the game aims to be. 30 runs coolest and saves the most battery, 60 is smooth, 90 and 120 only show on screens that can.", fr)
 		var rs := OptionButton.new()
 		for i in Settings.RES_NAMES.size():
 			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)
@@ -748,7 +755,7 @@ static func _graphics_card(p: SidePanel) -> void:
 		rs.item_selected.connect(func(i):
 			Settings.set_mobile_res(i)
 			Settings.save_settings())
-		_row(g, "3D resolution", "How sharp the 3D picture is, on its own: Native is the screen's full sharpness. Lower it only if the game is still slow on Battery.", rs)
+		_row(g, "3D resolution", "How sharp the 3D picture is, on its own. 720p looks right on a phone (as on a handheld console) and is much lighter; Native is the screen's full sharpness.", rs)
 		_row(g, "Rain", "Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.", _rain_switch())
 		var dc := Button.new()
 		dc.text = Loc.t("Open")

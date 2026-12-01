@@ -1466,6 +1466,8 @@ func _crowd(center: Vector3, radius_from: float, radius_to: float, rows: int, ar
 	# (0.96.4) A phone or tablet on Battery or Balanced seats about half: on a small screen the
 	# stands still read as full, and the crowd was most of a duel's triangles.
 	var empty := 0.5 if (Device.real_mobile() and int(Settings.gfx.get("people", 2)) <= 0) else 0.1
+	if Device.mobile() and int(Settings.gfx.get("people", 2)) < 0:
+		empty = 0.75      # (0.97.0: Very Low, a quarter of the seats)
 	for r in rows:
 		var rad := lerpf(radius_from, radius_to, float(r) / maxf(1.0, rows - 1.0))
 		# Rows fill by how long they are, with the odd empty seat.

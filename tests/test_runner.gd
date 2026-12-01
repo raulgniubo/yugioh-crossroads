@@ -13271,14 +13271,28 @@ func _test_096() -> void:
 	var keep_cap: int = Settings.fps_cap
 	var keep_vsync: bool = Settings.vsync
 	var keep_level: int = Settings.mobile_level
-	for i in 3:
+	var keep_mfps: int = Settings.mobile_fps
+	check(Settings.MOBILE_LEVELS.size() == 5 and Settings.MOBILE_LEVEL_NAMES == ["Very Low", "Low", "Medium", "High", "Ultra"], "phones and tablets have five levels, Very Low to Ultra")
+	for i in Settings.MOBILE_LEVELS.size():
 		Settings.set_mobile_level(i)
 		var want_lv: Dictionary = (Settings.MOBILE_LEVELS[i] as Dictionary).duplicate()
+		for k in ["far", "pic", "lod", "lite"]:
+			want_lv.erase(k)
 		want_lv["res"] = Settings.mobile_res
-		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.MOBILE_FPS[i], "%s sets its own picture and frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
+		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.mobile_fps, "%s sets its own picture and keeps the frame rate you chose" % Settings.MOBILE_LEVEL_NAMES[i])
 		check(int(Settings.gfx["res"]) == Settings.mobile_res, "and leaves the 3D resolution as it was (%s)" % Settings.RES_NAMES[Settings.mobile_res])
 		check(not bool(Settings.gfx["fog"]) and not bool(Settings.gfx["gi"]) and not bool(Settings.gfx["reflect"]), "and asks nothing the phone renderer lacks")
-	check(Settings.MOBILE_FPS[0] == 30 and Settings.MOBILE_FPS[2] == 60, "Battery holds 30 frames, Quality 60")
+	Settings.set_mobile_fps(30)
+	check(Settings.fps_cap == 30 and Settings.mobile_fps == 30, "the frame rate is its own choice (30)")
+	Settings.set_mobile_fps(77)
+	check(Settings.mobile_fps == 60, "and an odd one becomes 60")
+	check(Settings.mobile_fps_choices().has(30) and Settings.mobile_fps_choices().has(60), "30 and 60 are always on offer")
+	var lv0: Dictionary = Settings.MOBILE_LEVELS[0]
+	check(int(lv0["shadows"]) == 0 and not bool(lv0["glow"]) and int(lv0["detail"]) == 0 and int(lv0["people"]) < 0 and float(lv0["far"]) <= 60.0 and int((lv0["pic"] as Array)[0]) <= 256,
+		"Very Low: no shadows, no glow, no ground detail, the fewest people, a short view, small pictures")
+	var lv4: Dictionary = Settings.MOBILE_LEVELS[4]
+	check(float(lv4["far"]) == 0.0 and int(lv4["shadows"]) == 2 and int(lv4["aa"]) == 2 and not bool(lv4["lite"]), "Ultra: the whole world, shadows and smoothing as the iPad had them on Quality")
+	Settings.mobile_fps = keep_mfps
 	Engine.set_meta("dev_pretend", "tablet")
 	check(Device.mobile() and Device.tablet() and not Device.phone(), "--as-mobile=tablet acts like a tablet")
 	check(Settings.gfx_preset_name() == Settings.MOBILE_LEVEL_NAMES[Settings.mobile_level], "a tablet names its level, not a computer preset")
@@ -13301,9 +13315,7 @@ func _test_096() -> void:
 	Settings.vsync = keep_vsync
 	Settings.apply_graphics()
 	check(Settings.gfx_preset_name() == ("Custom" if keep_preset < 0 else Settings.GFX_PRESET_NAMES[keep_preset]), "the computer's preset name is back")
-	for gb in [3.0, 6.0, 8.0]:
-		var want := 2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)
-		check(want == (2 if gb >= 7.0 else (1 if gb >= 4.5 else 0)), "level by memory")
+	check(Settings.PHONE_RES == 0 and Settings.RES_LINES[0] == 720, "a phone draws its 3D at 720 lines to start")
 	# ---- put away and brought back (a phone may end the game while it waits)
 	Saves.mark_running()
 	Settings._notification(NOTIFICATION_APPLICATION_PAUSED)
@@ -13436,12 +13448,8 @@ func _test_096() -> void:
 	for nm in IntroCinema.STILL_NAMES:
 		check(ResourceLoader.exists(IntroCinema.STILL_DIR + nm + ".jpg"), "the opening's picture of %s comes with the game" % nm)
 	check(not Avatars.baked_ready("kaiba") and Avatars._baked.is_empty(), "a computer keeps its portraits moving (no plain pictures)")
-	# ---- (0.97.0) phone levels: three, each with its view and picture sizes; a computer is untouched
-	check(Settings.PHONE_LEVELS.size() == Settings.MOBILE_LEVELS.size() and Settings.PHONE_LEVELS.size() == Settings.MOBILE_LEVEL_NAMES.size(), "a phone has as many levels as the names in Settings")
-	for pl in Settings.PHONE_LEVELS:
-		check(float(pl["far"]) >= 80.0 and (pl["pic"] as Array).size() == 2 and int(pl["shadows"]) <= 1, "a phone level has a view, picture sizes and at most light shadows")
-	check(int(Settings.PHONE_LEVELS[0]["shadows"]) == 0 and int(Settings.PHONE_LEVELS[1]["shadows"]) == 0 and not bool(Settings.PHONE_LEVELS[1]["glow"]), "Battery and Balanced on a phone: no sun shadows, no glow")
-	check(Settings.device_levels() == Settings.MOBILE_LEVELS and Settings.view_far() == 0.0, "a computer draws its worlds as far as they go")
+	# ---- (0.97.0) a computer is untouched by the device levels
+	check(Settings.view_far() == 0.0 and Settings.device_lod() == 0.0 and not Settings.device_lite(), "a computer draws its worlds as far as they go, in full")
 	check(Engine.max_physics_steps_per_frame == 8, "a computer catches up as many steps as the engine likes")
 	# ---- welding a district: plain pieces join, anything that can change stays itself
 	await _weld_check()

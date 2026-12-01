@@ -553,6 +553,8 @@ func _crowd_ok() -> bool:
 		return true
 	if level == 1:
 		return _crowd_n % 4 != 0
+	if level < 0:
+		return _crowd_n % 5 == 1      # (0.97.0: Very Low on a phone or tablet: one in five)
 	return _crowd_n % 3 == 1
 
 
