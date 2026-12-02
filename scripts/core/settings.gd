@@ -123,11 +123,11 @@ static func upscale_ok() -> bool:
 ## switch to their plainer versions. Lower levels also use less battery.
 const MOBILE_LEVEL_NAMES := ["Very Low", "Low", "Medium", "High", "Ultra"]
 const MOBILE_LEVELS := [
-	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1, "far": 60.0, "pic": [256, 512], "lod": 8.0, "lite": true},
-	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true},
-	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true},
-	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false},
-	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false},
+	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1, "far": 60.0, "pic": [256, 384], "lod": 8.0, "lite": true, "card": 256, "big": 512, "art": 320, "stage": [320, 400], "fps": 60},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true, "card": 320, "big": 512, "art": 384, "stage": [384, 480], "fps": 60},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true, "card": 384, "big": 640, "art": 512, "stage": [448, 560], "fps": 60},
+	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60},
+	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60},
 ]
 ## The frame rates on offer (those the screen can show): 30 is the coolest and lasts longest.
 const MOBILE_FPS_CHOICES := [30, 60, 90, 120]
@@ -141,6 +141,16 @@ func device_levels() -> Array:
 
 func _level() -> Dictionary:
 	return MOBILE_LEVELS[clampi(mobile_level, 0, MOBILE_LEVELS.size() - 1)] if mobile_level >= 0 else {}
+
+
+## (0.97.3) What a phone or a tablet's level says about picture sizes and the starting frame rate
+## ("card": a card's width on screen, "big": a card shown large, "art": a card's art, "stage": a
+## portrait, "fps": where the frame rate starts). `fallback` on a computer, as always before.
+## (A small screen shows a card a few centimetres wide: 256 is plenty on Very Low, as 720p is.)
+func device_pick(key: String, fallback):
+	if not Device.mobile() or mobile_level < 0:
+		return fallback
+	return _level().get(key, fallback)
 
 
 ## How far a world is drawn on this device at this level (0: as far as it goes).
@@ -207,13 +217,18 @@ func set_mobile_res(i: int) -> void:
 
 
 func set_mobile_level(i: int) -> void:
+	var was_level := mobile_level
 	mobile_level = clampi(i, 0, MOBILE_LEVELS.size() - 1)
+	if was_level >= 0 and was_level != mobile_level and mobile_fps == int(MOBILE_LEVELS[was_level].get("fps", 60)):
+		# (0.97.3) The frame rate goes with the level (each has its own "fps"; all 60 for now: Raul
+		# wants Very Low smooth too, 30 is a choice in Settings) unless it was picked by hand.
+		mobile_fps = int(MOBILE_LEVELS[mobile_level].get("fps", 60))
 	if level_at_start < 0:
 		level_at_start = mobile_level
 	else:
 		StartLog.say("setting: graphics level %s (the game started on %s)" % [MOBILE_LEVEL_NAMES[mobile_level], MOBILE_LEVEL_NAMES[clampi(level_at_start, 0, 4)]])
 	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
-	for k in ["far", "pic", "lod", "lite"]:
+	for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps"]:
 		gfx.erase(k)
 	gfx["res"] = mobile_res
 	gfx_preset = -1
@@ -221,7 +236,6 @@ func set_mobile_level(i: int) -> void:
 	set_mobile_fps(mobile_fps)
 
 
-## The frame rate the game aims for on a phone or tablet: 30, 60, 90 or 120 (as far as the screen goes).
 ## (0.97.1) Android: which graphics engine draws the game. (0.97.3) OpenGL (Godot's Compatibility
 ## renderer) is the standard on Android now: on the S22 it ran the worlds at 70-85 fps where
 ## Vulkan gave 30-38, the duels at 76 against 48, and loaded faster. project.godot names it for
@@ -250,6 +264,7 @@ static func set_engine_gl(on: bool) -> void:
 		f.close()
 
 
+## The frame rate the game aims for on a phone or tablet: 30, 60, 90 or 120 (as far as the screen goes).
 func set_mobile_fps(f: int) -> void:
 	mobile_fps = f if f in MOBILE_FPS_CHOICES else 60
 	StartLog.say("setting: frame rate %d" % mobile_fps)
@@ -812,11 +827,14 @@ func load_settings() -> void:
 			lv = [1, 2, 3][clampi(old, 0, 2)] if Device.phone() else [1, 3, 4][clampi(old, 0, 2)]
 			if mobile_fps < 0:
 				mobile_fps = 30 if old == 0 else 60
+		var fps_saved := mobile_fps >= 0
 		if mobile_fps < 0:
 			mobile_fps = 60
 		if lv < 0 or (was != "" and was != machine()):
 			first_run_pick = true
 			lv = mobile_suggest()
+			if not fps_saved:
+				mobile_fps = int(MOBILE_LEVELS[clampi(lv, 0, MOBILE_LEVELS.size() - 1)].get("fps", 60))
 			save_settings.call_deferred()
 		elif Device.phone() and int(cfg.get_value("mobile", "repicked", 0)) < REPICK:
 			# (0.97.0) Once, on a phone: the levels are new (made for phones and tablets), so the level,

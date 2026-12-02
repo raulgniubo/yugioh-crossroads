@@ -3318,6 +3318,9 @@ func portrait_warm(key: String, motions: Array) -> void:
 ## The size every portrait is drawn at when it is not one of the few big ones. Bigger on High
 ## and Ultra, so a tile that zooms in on a face stays crisp.
 func stage_size() -> Vector2i:
+	if Device.mobile():
+		var st = Settings.device_pick("stage", [STAGE_SIZE.x, STAGE_SIZE.y])      # (0.97.3: by the phone's level)
+		return Vector2i(int(st[0]), int(st[1]))
 	return Vector2i(768, 960) if int(Settings.gfx.get("detail", 2)) >= 2 else STAGE_SIZE
 
 
@@ -3412,7 +3415,7 @@ func _bake_dir() -> String:
 func _bake_stamp(key: String) -> String:
 	var path := path_for(key.get_slice("@", 0))
 	var when := 0 if path.begins_with("res://") else int(FileAccess.get_modified_time(path))
-	return "%s|%s|%d|%s" % [key, path, when, str(ProjectSettings.get_setting("application/config/version", ""))]
+	return "%s|%s|%d|%s|%s" % [key, path, when, str(ProjectSettings.get_setting("application/config/version", "")), str(stage_size())]
 
 
 func _bake_index_load() -> void:

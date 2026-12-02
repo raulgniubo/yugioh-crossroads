@@ -1166,6 +1166,10 @@ static func ab_test(scene: Node) -> void:
 		["shader surfaces (%d)" % shaded.size(), func(on): _ab_vis(shaded, on)],
 		["everything else in the world (%d)" % meshes.size(), func(on): _ab_vis(meshes, on)],
 	]
+	for l in layers:
+		if is_instance_valid(l) and (l as CanvasLayer).visible:
+			var nm := "screen layer %s (%d nodes)" % [str(l.get_path()).get_file(), l.find_children("*", "CanvasItem", true, false).size()]
+			parts.append([nm, func(on): _ab_vis([l], on)])
 	for pt in parts:
 		(pt[1] as Callable).call(false)
 		var r: Array = await measure.call()
@@ -1348,3 +1352,33 @@ static func draws_near(scene: Node) -> void:
 	print("DRAWSNEAR by size: ", sizes, "  by distance: ", dist)
 	for k in keys.slice(0, 25):
 		print("DRAWSNEAR %5d  %s" % [int(by[k]), k])
+
+
+## (0.97.3, dev) What the nodes of a place are: by kind and by the script or parent they come with.
+static func node_census(scene: Node) -> PackedStringArray:
+	var by_kind := {}
+	var by_owner := {}
+	var all := scene.find_children("*", "", true, false)
+	for n in all:
+		var k := n.get_class()
+		by_kind[k] = int(by_kind.get(k, 0)) + 1
+		var p := n.get_parent()
+		var o := ""
+		while p != null and p != scene:
+			if p.get_script() != null:
+				o = str(p.get_script().resource_path).get_file()
+				break
+			p = p.get_parent()
+		if o == "":
+			o = "(the place itself)"
+		by_owner[o] = int(by_owner.get(o, 0)) + 1
+	var out: PackedStringArray = ["nodes: %d" % all.size()]
+	var kk := by_kind.keys()
+	kk.sort_custom(func(a, b): return int(by_kind[a]) > int(by_kind[b]))
+	for k in kk.slice(0, 10):
+		out.append("   kind %6d  %s" % [int(by_kind[k]), k])
+	var ok := by_owner.keys()
+	ok.sort_custom(func(a, b): return int(by_owner[a]) > int(by_owner[b]))
+	for k in ok.slice(0, 10):
+		out.append("   under %5d  %s" % [int(by_owner[k]), k])
+	return out

@@ -755,9 +755,13 @@ static func _graphics_card(p: SidePanel) -> void:
 		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.add_child(nl)
 		note.visible = Settings.mobile_level != Settings.level_at_start
+		var later := {}       # (the frame rate box, made just below)
 		lv.item_selected.connect(func(i):
 			Settings.set_mobile_level(i)
 			Settings.save_settings()
+			if later.has("fr"):
+				var fl: Array = later["fps"]
+				(later["fr"] as OptionButton).select(maxi(0, fl.find(Settings.mobile_fps)))      # (0.97.3: the level brings its frame rate)
 			note.visible = Settings.mobile_level != Settings.level_at_start
 			if note.visible:
 				Router.toast(Loc.t(RESTART_TOAST), 6.0))
@@ -768,10 +772,12 @@ static func _graphics_card(p: SidePanel) -> void:
 		for i in fps_list.size():
 			fr.add_item(Loc.t("%d FPS") % int(fps_list[i]), int(fps_list[i]))
 		fr.select(maxi(0, fps_list.find(Settings.mobile_fps)))
+		later["fr"] = fr
+		later["fps"] = fps_list
 		fr.item_selected.connect(func(i):
 			Settings.set_mobile_fps(int(fps_list[i]))
 			Settings.save_settings())
-		_row(g, "Frame rate", "How smooth the game aims to be. 30 runs coolest and saves the most battery, 60 is smooth, 90 and 120 only show on screens that can.", fr)
+		_row(g, "Frame rate", "How smooth the game aims to be. 30 runs coolest and saves the most battery, 60 is smooth, 90 and 120 only show on screens that can. It changes right away.", fr)
 		var rs := OptionButton.new()
 		for i in Settings.RES_NAMES.size():
 			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)

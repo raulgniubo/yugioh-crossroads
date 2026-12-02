@@ -1086,6 +1086,7 @@ func go(path: String) -> void:
 	if _busy:
 		return
 	_busy = true
+	_looked_around = false
 	PerfJournal.save()
 	Pad.hint("")                       # each screen sets its own controller hint, if it has one
 	Settings.hold_gave_up = false      # a new place: "hold the frame rate" may try again there
@@ -1168,7 +1169,7 @@ func go(path: String) -> void:
 		_hop_next.call_deferred()
 	if StartLog.on():
 		_log_pictures_later()
-	if path == ROAM and _ab_wait > 0.0:
+	if _ab_wait > 0.0 and (path == ROAM or path.get_file().begins_with("duel")):
 		var until := Time.get_ticks_msec() + int(_ab_wait * 1000.0)
 		_ab_wait = 0.0
 		while Time.get_ticks_msec() < until:
@@ -1302,11 +1303,14 @@ func _settle() -> void:
 		if built_at < 0:
 			built_at = now
 			recent.clear()
+			if Device.mobile() and not _looked_around:
+				_looked_around = true
+				_look_around()
 			if _frame_log:
 				print("SETTLE the world is built at %d ms after the card came up" % el)
 			continue
 		var since := now - built_at
-		var preparing: bool = not Avatars._warm_q.is_empty() or not get_tree().get_nodes_in_group("loading_job").is_empty()
+		var preparing: bool = _looking or not Avatars._warm_q.is_empty() or not get_tree().get_nodes_in_group("loading_job").is_empty()
 		if _frame_log and since / 2000 != (since - int(recent[-1] if not recent.is_empty() else 0.0)) / 2000:
 			print("SETTLE %d ms after the build: motions waiting %d, jobs %s" % [since, Avatars._warm_q.size(), str(get_tree().get_nodes_in_group("loading_job").map(func(n): return n.get_script().resource_path.get_file() if n.get_script() else n.name))])
 		if since > (20000 if preparing else 8000):
@@ -1336,6 +1340,40 @@ func _settle() -> void:
 
 
 var _settling := false
+var _looked_around := false
+var _looking := false
+
+
+## (0.97.3) A phone or a tablet: once a place is built, still behind the loading card, a second
+## camera turns all the way round where you stand, a few frames each way. Everything around you is
+## drawn once, so the graphics chip prepares its pipelines now: on the S22 the first look at a new
+## thing cost 0.3 to 1.5 seconds frozen, in front of you ("NEW PIPELINES" in the journal).
+func _look_around() -> void:
+	var tree := get_tree()
+	var cam := tree.root.get_camera_3d()
+	if cam == null or not cam.is_inside_tree():
+		return
+	_looking = true
+	var t0 := Time.get_ticks_msec()
+	var spin := Camera3D.new()
+	spin.fov = maxf(cam.fov, 75.0)
+	spin.far = cam.far
+	spin.near = cam.near
+	spin.cull_mask = cam.cull_mask
+	spin.environment = cam.environment
+	(cam.get_parent() if cam.get_parent() else tree.current_scene).add_child(spin)
+	spin.global_position = cam.global_position
+	spin.current = true
+	var p0 := PerfJournal._pipes()
+	for i in 8:
+		spin.global_rotation = Vector3(-0.18, TAU * float(i) / 8.0, 0.0)
+		for f in 3:
+			await tree.process_frame
+	if is_instance_valid(cam) and cam.is_inside_tree():
+		cam.current = true
+	spin.queue_free()
+	_looking = false
+	StartLog.say("looked all around behind the card: %d pipelines prepared in %d ms" % [PerfJournal._pipes() - p0, Time.get_ticks_msec() - t0])
 var building := false      # a world is still being built (it says so itself): the loading card stays
 var _build_cap := int(OS.get_environment("BUILD_CAP_MS")) if OS.get_environment("BUILD_CAP_MS") != "" else 90000      # (dev: a software renderer builds for minutes)
 var _pulse_last := 0      # when the last picture was finished
@@ -1747,6 +1785,10 @@ func _log_pictures_later() -> void:
 			StartLog._line("            " + l)
 	for l in PerfPass.holders():
 		StartLog._line("            " + l)
+	if sc != null:
+		var nc := PerfPass.node_census(sc)
+		for i in mini(nc.size(), 15):
+			StartLog._line("            " + nc[i])
 	StartLog._line("            (counted in %d ms)" % (Time.get_ticks_msec() - t0))
 
 
@@ -1755,6 +1797,8 @@ func _hop_next() -> void:
 	for l in PerfPass.tree_pictures_lines(get_tree().current_scene):
 		print("VRAMHOP %s %s" % [str(roam.get("district", "?")), l])
 	for l in PerfPass.holders():
+		print("VRAMHOP %s %s" % [str(roam.get("district", "?")), l])
+	for l in PerfPass.node_census(get_tree().current_scene):
 		print("VRAMHOP %s %s" % [str(roam.get("district", "?")), l])
 	if _hops.is_empty():
 		get_tree().quit()

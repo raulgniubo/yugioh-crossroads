@@ -652,6 +652,12 @@ static var _model_cache := {}
 ## (a computer keeps them, so coming back is quick: it has the memory for it).
 static func forget_models() -> void:
 	_model_cache.clear()
+	# (0.97.3) And the dropped-in buildings (Crossroads Data/places): the Academy's main building
+	# stayed in memory in every world after it, pictures and all.
+	for src in _own_places.values():
+		if src != null and is_instance_valid(src) and (src as Node).get_parent() == null:
+			(src as Node).free()
+	_own_places.clear()
 ## (0.89.0) The models a place used the last time you were there start being read on other threads
 ## the moment it begins to load, so the loading card does not stop for each of them (each was a
 ## tenth of a second or more with the card standing still). The list is written when the place is

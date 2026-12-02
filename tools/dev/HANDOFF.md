@@ -2814,3 +2814,35 @@ camera draws by size and distance, `PerfPass.ab_test` turns each part off and pr
   brother's own content (his cards and characters) can be seen in his log.
 - Still the heaviest in that measure: the world's buildings (about 70%), then people, the screen's
   buttons (184 canvas draws) and the sky. Not checked on a device.
+
+## 0.97.3 (Dec 1, 2026): OpenGL standard on Android, frame cap that holds, sizes per level
+
+From the brother's 0.97.2 logs (Vulkan, then OpenGL, both Very Low): OpenGL ran worlds at 42-84 fps
+(Vulkan 30-38), duels 50-106 (Vulkan 45-77), far fewer slow frames, faster loads. Both runs reached
+"VERY HOT" within minutes: the game ran at 76-117 fps with 60 chosen.
+
+- Android renders with OpenGL (Compatibility) unless Vulkan is picked: project.godot
+  `rendering/renderer/rendering_method.android="gl_compatibility"` (Godot takes the first platform
+  override that fits; project lines are read before the engine adds its own ".mobile" default;
+  checked in core/config/project_settings.cpp and main/main.cpp). The user file user://engine.cfg
+  now always writes `.android`, `.mobile` and the base key. iOS unchanged (Mobile renderer).
+- `Settings.apply_fps` on devices always uses `mobile_fps` and V-Sync on; load calls it on devices
+  too (it returned before it on non-desktops, so the computers' cap of 0 stayed). The start log
+  header prints the chosen rate, the limit in force, V-Sync and the screen's Hz.
+- Each phone level has "card", "big", "art", "stage" and "fps" (`Settings.device_pick`): card faces
+  256/320/384/512/512, art 320/384/512/full, portraits 320x400 up to 512x640 (baked-portrait stamp
+  includes the size), background people 256 on Very Low and Low (`TexFit.people_cap` floor 256;
+  VL people deps 384), dropped-in buildings held to the place size (`TexFit.places_cap`) and freed
+  between worlds (`CityBuilder.forget_models`), hero paint masks at 1024 (`TexFit.mask`). The frame
+  rate follows the level unless it was picked by hand; all levels default to 60 (Raul: Very Low
+  should be smooth too; 30 stays a choice).
+- Domino on Very Low here: pictures of the place 86 -> 52 MB, card faces 47 -> 13 MB, portraits
+  70 -> 2 MB.
+- Switches: `Router._one_toggle` puts back a second change within 250 ms (deferred, after every
+  listener), and logs it with `TouchPad.recent_text()` (the last eight presses of any kind).
+- Behind the loading card on devices, a second camera turns all the way round where you stand
+  (`Router._look_around`, 8 directions x 3 frames) so pipelines are prepared before the card goes.
+- Start log per place: node count by kind and by the script they hang under (`PerfPass.node_census`).
+  The Academy has about 12,800 nodes (9,640 MeshInstance3D under academy_builder.gd): the next
+  candidate for phones. Duels and screen layers were measured (`--gfx-ab`, now also in duels):
+  small gains, left as they are.

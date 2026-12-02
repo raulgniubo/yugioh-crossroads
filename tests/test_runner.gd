@@ -13276,12 +13276,21 @@ func _test_096() -> void:
 	for i in Settings.MOBILE_LEVELS.size():
 		Settings.set_mobile_level(i)
 		var want_lv: Dictionary = (Settings.MOBILE_LEVELS[i] as Dictionary).duplicate()
-		for k in ["far", "pic", "lod", "lite"]:
+		for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps"]:
 			want_lv.erase(k)
 		want_lv["res"] = Settings.mobile_res
-		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.mobile_fps, "%s sets its own picture and keeps the frame rate you chose" % Settings.MOBILE_LEVEL_NAMES[i])
+		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.mobile_fps, "%s sets its own picture and its frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
 		check(int(Settings.gfx["res"]) == Settings.mobile_res, "and leaves the 3D resolution as it was (%s)" % Settings.RES_NAMES[Settings.mobile_res])
 		check(not bool(Settings.gfx["fog"]) and not bool(Settings.gfx["gi"]) and not bool(Settings.gfx["reflect"]), "and asks nothing the phone renderer lacks")
+	# ---- (0.97.3) the frame rate goes with the level unless picked by hand
+	Settings.set_mobile_level(1)
+	Settings.set_mobile_fps(60)
+	Settings.set_mobile_level(0)
+	check(Settings.mobile_fps == 60, "Very Low runs at 60 too (30 is a choice)")
+	Settings.set_mobile_fps(90)
+	Settings.set_mobile_level(0)
+	check(Settings.mobile_fps == 90, "a frame rate picked by hand stays with a new level")
+	check(int(Settings.MOBILE_LEVELS[0]["card"]) < int(Settings.MOBILE_LEVELS[2]["card"]) and int(Settings.MOBILE_LEVELS[2]["card"]) <= int(Settings.MOBILE_LEVELS[3]["card"]), "cards get sharper level by level")
 	Settings.set_mobile_fps(30)
 	check(Settings.fps_cap == 30 and Settings.mobile_fps == 30, "the frame rate is its own choice (30)")
 	Settings.set_mobile_fps(77)

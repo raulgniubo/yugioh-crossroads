@@ -126,6 +126,12 @@ static func _alive(give: Callable) -> bool:
 	return give.is_valid()
 
 
+## (0.97.3) How wide a card face is read: 512 on a computer; on a phone or a tablet its level's
+## size (256 on Very Low up to 512 on High).
+func _face_wide() -> int:
+	return int(Settings.device_pick("card", FACE_WIDE))
+
+
 ## Full card face. Real card image if available, otherwise a generated placeholder.
 ## `big`: for a view that shows this one card large (the album's detail, a pack's reveal).
 func get_face(id: int, big := false) -> Texture2D:
@@ -133,7 +139,7 @@ func get_face(id: int, big := false) -> Texture2D:
 	var have = _kept(cache, id)
 	if have != null:
 		return have
-	var wide := 0 if big else FACE_WIDE
+	var wide := int(Settings.device_pick("big", 0)) if big else _face_wide()
 	var tex := _load_image(Settings.card_folder.path_join("cards/%d.jpg" % id), wide)
 	if tex == null and CardData.IMAGE_ALT.has(id):
 		tex = _load_image(Settings.card_folder.path_join("cards/%d.jpg" % int(CardData.IMAGE_ALT[id])), wide)
@@ -305,7 +311,7 @@ func prefetch(id: int) -> void:
 			fpath = Settings.card_folder.path_join("cards/%d.jpg" % int(CardData.IMAGE_ALT[id]))
 		if FileAccess.file_exists(fpath):
 			_pre_tasks[fk] = WorkerThreadPool.add_task(func():
-				_pre_ready.call_deferred(fk, id, _read_image(fpath, FACE_WIDE)))
+				_pre_ready.call_deferred(fk, id, _read_image(fpath, _face_wide())))
 	var ak := "a%d" % id
 	if not _art_cache.has(id) and not _pre_tasks.has(ak):
 		var apath := Settings.card_folder.path_join("art/%d.jpg" % id)
@@ -343,9 +349,10 @@ func get_art(id: int) -> Texture2D:
 	var have = _kept(_art_cache, id)
 	if have != null:
 		return have
-	var tex := _load_image(Settings.card_folder.path_join("art/%d.jpg" % id))
+	var aw := int(Settings.device_pick("art", 0))
+	var tex := _load_image(Settings.card_folder.path_join("art/%d.jpg" % id), aw)
 	if tex == null and CardData.IMAGE_ALT.has(id):
-		tex = _load_image(Settings.card_folder.path_join("art/%d.jpg" % int(CardData.IMAGE_ALT[id])))
+		tex = _load_image(Settings.card_folder.path_join("art/%d.jpg" % int(CardData.IMAGE_ALT[id])), aw)
 	if tex == null and CardData.SPEED_SPELLS.has(id):
 		tex = speed_picture(id)      # (0.94.0: a Speed Spell's own picture, for a pack's cover or a deck's box)
 	if tex == null:
@@ -361,6 +368,7 @@ func get_art(id: int) -> Texture2D:
 func warm_art(ids: Array) -> void:
 	var t0 := Time.get_ticks_msec()
 	var n := 0
+	var aw := int(Settings.device_pick("art", 0))
 	for id in ids:
 		if n >= 10:
 			break
@@ -374,7 +382,7 @@ func warm_art(ids: Array) -> void:
 			continue
 		n += 1
 		WorkerThreadPool.add_task(func():
-			var img := _read_image(path)
+			var img := _read_image(path, aw)
 			if img != null:
 				_warm_done.call_deferred(id, img))
 	PerfJournal.note("duel: %d ace pictures sent to be read" % n, float(Time.get_ticks_msec() - t0) + 8.0)

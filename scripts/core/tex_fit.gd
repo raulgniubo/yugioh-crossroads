@@ -69,13 +69,13 @@ static func mask(path: String) -> void:
 static func places_cap() -> int:
 	if not on():
 		return 0
-	return maxi(512, _cap_places * 2)
+	return maxi(256, _cap_places)      # (0.97.3: the S22's Academy building was 66 pictures of 512, 88 MB, on Very Low)
 
 
 static func people_cap(asked: int) -> int:
 	if not on() or asked <= 0:
 		return asked
-	return mini(asked, _cap_people if asked > 1024 else maxi(512, _cap_people / 2))
+	return mini(asked, _cap_people if asked > 1024 else maxi(256, _cap_people / 2))      # (0.97.3: people in the background 256 on Very Low)
 
 
 static func _dir() -> String:
