@@ -31,7 +31,7 @@ P
 	cp -r $HERE/wintunstub third_party/
 fi
 mkdir -p $WORK/ts/cmd/crossroads-link
-cp $HERE/main.go $WORK/ts/cmd/crossroads-link/main.go
+cp $HERE/main.go $HERE/lib.go $WORK/ts/cmd/crossroads-link/   # (android.go: only the phone build, tools/netlink/build_mobile.sh)
 cd $WORK/ts
 export GOPROXY=direct GOSUMDB=off GOFLAGS=-mod=mod GOTOOLCHAIN=local CGO_ENABLED=0
 OUT=$HERE/../../netbin

@@ -20,6 +20,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -56,6 +57,11 @@ var (
 )
 
 var (
+	// (0.98.2) libMode: running inside the game (iOS and Android, where a game cannot start another
+	// program; see lib.go). Then nothing may end the process: stopping closes what was opened.
+	libMode  bool
+	stopMu   sync.Mutex
+	closers  []io.Closer
 	srv      *tsnet.Server
 	lastPoll atomic.Int64
 	logMu    sync.Mutex
@@ -80,13 +86,56 @@ func logf(format string, a ...any) {
 
 func main() {
 	flag.Parse()
+	run()
+	select {}
+}
+
+func keep(c io.Closer) {
+	stopMu.Lock()
+	closers = append(closers, c)
+	stopMu.Unlock()
+}
+
+// Everything this run opened is closed (inside the game: the game asked it to stop).
+func stopAll() {
+	stopMu.Lock()
+	cs := closers
+	closers = nil
+	stopMu.Unlock()
+	for _, c := range cs {
+		c.Close()
+	}
+	if srv != nil && started.Load() {
+		srv.Close()
+	}
+	started.Store(false)
+	srv = nil
+	logMu.Lock()
+	if logFile != nil {
+		logFile.Close()
+		logFile = nil
+	}
+	logMu.Unlock()
+}
+
+func fatal(code int, msg string) {
+	logf("%s", msg)
+	if libMode {
+		startErr.Store(msg)
+		return
+	}
+	os.Exit(code)
+}
+
+func run() {
 	if *flagSelfTest {
 		fmt.Println("crossroads-link ok")
 		return
 	}
 	if *flagToken == "" || *flagCtl == 0 || *flagDial == 0 || *flagGame == 0 {
 		fmt.Fprintln(os.Stderr, "missing -token, -ctl, -dial or -game")
-		os.Exit(2)
+		fatal(2, "missing -token, -ctl, -dial or -game")
+		return
 	}
 	// Nothing about this program is sent to Tailscale's log service.
 	os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
@@ -122,7 +171,9 @@ func main() {
 	}
 	go serveControl()
 	go serveDial()
-	go watchIdle()
+	if !libMode {
+		go watchIdle()
+	}
 	if key == "" {
 		startErr.Store("no key")
 	} else {
@@ -139,6 +190,7 @@ func main() {
 				startErr.Store(err.Error())
 				return
 			}
+			keep(ln)
 			for {
 				c, err := ln.Accept()
 				if err != nil {
@@ -149,7 +201,6 @@ func main() {
 			}
 		}()
 	}
-	select {}
 }
 
 // A member's game is calling: it is joined to this game's own port.
@@ -188,12 +239,16 @@ func pipe(a, b net.Conn) {
 func serveDial() {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *flagDial))
 	if err != nil {
-		logf("dial port: %v", err)
-		os.Exit(3)
+		fatal(3, fmt.Sprintf("dial port: %v", err))
+		return
 	}
+	keep(ln)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
 			continue
 		}
 		go func(c net.Conn) {
@@ -239,6 +294,10 @@ func watchIdle() {
 }
 
 func quit() {
+	if libMode {
+		stopAll()
+		return
+	}
 	if srv != nil && started.Load() {
 		srv.Close()
 	}
@@ -349,8 +408,9 @@ func serveControl() {
 		go func() { time.Sleep(100 * time.Millisecond); quit() }()
 	}))
 	s := &http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", *flagCtl), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	if err := s.ListenAndServe(); err != nil {
+	keep(s)
+	if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("control port: %v", err)
-		os.Exit(3)
+		fatal(3, fmt.Sprintf("control port: %v", err))
 	}
 }

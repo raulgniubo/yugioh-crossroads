@@ -44,9 +44,9 @@ for what in "$@"; do
 		# (.github/workflows/mobile-native.yml): the NDK cannot be downloaded where the game is made.
 		NDK=${ANDROID_NDK_ROOT:?set ANDROID_NDK_ROOT}
 		ACXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
-		one android-arm64 "$ACXX" -fPIC -fvisibility=hidden
+		one android-arm64 "$ACXX" -fPIC -fvisibility=hidden -DXROADS_LINK
 		$ACXX -shared -s -o $OUT/libocgbridge.android.arm64.so build/android-arm64/*.o -static-libstdc++ \
-			-Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--no-undefined -lm -llog
+			-Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--no-undefined -lm -llog -ldl
 		;;
 	ios)
 		# (0.96.0) iPhone and iPad: a small dynamic library in an xcframework. Needs Xcode (built in the cloud).
@@ -54,8 +54,14 @@ for what in "$@"; do
 		# install name must say exactly that, or the app stops at launch ("Library not loaded", 0.96.0).
 		SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 		ICXX="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK"
-		one ios-arm64 "$ICXX" -fPIC -fvisibility=hidden
-		$ICXX -dynamiclib -o build/libocgbridge.ios.dylib build/ios-arm64/*.o -install_name @rpath/libocgbridge.ios.framework/libocgbridge.ios -Wl,-headerpad_max_install_names
+		# (0.98.2) Crossroads Link (Go, tools/netlink/build_mobile.sh ios) goes inside this library when it was built.
+		LINK_D=""; LINK_L=""
+		if [ -f build/libcrossroadslink.ios.a ]; then
+			LINK_D="-DXROADS_LINK_STATIC"
+			LINK_L="build/libcrossroadslink.ios.a -framework CoreFoundation -framework Security -framework SystemConfiguration -framework Network -lresolv"
+		fi
+		one ios-arm64 "$ICXX" -fPIC -fvisibility=hidden $LINK_D
+		$ICXX -dynamiclib -o build/libocgbridge.ios.dylib build/ios-arm64/*.o $LINK_L -install_name @rpath/libocgbridge.ios.framework/libocgbridge.ios -Wl,-headerpad_max_install_names
 		strip -x build/libocgbridge.ios.dylib
 		rm -rf $OUT/ocgbridge.ios.xcframework
 		xcodebuild -create-xcframework -library build/libocgbridge.ios.dylib -output $OUT/ocgbridge.ios.xcframework

@@ -332,7 +332,43 @@ static PMemo* memos_of(Duel* d) {
 }
 
 // ---------------------------------------------------------------- operations
+// ---------------------------------------------------------------- Crossroads Link (0.98.2)
+// iOS and Android cannot start another program, so the online link (tools/netlink, Go) is built as a
+// library and started from here: statically linked on iOS, a library next to this one on Android.
+// Ops 900 start (data: the program's arguments, joined by 0x1f), 901 stop, 902 "is it here" (1 / 0).
+#if defined(XROADS_LINK_STATIC)
+extern "C" int CrossroadsLinkStart(char* args);
+extern "C" void CrossroadsLinkStop();
+static int link_start(const std::string& a) { return CrossroadsLinkStart(const_cast<char*>(a.c_str())); }
+static void link_stop() { CrossroadsLinkStop(); }
+static bool link_here() { return true; }
+#elif defined(XROADS_LINK)
+#include <dlfcn.h>
+static void* g_link = nullptr;
+static bool link_here() {
+	if(!g_link) g_link = dlopen("libcrossroadslink.android.arm64.so", RTLD_NOW);
+	return g_link != nullptr;
+}
+static int link_start(const std::string& a) {
+	if(!link_here()) return 200;
+	auto f = (int(*)(char*))dlsym(g_link, "CrossroadsLinkStart");
+	return f ? f(const_cast<char*>(a.c_str())) : 201;
+}
+static void link_stop() {
+	if(!link_here()) return;
+	auto f = (void(*)())dlsym(g_link, "CrossroadsLinkStop");
+	if(f) f();
+}
+#else
+static int link_start(const std::string&) { return 255; }
+static void link_stop() {}
+static bool link_here() { return false; }
+#endif
+
 static std::vector<uint8_t> run_op(int code, const uint8_t* data, size_t size) {
+	if(code == 900) return { (uint8_t)link_start(std::string((const char*)data, data ? size : 0)) };
+	if(code == 901) { link_stop(); return {}; }
+	if(code == 902) return { (uint8_t)(link_here() ? 1 : 0) };
 	std::lock_guard<std::mutex> lock(g_mutex);
 	std::vector<uint8_t> out;
 	R r(data, size);
