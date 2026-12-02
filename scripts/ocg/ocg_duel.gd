@@ -66,6 +66,7 @@ var seat := [0, 0]            # the duelist in play, per team
 var bench: Array = [{}, {}]   # per team: {"deck", "hand", "extra", "fresh"} of the one waiting
 var seat_names: Array = [["", ""], ["", ""]]
 var _hand0 := [5, 5]
+var _fate_used := [[false, false], [false, false]]
 
 
 ## How many cards a team's duelist holds: [Deck, hand, Extra Deck], in play or waiting.
@@ -150,7 +151,9 @@ func _tag_swap(m: Dictionary, ev: Array) -> void:
 	for c in b.get("extra", []):
 		ps.extra.append(c)
 	bench[p] = out
+	_fate_used[p][int(seat[p])] = bool(st.destiny_used[p])      # (each duelist has their own Destiny Draw)
 	seat[p] = 1 - int(seat[p])
+	st.destiny_used[p] = bool(_fate_used[p][int(seat[p])])
 	ps.name = str(seat_names[p][int(seat[p])]) if str(seat_names[p][int(seat[p])]) != "" else ps.name
 	if why != null:
 		why.names[p] = ps.name

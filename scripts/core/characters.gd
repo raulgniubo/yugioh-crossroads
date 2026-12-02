@@ -426,6 +426,17 @@ const PLAYER_LINES := {
 	"comeback": ["We're back in this!"],
 }
 
+## (0.99.0) What a duelist says in a Tag Duel: coming in for their turn, handing the turn to their
+## partner, with the team's Life Points low, and winning together. Per personality, like MORE_LINES.
+const TAG_LINES := {
+	"kind": {"tag_in": ["My turn now. Leave it to me!", "Tag! I've got this one!", "Okay, team, I'm up!"], "tag_out": ["Your turn, partner! You can do it!", "I'm counting on you!"], "tag_low": ["We're in trouble, but we're in it together!", "Hang in there! Don't give up!"], "tag_win": ["We did it, together!", "That was great teamwork!"]},
+	"cocky": {"tag_in": ["Step aside. I'll handle this.", "My turn. Watch and learn.", "Tag. Now the real duel starts."], "tag_out": ["Don't waste what I set up.", "Your turn. Try to keep up."], "tag_low": ["Tch. We are not losing like this.", "Focus! I refuse to lose as a team."], "tag_win": ["A team worthy of me.", "We won. As expected."]},
+	"cool": {"tag_in": ["My turn.", "Tag. I'm in.", "I'll take it from here."], "tag_out": ["Your move, partner.", "It's yours."], "tag_low": ["We're on the edge. Stay sharp.", "It's not over. Focus."], "tag_win": ["Good work, team.", "We make a good team."]},
+	"wild": {"tag_in": ["TAG! My turn, baby!", "Outta the way, I'm up!", "Let me at 'em!"], "tag_out": ["Go get 'em, partner!", "Tag! You're up!"], "tag_low": ["Whoa, we're in deep! Don't quit on me!", "Come on, we can still do this!"], "tag_win": ["YEAH! Best team ever!", "We crushed it, team!"]},
+	"dark": {"tag_in": ["My turn... the shadows change hands.", "Step back. The dark is mine now.", "Tag... let me play with them."], "tag_out": ["Go. Finish what I began.", "The shadows are yours."], "tag_low": ["The abyss is close... do not fall.", "We are fading... not yet."], "tag_win": ["Two shadows. One victory.", "Together, we swallowed them whole."]},
+}
+const TAG_PLAYER_LINES := {"tag_in": ["My turn. Here I go!", "Tag! I'm up!", "Leave this turn to me!"], "tag_out": ["You're up, partner!", "I'm counting on you, partner!"], "tag_low": ["We're in trouble. Let's turn this around!", "Hang in there, team!"], "tag_win": ["We did it, partner!", "Now that's teamwork!"]}
+
 ## More to say (0.63.0): the calls of a turn (draw, who starts, summon, battle, end) and more versions of
 ## the lines that come up most, per personality. A duelist's own lines for a moment come first; these join them.
 const MORE_LINES := {
@@ -619,6 +630,13 @@ static func line(key: String, kind: String, card_id := 0) -> String:
 			last_en = str(Profile.WINS[int(gd["win_line"])])
 			return Loc.t(last_en)
 	var who: Dictionary = DATA.get(key, STORY_CAST.get(key, GUESTS.get(key, {})))
+	if kind.begins_with("tag_"):
+		# (0.99.0) Tag Duel lines: by personality (your own duelist has their own set).
+		var tl: Array = TAG_PLAYER_LINES.get(kind, []) if key == "player" else TAG_LINES.get(str(who.get("personality", "cool")), {}).get(kind, [])
+		if tl.is_empty():
+			return ""
+		last_en = str(tl[randi() % tl.size()])
+		return Loc.t(last_en)
 	var arr: Array = _fitting(key, (PLAYER_LINES if key == "player" else who.get("lines", {})).get(kind, []), card_id)
 	if key != "player":
 		var pers: String = who.get("personality", "cool")

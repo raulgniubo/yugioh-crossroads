@@ -41,6 +41,9 @@ func _ready() -> void:
 			"difficulty": 1 + (i % 3), "cpu_level": level, "lp": 4000 if i % 2 == 0 else 8000}
 		if turbo:
 			Router.duel_config["turbo"] = true
+		if "--tag" in OS.get_cmdline_user_args():      # (0.99.0) Tag Duels: you and a partner against two
+			Router.duel_config["tag"] = {"mate": foes[(i + 2) % foes.size()], "opp2": foes[(i + 5) % foes.size()]}
+			Router.duel_config["lp"] = 8000
 		if not pairs.is_empty():
 			Router.duel_config["player_deck"] = str(pairs[i % pairs.size()][0])
 			Router.duel_config["opponent_deck"] = str(pairs[i % pairs.size()][1])

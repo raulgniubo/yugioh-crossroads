@@ -2969,3 +2969,29 @@ Not done: Bluetooth (needs native code on both systems: an Android plugin and Co
 - `_backing` is now a count (-1 off): it stops on any other question (`_ask` with t != 26) or when the chosen count is not the expected one. In 0.98.3 it stuck on after a Cancel and took back every material chosen later (Synchro impossible).
 - Single table picks answer on the tap again (Raul: that part was fine); the tap still shows the card. Only the Cancel while choosing materials stays.
 - Extra Deck / pile lists: the card reader is moved last among the HUD's children and catches touches while a list is open (scrolling its text closed the list on the iPad).
+
+## 0.99.0 / 0.99.1 TAG DUELS (2 vs 2), work of Dec 2 2026. READ AFTER A CONTEXT BREAK
+Raul approved: Build 1 = Tag vs CPU in Free Duel, Build 2 = Tag in Multiplayer's duel room; both delivered together,
+with pictures, unattended. At 18:16 he asked that the waiting partner NOT be a small tile: both duelists of a team
+stand in the corner (one in play in front, partner behind in shade), like Duel Links. Done in DuelistPanel
+(set_mate, MATE_* consts; duel_hud.tag_chip now calls it). CHECK THE PICTURES before shipping.
+- Engine: native OCG_DuelTagHand (op 20), bridge msg 161 (tag swap) + made-up msg 900 (bench opening hands);
+  all five native libs rebuilt and in bin/ (from commit 665c846). ocg_duel.gd: tag, seat, bench, _tag_swap, seat_counts,
+  seat_lists, _fate_used (Destiny Draw per duelist). destiny.lua keyed per duelist.
+- Table/scene: ocg_table my_seat, mate_net, foe_net_seat, mine_now(), my_hand(); duel_scene _tag {"keys","names"},
+  _tag_seats(), _tag_event(), _tag_label(), _tag_kind() (low -> tag_low, win -> tag_win), results: DP like a Free Duel,
+  no medals, no record against them. Free Duel picker: _run == 3, _mate, _opp2, tiles, TAG DUEL header button.
+- Lines: Characters.TAG_LINES / TAG_PLAYER_LINES (tag_in, tag_out, tag_low, tag_win), Spanish in es_strings.gd.
+  VOICES: see /home/claude/work/voices/PROCEDURE.md (last section): 680-685 taken, 680-683 landed; 144 lines left
+  (mostly Spanish). tests/_test_097 fails on "voice file missing" until they are all in.
+- Multiplayer (Build 2): opts["tag"] = {"mode": "vs"|"coop", "a", "b"} travels in the challenge (net.gd challenge/accept).
+  NetDuel: tag_on(), my_seat(), g_team, g_seat, seats, _g_sees(); _for_guest_msgs/_for_guest_table generalized;
+  send_start(..., tag_info with counts); no replay sent to the guest in Tag. duel_scene._start_net: host and guest
+  Tag branches; ocg_table.prepare_guest_tag; guest loop answers only when mine_now(). Room UI: character_select
+  _net_tag_mode, _set_net_tag, header button cycles off/vs/coop for the inviter, _vs_rules()["tag"], _vs_take.
+  Dev: --room-tag=vs|coop ; two-copy test /tmp/room3.sh (MODE=vs|coop, both sides --autoplay). NOT RUN YET.
+- Tests: tests/_test_097 (lines, voices, engine mirror), replay_check.tscn takes --tag. Autoplay tag duel:
+  godot --headless --path /home/claude/yc_test -- --assets=/tmp/realfit --skip-opening --duel --autoplay --tag=joey,bakura --first=opp
+- Still to do: run room3 vs + coop and fix; full ci73 + replay check with --tag; phone/tablet pictures; in-game help
+  ES/EN; version bump 0.99.0 (code 116) / notes; finish voices; builds (make_mobile, make_release), Mac install,
+  release notes row, iOS check, pictures to Raul, report in Spanish with the not-checked list.

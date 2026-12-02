@@ -165,6 +165,19 @@ func prepare_guest(my_list: Array, my_extra: Array, host_main: int, host_extra: 
 	s._turn_finished.connect(_on_abort)
 
 
+## (0.99.0) The guest of a Tag Duel. `mine` and `theirs`: the two teams as this side sees them, each
+## [[main, extra] of the duelist who takes the team's first turn, [main, extra] of the partner];
+## the cards this side may not know are 0. `names`: [[yours two], [theirs two]].
+func prepare_guest_tag(mine: Array, theirs: Array, names: Array, first: int) -> void:
+	net_guest = true
+	d.blind = true
+	d.check = false
+	d.playback = true
+	d.prepare(s.state, [mine[0][0], theirs[0][0]], [mine[0][1], theirs[0][1]], [str(names[0][0]), str(names[1][0])], first, -1,
+		{"tag": {"decks": [mine[1][0], theirs[1][0]], "extras": [mine[1][1], theirs[1][1]], "names": [str(names[0][1]), str(names[1][1])]}})
+	s._turn_finished.connect(_on_abort)
+
+
 ## The guest's first step: the opening hands.
 func begin_guest() -> Array:
 	while true:
@@ -320,7 +333,7 @@ func _guest_loop() -> void:
 		var m = d.request
 		if Net._log:
 			print("NETDBG guest req ", "none" if m == null else "p%d t%d" % [int(m["p"]), int(m["t"])], " played ", net._played, "/", net.inbox.size())
-		if m != null and int(m["p"]) == ME and not d.over:
+		if m != null and int(m["p"]) == ME and mine_now() and not d.over:      # (a Tag Duel: only while you are the one in play)
 			if d.retries > seen_retries:
 				seen_retries = d.retries
 				if not s._autoplay:

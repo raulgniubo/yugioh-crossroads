@@ -41,6 +41,28 @@ var entries: Array = []         # everything sent to the guest this duel, in ord
 var want := -1                  # the entry whose question the guest is answering (-1: none open)
 var _answers: Array = []        # [index, bytes]
 var swap := false               # the host's engine: its player 0 is the host's player 1
+## (0.99.0) Tag Duels on the line. opts["tag"] = {"mode": "vs" | "coop", "a": a CPU duelist, "b": another}:
+## "vs": the one who invited with CPU a against the other one with CPU b; "coop": the two people
+## together (the one who invited takes the team's first turn) against CPUs a and b.
+## The host runs the engine and all the CPUs. As the host counts them, its own team is 0.
+var g_team := 1                 # (host) the guest's team: 1 the other team, 0 the host's own
+var g_seat := 0                 # (host) which of that team's two duelists the guest is
+var seats := [0, 0]             # (host) who is in play per team, as the messages go by
+
+
+func tag_on() -> bool:
+	return not (opts.get("tag", {}) as Dictionary).is_empty()
+
+
+## Tag Duels: your own seat in your team (0 takes the team's first turn).
+func my_seat() -> int:
+	return 1 if tag_on() and str(opts["tag"].get("mode", "")) == "coop" and not challenger else 0
+
+
+## (host) May the guest look into the hidden places of this team right now (its hand, its face-down
+## cards)? Only its own: in a Tag Duel, only while the guest is the one in play.
+func _g_sees(con: int) -> bool:
+	return con == g_team and (not tag_on() or int(seats[con]) == g_seat)
 # Guest
 var start := {}
 var inbox: Array = []           # entries that came in, not played yet
@@ -108,6 +130,13 @@ func begin() -> void:
 		cfg["player_char"] = mc if mc != "" else "player"
 		cfg["opponent"] = tc if tc != "" and tc != "player" else "net:" + peer
 		cfg["field"] = str(opts.get("field", "auto"))
+	if tag_on():
+		# (0.99.0) A Tag Duel: one duel, no Match. The host counts its own team as 0.
+		var coop := str(opts["tag"].get("mode", "vs")) == "coop"
+		g_team = 0 if coop else 1
+		g_seat = (1 - my_seat()) if coop else 0
+		cfg["match"] = false
+		opts["mode"] = "single"
 	if str(opts.get("mode", "")) == "match" and game == 1:
 		Router.match_state = {"wins": [0, 0], "game": 1, "last_loser": -1, "net": true}
 	Router.duel_config = cfg
@@ -217,7 +246,8 @@ func on_reconnect(id: String) -> void:
 ## Every step the engine takes goes to the guest, with what they may not see taken out.
 func out_step(msgs: Array, status: int, q: Array, cn: Array) -> void:
 	var gm := _for_guest_msgs(msgs)
-	Replays._turn_around(gm)      # (the guest is player 0 on its own screen)
+	if g_team == 1:
+		Replays._turn_around(gm)      # (the guest is player 0 on its own screen)
 	var e := {"m": gm, "s": status, "q": _for_guest_table(q), "c": cn.duplicate(true)}
 	if _leak_on:
 		_leak_check(e)
@@ -320,9 +350,14 @@ func wait_deck() -> bool:
 
 ## The host starts the duel: who goes first, the Life Points, the names, and how many cards the
 ## host's Deck and Extra Deck hold (only how many: never which).
-func send_start(first: int, lp: Array, names: Array, counts: Array, destiny: Array) -> void:
+func send_start(first: int, lp: Array, names: Array, counts: Array, destiny: Array, tag_info := {}) -> void:
+	seats = [0, 1] if first == 0 else [1, 0]      # (the team that goes second starts with its second duelist in play)
+	if g_team == 0:
+		# (a Tag Duel side by side: the guest sees the table from the host's side)
+		_send({"k": "start", "first": first, "lp": lp, "names": names, "counts": counts, "destiny": destiny, "game": game, "wins": wins, "tag": tag_info})
+		return
 	_send({"k": "start", "first": 1 - first, "lp": [lp[1], lp[0]], "names": [names[1], names[0]], "counts": counts,
-		"destiny": [destiny[1], destiny[0]], "game": game, "wins": [wins[1], wins[0]]})
+		"destiny": [destiny[1], destiny[0]], "game": game, "wins": [wins[1], wins[0]], "tag": tag_info})
 
 
 func ask_first() -> int:
@@ -420,6 +455,8 @@ func host_end(why: String, winner_mine: int, reason: String) -> void:
 
 
 func send_replay(rec: Dictionary, result: Dictionary) -> void:
+	if tag_on():
+		return      # (a Tag Duel's replay stays with the host: it is recorded from its seat)
 	_send({"k": "replay", "rec": rec, "result": result})
 
 
@@ -462,14 +499,14 @@ static func _hidden_place(loc: int, pos: int) -> bool:
 
 
 ## The engine's messages of this step, as the guest may see them. The host is player 0 here.
-static func _for_guest_msgs(msgs: Array) -> Array:
+func _for_guest_msgs(msgs: Array) -> Array:
 	var out: Array = []
 	var shown := {}          # (con, loc, seq) of host cards revealed to the guest in this step
 	for m0 in msgs:
 		if not (m0 is Dictionary):
 			continue
 		var t := int(m0.get("t", -1))
-		if t == 31 and int(m0.get("p", 0)) == 1:
+		if t == 31 and _g_sees(int(m0.get("p", 1 - g_team))):
 			for cd in m0.get("cards", []):
 				shown["%d|%d|%d" % [int(cd.get("con", 0)), int(cd.get("loc", 0)), int(cd.get("seq", 0))]] = true
 	for m0 in msgs:
@@ -477,9 +514,28 @@ static func _for_guest_msgs(msgs: Array) -> Array:
 			continue
 		var m: Dictionary = (m0 as Dictionary).duplicate(true)
 		var t := int(m.get("t", -1))
+		if t == 161:
+			# (0.99.0) A team tags: the hand the one coming in holds is theirs alone.
+			var tp := int(m.get("p", 0))
+			seats[tp] = 1 - int(seats[tp])
+			if not _g_sees(tp):
+				for cd in m.get("hand", []):
+					cd["code"] = 0
+				for cd in m.get("extra", []):
+					if (int(cd.get("pos", 0)) & POS_FACEDOWN) != 0:
+						cd["code"] = 0
+			out.append(m)
+			continue
+		if t == 900:
+			# The opening hand of a team's waiting duelist: the guest's own, or nobody's to see.
+			var bp := int(m.get("p", 0))
+			if not (bp == g_team and 1 - int(seats[bp]) == g_seat):
+				m["codes"] = (m.get("codes", []) as Array).map(func(_c): return 0)
+			out.append(m)
+			continue
 		if t in QUESTIONS:
-			if int(m.get("p", 0)) == 0:
-				out.append({"t": t, "p": 0})      # (the host's own question: only that it is theirs)
+			if not _g_sees(int(m.get("p", 1 - g_team))):
+				out.append({"t": t, "p": int(m.get("p", 1 - g_team))})      # (somebody else's question: only whose it is)
 			else:
 				_blank_host_cards(m, shown)
 				out.append(m)
@@ -487,44 +543,44 @@ static func _for_guest_msgs(msgs: Array) -> Array:
 		match t:
 			2:
 				# The host's own "select a card" hints are theirs alone.
-				if int(m.get("p", 0)) == 0 and int(m.get("ht", 0)) in [1, 2, 3, 5]:
+				if not _g_sees(int(m.get("p", 1 - g_team))) and int(m.get("ht", 0)) in [1, 2, 3, 5]:
 					continue
 			90:
-				if int(m.get("p", 0)) == 0:
+				if not _g_sees(int(m.get("p", 1 - g_team))):
 					for cd in m.get("cards", []):
 						if (int(cd.get("pos", 0)) & 0x5) == 0:      # (a card drawn face-up is public)
 							cd["code"] = 0
 			50:
 				var to: Dictionary = m.get("to", {})
-				if int(to.get("con", 1)) == 0 and _hidden_place(int(to.get("loc", 0)), int(to.get("pos", 0))):
+				if not _g_sees(int(to.get("con", g_team))) and _hidden_place(int(to.get("loc", 0)), int(to.get("pos", 0))):
 					m["code"] = 0
 			54:
 				var sc: Dictionary = m.get("card", {})
-				if int(sc.get("con", 1)) == 0:
+				if not _g_sees(int(sc.get("con", g_team))):
 					sc["code"] = 0
 			62:
 				var pc: Dictionary = m.get("card", {})
-				if int(pc.get("con", 1)) == 0 and (int(pc.get("pos", 0)) & POS_FACEDOWN) != 0:
+				if not _g_sees(int(pc.get("con", g_team))) and (int(pc.get("pos", 0)) & POS_FACEDOWN) != 0:
 					pc["code"] = 0
 			33, 39:
-				if int(m.get("p", 0)) == 0:
+				if not _g_sees(int(m.get("p", 1 - g_team))):
 					var z: Array = []
 					for _c in m.get("codes", []):
 						z.append(0)
 					m["codes"] = z
 			30, 31, 42:
 				# Cards confirmed to the host (a look at their own Deck) stay theirs.
-				if int(m.get("p", 0)) == 0:
+				if not _g_sees(int(m.get("p", 1 - g_team))):
 					for cd in m.get("cards", []):
-						if int(cd.get("con", 0)) == 0:
+						if not _g_sees(int(cd.get("con", 1 - g_team))):
 							cd["code"] = 0
 			38:
-				if int(m.get("p", 0)) == 0 and (int(m.get("pos", 0)) & 0x5) == 0:
+				if not _g_sees(int(m.get("p", 1 - g_team))) and (int(m.get("pos", 0)) & 0x5) == 0:
 					m["code"] = 0
 			55:
 				for key in ["a", "b"]:
 					var sw: Dictionary = m.get(key, {})
-					if int(sw.get("con", 1)) == 0 and _hidden_place(int(sw.get("loc", 0)), int(sw.get("pos", 0))):
+					if not _g_sees(int(sw.get("con", g_team))) and _hidden_place(int(sw.get("loc", 0)), int(sw.get("pos", 0))):
 						sw["code"] = 0
 		out.append(m)
 	return out
@@ -532,10 +588,10 @@ static func _for_guest_msgs(msgs: Array) -> Array:
 
 ## In a question for the guest, the host's cards it may not see show up blank (a face-down card it
 ## can target is still a face-down card).
-static func _blank_host_cards(v, shown: Dictionary) -> void:
+func _blank_host_cards(v, shown: Dictionary) -> void:
 	if v is Dictionary:
 		var d: Dictionary = v
-		if d.has("code") and d.has("con") and d.has("loc") and int(d["con"]) == 0:
+		if d.has("code") and d.has("con") and d.has("loc") and not _g_sees(int(d["con"])):
 			var key := "%d|%d|%d" % [int(d["con"]), int(d["loc"]), int(d.get("seq", 0))]
 			if not shown.has(key) and _hidden_place(int(d["loc"]), int(d.get("pos", POS_FACEDOWN if (int(d["loc"]) & (LOC_MZONE | LOC_SZONE)) == 0 else 0))):
 				d["code"] = 0
@@ -553,22 +609,24 @@ func _for_guest_table(q: Array) -> Array:
 	var out: Array = q.duplicate(true)
 	if out.size() < 2:
 		return out
-	var t := int(swap)
-	var side: Dictionary = out[t]
-	for lk in side.keys():
-		var loc := int(lk)
-		var list: Array = side[lk]
-		for i in list.size():
-			var e = list[i]
-			if not (e is Dictionary):
-				continue
-			var pos := int(e.get("pos", 0))
-			var pub := int(e.get("pub", 0)) != 0
-			var hide := false
-			if loc == LOC_HAND:
-				hide = not pub
-			elif loc == LOC_EXTRA or loc == LOC_REMOVED or loc == LOC_MZONE or loc == LOC_SZONE:
-				hide = (pos & POS_FACEDOWN) != 0 and not pub
-			if hide:
-				list[i] = {"code": 0, "pos": pos, "owner": int(e.get("owner", t)), "pub": 0}
+	for t in 2:
+		if _g_sees(t ^ int(swap)):
+			continue      # (the guest's own side, while it is the guest who is in play)
+		var side: Dictionary = out[t]
+		for lk in side.keys():
+			var loc := int(lk)
+			var list: Array = side[lk]
+			for i in list.size():
+				var e = list[i]
+				if not (e is Dictionary):
+					continue
+				var pos := int(e.get("pos", 0))
+				var pub := int(e.get("pub", 0)) != 0
+				var hide := false
+				if loc == LOC_HAND:
+					hide = not pub
+				elif loc == LOC_EXTRA or loc == LOC_REMOVED or loc == LOC_MZONE or loc == LOC_SZONE:
+					hide = (pos & POS_FACEDOWN) != 0 and not pub
+				if hide:
+					list[i] = {"code": 0, "pos": pos, "owner": int(e.get("owner", t)), "pub": 0}
 	return out

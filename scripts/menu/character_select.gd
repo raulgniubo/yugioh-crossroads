@@ -66,8 +66,31 @@ var _tag_head: Button
 var _run_paint: Callable
 
 
+## (0.99.0) The duel room's Tag Duel, set by the one who invited: "" off; "vs": each of you with a CPU
+## partner (_mate is yours, _opp2 theirs); "coop": the two of you against two CPUs (_mate the first
+## rival, _opp2 the second).
+var _net_tag_mode := ""
+
+
 func _tag_on() -> bool:
-	return _run == 3
+	return _run == 3 or _net_tag_mode != ""
+
+
+func _set_net_tag(mode: String) -> void:
+	_net_tag_mode = mode
+	var on := mode != ""
+	if on:
+		_tag_fix()
+		if _match_btn != null:
+			_match_btn.button_pressed = false
+		if _match_pair.size() == 2:
+			(_match_pair[0] as Button).set_pressed_no_signal(true)
+			(_match_pair[1] as Button).set_pressed_no_signal(false)
+	elif _picking in ["mate", "opp2"]:
+		_picking = "me"
+	if _match_pair.size() == 2:
+		(_match_pair[1] as Button).disabled = on      # (a Tag Duel is one duel at the table)
+	_refresh_pick()
 
 
 ## Somebody for a Tag Duel seat who is not in the duel already (and whom you may pick).
@@ -85,10 +108,11 @@ func _tag_free(taken: Array) -> String:
 func _tag_fix() -> void:
 	if not _tag_on():
 		return
-	if _mate == "" or _mate == "player" or _mate in [_me, _opp]:
-		_mate = _tag_free([_me, _opp, _opp2])
-	if _opp2 == "" or _opp2 == "player" or _opp2 in [_me, _opp, _mate]:
-		_opp2 = _tag_free([_me, _opp, _mate])
+	var other := _vs_their_char if not versus.is_empty() else _opp      # (in a room: who the other person plays as)
+	if _mate == "" or _mate == "player" or _mate in [_me, other]:
+		_mate = _tag_free([_me, other, _opp2])
+	if _opp2 == "" or _opp2 == "player" or _opp2 in [_me, other, _mate]:
+		_opp2 = _tag_free([_me, other, _mate])
 
 
 func _set_tag(on: bool) -> void:
@@ -153,10 +177,13 @@ func _build_tag_tiles() -> void:
 		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(nm)
 		b.pressed.connect(func():
+			if not versus.is_empty() and not bool(versus.get("host", false)):
+				Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
+				return
 			_picking = side
 			Sfx.play("card", -8.0)
 			_refresh_pick())
-		_tag_tiles[side] = {"button": b, "pic": pic, "name": nm, "key": ""}
+		_tag_tiles[side] = {"button": b, "pic": pic, "name": nm, "key": "", "head": head}
 
 
 func _refresh_tag() -> void:
@@ -182,9 +209,20 @@ func _refresh_tag() -> void:
 		elif (t["pic"] as TextureRect).texture == null:
 			(t["pic"] as TextureRect).texture = Portraits.get_portrait(key)
 		(t["name"] as Label).text = str(info.get("short", info.get("name", key))).to_upper()
+		if _net_tag_mode == "coop":
+			(t["head"] as Label).text = Loc.t("1ST RIVAL") if side == "mate" else Loc.t("2ND RIVAL")
+		elif _net_tag_mode == "vs":
+			(t["head"] as Label).text = Loc.t("YOUR PARTNER") if side == "mate" else Loc.t("THEIR PARTNER")
+		else:
+			(t["head"] as Label).text = Loc.t("PARTNER") if side == "mate" else Loc.t("2ND RIVAL")
 	if _tag_head != null and is_instance_valid(_tag_head):
 		_tag_head.modulate = Color(1.25, 1.25, 1.25) if on else Color.WHITE
-		(_tag_head.get_meta("foot") as Label).text = Loc.t("ON: tap to go back to 1 vs 1") if on else Loc.t("You and a partner against two")
+		var foot := Loc.t("ON: tap to go back to 1 vs 1") if on else Loc.t("You and a partner against two")
+		if _net_tag_mode == "vs":
+			foot = Loc.t("Each of you with a CPU partner")
+		elif _net_tag_mode == "coop":
+			foot = Loc.t("You two against two CPUs")
+		(_tag_head.get_meta("foot") as Label).text = foot
 var _picking := "opp"
 var _era := ""
 var _difficulty := 1
@@ -928,6 +966,15 @@ func _build_extras() -> void:
 		if _starting:
 			return
 		Sfx.play("click")
+		if not versus.is_empty():
+			# (the duel room: the one who invited goes round off, each with a CPU, the two together)
+			if not versus.has("rid"):
+				Router.toast(Loc.t("Tag Duels are played from a duel room: invite them from Multiplayer."), 4.0)
+			elif not bool(versus.get("host", false)):
+				Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
+			else:
+				_set_net_tag({"": "vs", "vs": "coop", "coop": ""}[_net_tag_mode])
+			return
 		_set_tag(not _tag_on()))
 	_refresh_tag()
 
@@ -2254,6 +2301,15 @@ func _vs_take(fixed: Dictionary) -> void:
 		if _match_pair.size() == 2:
 			(_match_pair[0] as Button).set_pressed_no_signal(not is_match)
 			(_match_pair[1] as Button).set_pressed_no_signal(is_match)
+		# (0.99.0) The room's Tag Duel, as the one who invited set it. In "vs" the first CPU is theirs.
+		var tg: Dictionary = fixed.get("tag", {}) if fixed.get("tag") is Dictionary else {}
+		var tmode := str(tg.get("mode", ""))
+		if tmode in ["vs", "coop"] and versus.has("rid"):
+			_mate = str(tg.get("b" if tmode == "vs" else "a", ""))
+			_opp2 = str(tg.get("a" if tmode == "vs" else "b", ""))
+			_set_net_tag(tmode)
+		elif _net_tag_mode != "":
+			_set_net_tag("")
 		var dd := bool(fixed.get("destiny", true))
 		if _fate_off_btn != null:
 			_fate_off_btn.button_pressed = not dd
@@ -2437,6 +2493,9 @@ func _room_setup() -> void:
 				if not _vs_ready:
 					_versus_go()
 				print("ROOM ready pressed: ", _vs_ready, " as ", _me, " / ", _my_deck))
+		elif arg.begins_with("--room-tag=") and bool(versus.get("host", false)):      # dev: the room's Tag Duel ("vs" or "coop")
+			var md := arg.trim_prefix("--room-tag=")
+			get_tree().create_timer(1.0).timeout.connect(func(): _set_net_tag(md))
 		elif arg.begins_with("--room-shot="):      # dev: a picture of the room a moment after it opens
 			var path := arg.trim_prefix("--room-shot=")
 			get_tree().create_timer(6.0).timeout.connect(func():
@@ -2453,8 +2512,9 @@ func _on_room_answered(a: Dictionary) -> void:
 
 func _vs_rules() -> Dictionary:
 	return {"rule": _vs_rule, "fl": _vs_fl, "field": _field, "lp": _lp,
-		"mode": "match" if (_match_btn != null and _match_btn.button_pressed) else "single",
-		"destiny": not (_fate_off_btn != null and _fate_off_btn.button_pressed)}
+		"mode": "match" if (_match_btn != null and _match_btn.button_pressed and _net_tag_mode == "") else "single",
+		"destiny": not (_fate_off_btn != null and _fate_off_btn.button_pressed),
+		"tag": {"mode": _net_tag_mode, "a": _mate, "b": _opp2} if _net_tag_mode != "" else {}}
 
 
 func _vs_sig() -> String:
@@ -2567,7 +2627,8 @@ func _room_start() -> void:
 	_go.text = Loc.t("Starting...")
 	var r := _vs_rules()
 	var opts := {"deck": _vs_send_deck(), "mode": str(r["mode"]), "fl": bool(r["fl"]), "lp": int(r["lp"]), "destiny": bool(r["destiny"]),
-		"free": true, "char": _me, "field": str(r["field"]), "rule": str(r["rule"]), "anime": str(r["rule"]) == "anime", "rid": str(versus["rid"])}
+		"free": true, "char": _me, "field": str(r["field"]), "rule": str(r["rule"]), "anime": str(r["rule"]) == "anime", "rid": str(versus["rid"]),
+		"tag": r.get("tag", {})}
 	StartLog.say("multiplayer: room duel starts as %s with %s on %s" % [_me, _my_deck, str(r["field"])])
 	if not Net.challenge(str(versus["peer"]), opts):
 		_vs_started = false

@@ -61,6 +61,7 @@ func _ready() -> void:
 	await _test_095()
 	await _test_096()
 	await _test_096_touch()
+	_test_097()
 	_test_classes()
 	_test_circle()
 	var stress := OS.get_environment("STRESS_FOLDER")
@@ -13819,3 +13820,65 @@ class _KeyCatcher:
 	func _input(e: InputEvent) -> void:
 		if e is InputEventKey and e.pressed:
 			seen[e.keycode] = true
+
+
+func _test_097() -> void:
+	# ---- (0.99.0) Tag Duels: what the duelists say
+	var kinds := ["tag_in", "tag_out", "tag_low", "tag_win"]
+	for pers in ["kind", "cocky", "cool", "wild", "dark", "player"]:
+		for kind in kinds:
+			var arr: Array = Characters.TAG_PLAYER_LINES[kind] if pers == "player" else Characters.TAG_LINES[pers][kind]
+			check(arr.size() >= 2, "%s has two or more %s lines" % [pers, kind])
+			for t in arr:
+				check(EsStrings.ES.has(str(t)), "Spanish for the Tag line \"%s\"" % str(t))
+	for kind in kinds:
+		check(kind in Voices.PLAYER_KINDS, "your own duelist says %s out loud" % kind)
+		check(Characters.line("joey", kind) != "" and Characters.last_en in (Characters.TAG_LINES["wild"][kind] as Array), "Joey has a %s line (his style's)" % kind)
+		check(Characters.line("player", kind) != "" and Characters.last_en in (Characters.TAG_PLAYER_LINES[kind] as Array), "and so does your duelist")
+	check("tag_win" in Voices.MUST, "the line of a team that wins waits its turn to be said")
+	check(Characters.line("joey", "tag_nothing") == "", "a Tag kind nobody has is no line")
+	var voices := {"kind": ["kind_m", "kind_f", "sheppard"], "cocky": ["cocky_m", "cocky_f", "crowler"], "cool": ["cool_m", "cool_f", "bastion"], "wild": ["wild_m"], "dark": ["dark_m"],
+		"player": ["player_m", "player_m2", "player_f", "player_f2"]}
+	var missing := 0
+	for lang in ["en", "es"]:
+		for pers in voices:
+			for v in voices[pers]:
+				for kind in kinds:
+					for t in (Characters.TAG_PLAYER_LINES[kind] if pers == "player" else Characters.TAG_LINES[pers][kind]):
+						if not FileAccess.file_exists("res://voices/%s/%s/%s.ogg" % [lang, v, Voices.key_of(str(t))]):
+							missing += 1
+	check(missing == 0, "every Tag line has its voice file in both languages (%d missing)" % missing)
+	check("tag" in Replays.CFG_KEEP, "a replay keeps who the four duelists were")
+	# ---- the engine's Tag Duel and its mirror
+	if not OcgCore.ensure_loaded():
+		return
+	var deck_of := func(k: String) -> Array: return Array(CardData.deck_list(str(Characters.get_char(k).get("deck", k))))
+	var extra_of := func(k: String) -> Array: return Array(CardData.extra_list(str(Characters.get_char(k).get("deck", k))))
+	for first in [0, 1]:
+		var st := DuelState.new()
+		var d := OcgDuel.new()
+		d.prepare(st, [deck_of.call("yugi"), deck_of.call("kaiba")], [extra_of.call("yugi"), extra_of.call("kaiba")], ["You", "Kaiba"], first, 4242,
+			{"tag": {"decks": [deck_of.call("joey"), deck_of.call("jaden")], "extras": [extra_of.call("joey"), extra_of.call("jaden")], "names": ["Joey", "Jaden"]}})
+		check(d.start([8000, 8000], [5, 5]), "a Tag Duel starts (first %d)" % first)
+		var ev: Array = d.advance()
+		var late: int = 1 - int(first)      # (the team that goes second starts with its second duelist in play)
+		check(d.tag and int(d.seat[first]) == 0 and int(d.seat[late]) == 1, "the team that goes second has its second duelist in play for the first turn")
+		check(st.players[0].name == ("You" if first == 0 else "Joey") and st.players[1].name == ("Jaden" if first == 0 else "Kaiba"), "and the names say who is in play (%s, %s)" % [st.players[0].name, st.players[1].name])
+		for p in 2:
+			var inp: Array = d.seat_counts(p, int(d.seat[p]))
+			var out: Array = d.seat_counts(p, 1 - int(d.seat[p]))
+			check(int(inp[1]) == 5 and int(out[1]) == 5, "all four duelists drew their five (team %d: %d and %d)" % [p, int(inp[1]), int(out[1])])
+			check((d.seat_lists(p, 1 - int(d.seat[p])).get("hand", []) as Array).size() == 5, "and the one waiting has theirs card by card")
+			check(int(inp[0]) + int(inp[1]) >= 40 and int(out[0]) + int(out[1]) >= 40, "each from their own Deck")
+		# The swap, as the engine tells it: the one waiting comes in with their own hand and Deck.
+		var team: int = int(first)
+		var was_hand: int = st.players[team].hand.size()
+		var coming: Dictionary = d.seat_lists(team, 1)
+		var codes: Array = (coming["hand"] as Array).map(func(c): return {"code": int(c.id), "pos": 0})
+		st.destiny_used[team] = true
+		d._tag_swap({"p": team, "deck": (coming["deck"] as Array).size(), "hand": codes, "extra": []}, ev)
+		check(int(d.seat[team]) == 1 and st.players[team].name == ("Joey" if team == 0 else "Jaden"), "after a swap the partner is the one in play")
+		check(st.players[team].hand.size() == 5 and (d.seat_lists(team, 0)["hand"] as Array).size() == was_hand, "with their own hand; the other one's hand waits")
+		check(not bool(st.destiny_used[team]), "and their own Destiny Draw, still unused")
+		check(ev.any(func(e): return str(e.get("type", "")) == "tag" and int(e.get("player", -1)) == team and int(e.get("seat", -1)) == 1), "the table is told about the swap")
+		d.close()

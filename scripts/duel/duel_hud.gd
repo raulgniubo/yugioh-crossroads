@@ -214,68 +214,13 @@ func set_seat(p: int, key: String, shown_name: String) -> void:
 		_portraits[p].texture = Portraits.get_portrait(key, true)
 
 
-## The tile of the one who waits on side p (made the first time, then only changed).
-func tag_chip(p: int, key: String, shown_name: String, pop := false) -> void:
-	var chip: PanelContainer = _tag_chips[p]
-	var col: Color = Comic.BLUE if p == 0 else Comic.RED
-	if chip == null or not is_instance_valid(chip):
-		chip = PanelContainer.new()
-		var sb := UITheme.panel_box(Color(0.04, 0.06, 0.13, 0.92), 14, Color(col.lightened(0.25), 0.85))
-		sb.content_margin_left = 6
-		sb.content_margin_right = 14
-		sb.content_margin_top = 5
-		sb.content_margin_bottom = 5
-		chip.add_theme_stylebox_override("panel", sb)
-		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.z_index = 2
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 9)
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(h)
-		var clip := Control.new()
-		clip.custom_minimum_size = Vector2(46, 58)
-		clip.clip_contents = true
-		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(clip)
-		var pic := TextureRect.new()
-		pic.name = "Pic"
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.position = Vector2(-14, -6)
-		pic.size = Vector2(74, 92)      # (the head and shoulders of a picture framed for the hair)
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		clip.add_child(pic)
-		var v := VBoxContainer.new()
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_theme_constant_override("separation", -2)
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(v)
-		var tagl := UITheme.label(Loc.t("PARTNER") if p == 0 else Loc.t("TAG"), 12, col.lightened(0.45), UITheme.semi_font())
-		v.add_child(tagl)
-		var nl := UITheme.label("", 17, Color.WHITE, UITheme.title_font())
-		nl.name = "Name"
-		nl.custom_minimum_size = Vector2(108, 0)
-		nl.clip_text = true
-		v.add_child(nl)
-		var cl := UITheme.label("", 13, UITheme.TEXT_DIM, UITheme.semi_font())
-		cl.name = "Counts"
-		v.add_child(cl)
-		var plate: DuelistPanel = _plates[p]
-		plate.add_child(chip)
-		# Yours: over the panel, right of your picture. Theirs: under their panel, clear of the TURN tab.
-		# (yours is narrow on purpose: Lumen floats just to its right, and the card reader ends just above it)
-		chip.position = Vector2(200, -112) if p == 0 else Vector2(232, DuelistPanel.SIZE.y + 8)
-		_tag_chips[p] = chip
-	(chip.find_child("Pic", true, false) as TextureRect).texture = Portraits.get_portrait(key)
-	(chip.find_child("Name", true, false) as Label).text = shown_name.to_upper()
-	chip.set_meta("key", key)
-	if pop:
-		chip.pivot_offset = chip.size / 2.0
-		chip.scale = Vector2(0.7, 0.7)
-		chip.modulate.a = 0.0
-		var tw := create_tween().set_parallel()
-		tw.tween_property(chip, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(chip, "modulate:a", 1.0, 0.15)
+## The one who waits on side p: behind the duelist in play in their corner (see DuelistPanel).
+func tag_chip(p: int, key: String, shown_name: String, pop := false, label := "") -> void:
+	var plate: DuelistPanel = _plates[p]
+	if label == "":
+		label = Loc.t("PARTNER") if p == 0 else Loc.t("TAG")
+	plate.set_mate(Portraits.get_portrait(key, true), shown_name, label, pop)
+	_tag_chips[p] = plate
 
 
 ## Your hand while your partner is the one in play: still on your screen, a shade darker, with a
@@ -304,9 +249,9 @@ func set_hand_waiting(on: bool) -> void:
 
 
 func tag_chip_counts(p: int, hand: int, deck: int) -> void:
-	var chip: PanelContainer = _tag_chips[p]
-	if chip != null and is_instance_valid(chip):
-		(chip.find_child("Counts", true, false) as Label).text = Loc.t("Hand %d · Deck %d") % [hand, deck]
+	var plate = _tag_chips[p]
+	if plate != null and is_instance_valid(plate) and (plate as DuelistPanel).mate_counts != null:
+		(plate as DuelistPanel).mate_counts.text = Loc.t("Hand %d · Deck %d") % [hand, deck]
 
 
 ## The live duelists in the corners (0.63.0): the size the board should draw each one at, and the

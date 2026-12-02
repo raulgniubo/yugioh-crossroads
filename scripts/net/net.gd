@@ -977,7 +977,8 @@ func challenge(id: String, opts: Dictionary) -> bool:
 		"lp": int(opts.get("lp", 8000)), "destiny": bool(opts.get("destiny", Settings.destiny_draw)),
 		"anime": bool(opts.get("anime", false)), "char": str(opts.get("char", "")),
 		"free": bool(opts.get("free", false)), "field": str(opts.get("field", "auto")), "rule": str(opts.get("rule", "")),
-		"deck_name": str(deck_lists(str(opts["deck"]))["name"]), "score": self_addrs, "rid": str(opts.get("rid", ""))})
+		"deck_name": str(deck_lists(str(opts["deck"]))["name"]), "score": self_addrs, "rid": str(opts.get("rid", "")),
+		"tag": opts.get("tag", {})})      # (0.99.0: a Tag Duel, and how the four are seated)
 	if not ok:
 		challenge_out = {}
 	return ok
@@ -1067,7 +1068,8 @@ func accept(cid: String, deck_key: String, my_char := "") -> void:
 	var with_char := anime or free
 	challenge_out = {"cid": cid, "to": str(ch["from"]), "opts": {"deck": deck_key, "mode": ch["mode"], "fl": ch["fl"], "lp": ch["lp"],
 		"destiny": bool(ch.get("destiny", false)), "anime": anime, "free": free, "field": str(ch.get("field", "auto")) if free else "auto",
-		"char": my_char if with_char else "", "their_char": str(ch.get("char", "")) if with_char else ""}, "accepted": true}
+		"char": my_char if with_char else "", "their_char": str(ch.get("char", "")) if with_char else "",
+		"tag": (ch.get("tag", {}) as Dictionary).duplicate() if ch.get("tag") is Dictionary else {}}, "accepted": true}
 	set_status("busy")
 	send_to(str(ch["from"]), {"k": "accept", "cid": cid, "score": self_addrs, "deck_name": str(deck_lists(deck_key)["name"]),
 		"char": my_char if with_char else "", "deck_key": deck_key if with_char else ""})

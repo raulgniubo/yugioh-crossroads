@@ -12,9 +12,10 @@ const FEMALE := ["akiza", "alexis", "mai", "luna", "sherry", "tori", "student_gi
 const HAS_F := ["kind", "cocky", "cool"]
 ## What your own duelist says out loud (the rest stays a bubble, so they do not talk all the time).
 const PLAYER_KINDS := ["intro", "ace", "ace_lost", "chain", "negate", "negated", "fusion", "synchro", "xyz", "ritual", "trap", "big_hit", "comeback", "win", "lose",
-	"turn", "draw", "first", "second", "summon", "set_mon", "set", "spell", "battle", "attack", "direct", "end", "hurt", "hurt_big", "react", "destroyed", "low"]
+	"turn", "draw", "first", "second", "summon", "set_mon", "set", "spell", "battle", "attack", "direct", "end", "hurt", "hurt_big", "react", "destroyed", "low",
+	"tag_in", "tag_out", "tag_low", "tag_win"]
 ## A line that waits its turn when somebody is already talking (the others are dropped instead).
-const MUST := ["intro", "ace", "ace_lost", "fusion", "synchro", "xyz", "ritual", "win", "lose", "comeback"]
+const MUST := ["intro", "ace", "ace_lost", "fusion", "synchro", "xyz", "ritual", "win", "lose", "comeback", "tag_win"]
 ## How each personality names its ace as it hits the field.
 const CALLS := {"kind": "Come on out, %s!", "cocky": "Behold! %s!", "cool": "%s. Go.", "wild": "Here it comes! %s!", "dark": "Rise... %s."}
 ## The monsters your duelist names when they hit the field.

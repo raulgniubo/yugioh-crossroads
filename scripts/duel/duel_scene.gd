@@ -24,6 +24,7 @@ var _me_key := "player"
 ## (0.99.0) A Tag Duel: {"keys": [[you, your partner], [their first, their second]], "names": the same shape}.
 ## _me_key and _opp_key are always the two duelists in play: they change when a team tags.
 var _tag := {}
+var _said_low_me := false
 var _tag_shots := 0
 
 
@@ -491,16 +492,7 @@ func _start() -> void:
 		# (a recorded Tag Duel: the names it was played under)
 		var rn: Array = (_replay["setup"]["lay"]["tag"] as Dictionary).get("names", ["", ""])
 		_tag["names"] = [[me_name, str(rn[0])], [opp_name, str(rn[1])]]
-	if not _tag.is_empty():
-		board.add_mates(str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1]))
-		Avatars.read_ahead([str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1])])
-		for tp in 2:
-			hud.tag_chip(tp, str(_tag["keys"][tp][1]), str(_tag["names"][tp][1]))
-			if int(ocg.d.seat[tp]) == 1:
-				# (the team that goes second starts with its second duelist in play: they answer
-				# during the first turn, and the team's first turn is the other one's)
-				await _tag_event(tp, 1, true)
-		_update_counts()
+	await _tag_seats()
 	var fly := "--no-fly" not in OS.get_cmdline_user_args()
 	_bring_spirit()
 	if _opened:
@@ -722,6 +714,40 @@ func _speaker(p: int) -> String:
 	return _me_key if p == ME else _opp_key
 
 
+## (0.99.0) The four of a Tag Duel take their places: the partners by the duelists, the tiles of the
+## ones who wait, and whoever starts in play (see OcgDuel: the team that goes second starts with
+## its second duelist, who answers during the first turn; that team's first turn is the other one's).
+func _tag_seats() -> void:
+	if _tag.is_empty():
+		return
+	board.add_mates(str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1]))
+	Avatars.read_ahead([str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1])])
+	for tp in 2:
+		hud.tag_chip(tp, str(_tag["keys"][tp][1]), str(_tag["names"][tp][1]), false, _tag_label(tp, 1))
+		if int(ocg.d.seat[tp]) == 1:
+			await _tag_event(tp, 1, true)
+	hud.set_hand_waiting(_mate_now())
+	_update_counts()
+
+
+## What the tile of a team's waiting duelist says over their name.
+func _tag_label(p: int, waiting_seat: int) -> String:
+	if p == ME:
+		return Loc.t("YOU") if ocg != null and waiting_seat == ocg.my_seat else Loc.t("PARTNER")
+	return Loc.t("TAG")
+
+
+## (0.99.0) In a Tag Duel a team in danger and a team that wins say so as a team.
+func _tag_kind(kind: String) -> String:
+	if _tag.is_empty():
+		return kind
+	if kind == "low":
+		return "tag_low"
+	if kind == "win" and randf() < 0.8:
+		return "tag_win"
+	return kind
+
+
 ## (0.99.0) A team's two duelists trade places: the one coming in takes the corner panel, the plate
 ## on the field and the team's voice; the other one goes to the small tile and waits.
 ## `quiet`: before the duel starts, with no show.
@@ -735,7 +761,7 @@ func _tag_event(p: int, seat: int, quiet := false) -> void:
 	else:
 		_opp_key = key
 	hud.set_seat(p, key, str(_tag["names"][p][seat]))
-	hud.tag_chip(p, out_key, str(_tag["names"][p][1 - seat]), not quiet)
+	hud.tag_chip(p, out_key, str(_tag["names"][p][1 - seat]), not quiet, _tag_label(p, 1 - seat))
 	if p == ME:
 		hud.set_hand_waiting(_mate_now())
 		_cancel_mode()
@@ -852,9 +878,53 @@ func _start_net(cfg: Dictionary) -> void:
 		net.first_pick = first
 		var names := [me_name, opp_name]
 		var destiny := [state.destiny, state.destiny]
-		ocg.prepare(my_list, opp_list, my_extra, opp_extra, me_name, opp_name, first, [5, 5], {},
-				{"destiny": destiny})
-		net.send_start(first, [lp, lp], names, [my_list.size(), my_extra.size()], destiny)
+		if net.tag_on():
+			# (0.99.0) A Tag Duel on the line. This side runs the engine and every CPU.
+			var tg: Dictionary = net.opts["tag"]
+			var a_key := str(tg.get("a", "joey"))
+			var b_key := str(tg.get("b", "kaiba"))
+			var cd := func(k: String) -> Array:
+				SignatureDecks.cpu = true
+				var dk := str(Characters.get_char(k).get("deck", k))
+				var r := [Array(CardData.deck_list(dk)), Array(CardData.extra_list(dk)), str(Characters.get_char(k).get("name", k))]
+				SignatureDecks.cpu = false
+				return r
+			var da: Array = cd.call(a_key)
+			var db: Array = cd.call(b_key)
+			var mine_d := [Array(my_list), Array(my_extra), me_name]
+			var them_d := [Array(opp_list), Array(opp_extra), opp_name]
+			var cnt := func(x: Array) -> Array: return [(x[0] as Array).size(), (x[1] as Array).size()]
+			var t0: Array      # this side's team, in seat order: [[main, extra, name], ...]
+			var t1: Array      # the other team
+			var k0: Array
+			var k1: Array
+			if str(tg.get("mode", "vs")) == "coop":
+				ocg.my_seat = net.my_seat()
+				ocg.mate_net = true
+				t0 = [mine_d, them_d] if ocg.my_seat == 0 else [them_d, mine_d]
+				k0 = [_me_key, _opp_key] if ocg.my_seat == 0 else [_opp_key, _me_key]
+				t1 = [da, db]
+				k1 = [a_key, b_key]
+				# (what the guest is told: its own team in seat order, then the rivals)
+				net.send_start(first, [lp, lp], [str(t0[0][2]), str(da[2])], [0, 0], destiny,
+					{"counts": [[cnt.call(t0[0]), cnt.call(t0[1])], [cnt.call(da), cnt.call(db)]]})
+			else:
+				var mine_cpu: Array = da if net.challenger else db
+				var their_cpu: Array = db if net.challenger else da
+				ocg.foe_net_seat = 0
+				t0 = [mine_d, mine_cpu]
+				k0 = [_me_key, a_key if net.challenger else b_key]
+				t1 = [them_d, their_cpu]
+				k1 = [_opp_key, b_key if net.challenger else a_key]
+				net.send_start(first, [lp, lp], names, [my_list.size(), my_extra.size()], destiny,
+					{"counts": [[cnt.call(them_d), cnt.call(their_cpu)], [cnt.call(mine_d), cnt.call(mine_cpu)]]})
+			ocg.prepare(t0[0][0], t1[0][0], t0[0][1], t1[0][1], str(t0[0][2]), str(t1[0][2]), first, [5, 5],
+					{"tag": {"decks": [t0[1][0], t1[1][0]], "extras": [t0[1][1], t1[1][1]], "names": [str(t0[1][2]), str(t1[1][2])]}}, {"destiny": destiny})
+			_tag = {"keys": [k0, k1], "names": [[str(t0[0][2]), str(t0[1][2])], [str(t1[0][2]), str(t1[1][2])]]}
+		else:
+			ocg.prepare(my_list, opp_list, my_extra, opp_extra, me_name, opp_name, first, [5, 5], {},
+					{"destiny": destiny})
+			net.send_start(first, [lp, lp], names, [my_list.size(), my_extra.size()], destiny)
 	else:
 		hud.set_coach(Loc.t("Waiting for %s...") % opp_name)
 		net.ask_first_in.connect(_net_choose_first)
@@ -865,7 +935,46 @@ func _start_net(cfg: Dictionary) -> void:
 		var st0: Dictionary = net.start
 		first = int(st0.get("first", 0))
 		var counts: Array = st0.get("counts", [40, 0])
-		ocg.prepare_guest(my_list, my_extra, int(counts[0]), int(counts[1]), me_name, opp_name, first)
+		if net.tag_on():
+			# (0.99.0) A Tag Duel: this side knows its own cards and how many the other three hold.
+			var tg: Dictionary = net.opts["tag"]
+			var a_key := str(tg.get("a", "joey"))
+			var b_key := str(tg.get("b", "kaiba"))
+			var tc: Array = (st0.get("tag", {}) as Dictionary).get("counts", [[[40, 0], [40, 0]], [[40, 0], [40, 0]]])
+			var blank := func(c) -> Array:
+				var m: Array = []
+				m.resize(int(c[0]))
+				m.fill(0)
+				var x: Array = []
+				x.resize(int(c[1]))
+				x.fill(0)
+				return [m, x]
+			var nm := func(k: String) -> String: return str(Characters.get_char(k).get("name", k))
+			var coop := str(tg.get("mode", "vs")) == "coop"
+			ocg.my_seat = net.my_seat() if coop else 0
+			var mine_t: Array = [blank.call(tc[0][0]), blank.call(tc[0][1])]
+			mine_t[ocg.my_seat] = [Array(my_list), Array(my_extra)]
+			var their_t: Array = [blank.call(tc[1][0]), blank.call(tc[1][1])]
+			var k0: Array
+			var k1: Array
+			var n0: Array
+			var n1: Array
+			if coop:
+				k0 = [_me_key, _opp_key] if ocg.my_seat == 0 else [_opp_key, _me_key]
+				n0 = [me_name, opp_name] if ocg.my_seat == 0 else [opp_name, me_name]
+				k1 = [a_key, b_key]
+				n1 = [nm.call(a_key), nm.call(b_key)]
+			else:
+				var my_cpu := a_key if net.challenger else b_key
+				var their_cpu := b_key if net.challenger else a_key
+				k0 = [_me_key, my_cpu]
+				n0 = [me_name, nm.call(my_cpu)]
+				k1 = [_opp_key, their_cpu]
+				n1 = [opp_name, nm.call(their_cpu)]
+			ocg.prepare_guest_tag(mine_t, their_t, [n0, n1], first)
+			_tag = {"keys": [k0, k1], "names": [n0, n1]}
+		else:
+			ocg.prepare_guest(my_list, my_extra, int(counts[0]), int(counts[1]), me_name, opp_name, first)
 		lp = int((st0.get("lp", [lp, lp]) as Array)[0])
 		_start_lp = [lp, int((st0.get("lp", [lp, lp]) as Array)[1])]
 		if not ms.is_empty():
@@ -881,8 +990,17 @@ func _start_net(cfg: Dictionary) -> void:
 	hud.set_extra_button(state.players[ME].extra.size(), 0, false)
 	board.set_extra_count(ME, state.players[ME].extra.size(), 0)
 	board.set_extra_count(AI, state.players[AI].extra.size())
+	if not _tag.is_empty():
+		# (a Tag Duel: the corners start with each team's first duelist, whoever that is)
+		_me_key = str(_tag["keys"][ME][0])
+		_opp_key = str(_tag["keys"][AI][0])
+		opp = Characters.get_char(_opp_key)
+		opp_name = str(_tag["names"][AI][0])
+		hud.set_names(str(_tag["names"][ME][0]), opp_name)
+		hud.set_portraits(_me_key, _opp_key)
 	board.add_duelists(_me_key, _opp_key)
 	_go_live()
+	await _tag_seats()
 	_bring_spirit()
 	if not _autoplay:
 		board.intro_hold()
@@ -1246,28 +1364,32 @@ func _finish() -> void:
 			earned = Puzzles.mark(str(_puzzle["id"]))
 			Collection.last_reward = [["Puzzle solved", earned]] if earned > 0 else []
 	elif not _autoplay:
-		Profile.record_result(won, _vs_key)
+		# (0.99.0) A Tag Duel pays like a Free Duel against the rivals' first duelist. It is a team
+		# result: it does not go on your record against either of them, and there are no medals.
+		var tagd := not _tag.is_empty()
+		var rk := str(_tag["keys"][AI][0]) if tagd else _opp_key
+		Profile.record_result(won, "" if tagd else _vs_key)
 		var my_lp: int = state.players[ME].lp
 		var rinfo := {}
 		if Router.duel_config.has("stake"):
 			rinfo["stake"] = int(Router.duel_config["stake"])   # what they put on the line when they challenged you
-		earned = Collection.reward(won and not _surrendered, _ai_level, rinfo.merged({"opponent": _opp_key, "lp": my_lp,
+		earned = Collection.reward(won and not _surrendered, _ai_level, rinfo.merged({"opponent": rk, "lp": my_lp,
 			"flawless": my_lp >= int(_start_lp[ME]), "turns": state.turn,
-			"deck": str(DeckTiers.split(str(Router.duel_config.get("opponent_deck", Characters.get_char(_opp_key).get("deck", ""))))[0]), "rare": bool(Router.duel_config.get("rare", false))}))
+			"deck": str(DeckTiers.split(str(Router.duel_config.get("opponent_deck", Characters.get_char(rk).get("deck", ""))))[0]), "rare": bool(Router.duel_config.get("rare", false))}))
 		if won:
 			Router.duel_config.erase("stake")   # it changed hands: a rematch is not for the same card
 		# Free Duel: the medals this win earned against them (each pays once).
-		if won and not _surrendered and not Router.duel_config.has("return_to") and not Router.duel_config.get("story", false):
+		if won and not _surrendered and not tagd and not Router.duel_config.has("return_to") and not Router.duel_config.get("story", false):
 			earned += Collection.award_medals(_opp_key, {"low": _my_low, "my_turns": _my_turns, "my_start": int(_start_lp[ME]), "their_start": int(_start_lp[AI])})
 		# The duel of the day pays the first time it is won that day.
 		if won and not _surrendered and Router.duel_config.has("daily"):
 			earned += Knockout.daily_win(str(Router.duel_config["daily"]))
 		var g_lines := Goals.after_duel(won and not _surrendered and not tied, _ai_level, {"flawless": my_lp >= int(_start_lp[ME]),
-				"turbo": board.track != null, "opponent": _opp_key, "draw": tied}, _tally)
+				"turbo": board.track != null, "opponent": rk, "draw": tied}, _tally)
 		for line in g_lines:
 			earned += int(line[1])
 		Collection.last_reward.append_array(g_lines)
-		var got := Collection.note_result(_opp_key, won and not _surrendered)
+		var got := "" if tagd else Collection.note_result(_opp_key, won and not _surrendered)
 		if got != "":
 			Router.toast(Loc.t("Third win over %s: their deck is now in My Decks.") % str(Characters.get_char(_opp_key).get("short", _opp_key)))
 	Sfx.play("win" if won else "lose")
@@ -1747,7 +1869,7 @@ func _last_words(won: bool, tied: bool) -> void:
 		return
 	for p in ([ME, AI] if won else [AI, ME]):
 		var who := _speaker(p) if p == ME else _opp_key
-		var kind := "win" if (p == ME) == won else "lose"
+		var kind := _tag_kind("win" if (p == ME) == won else "lose")
 		var line := Characters.line(who, kind)
 		if line == "":
 			continue
@@ -1806,6 +1928,7 @@ func _outro_wait(secs: float) -> void:
 ## A duelist's last line of the duel (the bubble and the voice). Returns how long the voice takes.
 func _say_last(p: int, kind: String) -> float:
 	var who := _speaker(p) if p == ME else _opp_key
+	kind = _tag_kind(kind)
 	var line := Characters.line(who, kind)
 	if line == "":
 		return 0.0
@@ -1943,6 +2066,8 @@ func _talk(p: int, kind: String, chance := 1.0, min_gap := 2.5, card_id := 0, ab
 			hud.say(p, str(call[0]))
 			board.duelist_gesture(p, "ace")
 			return
+	if kind == "low":
+		kind = _tag_kind(kind)
 	var line := _opp_intro() if (p == AI and kind == "intro") else Characters.line(who, kind, about)
 	if line == "":
 		return
@@ -2590,6 +2715,9 @@ func _play_event(ev: Dictionary) -> void:
 				hud.react(p, "hurt")
 				if _decided:
 					pass
+				elif p == ME and not _tag.is_empty() and ev["lp"] <= 2000 and not _said_low_me:
+					_said_low_me = true
+					_talk(ME, "low", 1.0, 0.0)
 				elif p == AI and ev["lp"] <= 2000 and not _said_low:
 					_said_low = true
 					_talk(AI, "low", 1.0, 0.0)
