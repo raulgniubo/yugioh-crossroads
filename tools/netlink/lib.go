@@ -16,12 +16,12 @@ import (
 )
 
 // CrossroadsLinkStart starts the link with the same arguments the program takes, joined by
-// the unit separator (0x1f). Returns 0, or 1 when one is already running.
+// the unit separator (0x1f). Returns 0, or 2 when the arguments are wrong.
 //
 //export CrossroadsLinkStart
 func CrossroadsLinkStart(args *C.char) C.int {
 	if srv != nil || started.Load() {
-		return 1
+		stopAll()      // (a link from before that never stopped: this one takes its place)
 	}
 	libMode = true
 	a := strings.Split(C.GoString(args), "\x1f")
