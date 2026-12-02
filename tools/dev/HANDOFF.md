@@ -2846,3 +2846,7 @@ From the brother's 0.97.2 logs (Vulkan, then OpenGL, both Very Low): OpenGL ran 
   The Academy has about 12,800 nodes (9,640 MeshInstance3D under academy_builder.gd): the next
   candidate for phones. Duels and screen layers were measured (`--gfx-ab`, now also in duels):
   small gains, left as they are.
+
+- 0.97.3 (later the same day): battery tip under Frame rate on phones (BATTERY_TIP in settings_panel.gd, Spanish in es_strings.gd):
+  30 FPS keeps the phone cooler and the battery longer. Device.heat_level keeps Android's thermal status (-1 elsewhere);
+  PerfJournal's STATS line shows HOT_TOAST once a run when heat_level >= 2 and the frame rate is above 30.
