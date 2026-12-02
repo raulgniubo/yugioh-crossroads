@@ -1,0 +1,63 @@
+warning: refs/tags/v1.86.5 18a77c9c831f56fc4bb28242dc6dc6d5493ecd4d is not a commit!
+Note: switching to 'db392aed39630023f969e1961fcbced785d09358'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+go: downloading github.com/wlynxg/anet v0.0.5
+go: added github.com/wlynxg/anet v0.0.5
+go: downloading golang.org/x/exp v0.0.0-20250210185358-939b2ce775ac
+go: downloading go4.org/mem v0.0.0-20240501181205-ae6ca9944745
+go: downloading golang.org/x/sys v0.33.0
+go: downloading golang.org/x/net v0.40.0
+go: downloading github.com/tailscale/peercred v0.0.0-20250107143737-35a0c7bd7edc
+go: downloading golang.org/x/term v0.32.0
+go: downloading github.com/go-json-experiment/json v0.0.0-20250223041408-d3c622f1b874
+go: downloading github.com/gaissmai/bart v0.18.0
+go: downloading go4.org/netipx v0.0.0-20231129151722-fdeea329fbba
+go: downloading gvisor.dev/gvisor v0.0.0-20250205023644-9414b50a5633
+go: downloading github.com/tailscale/wireguard-go v0.0.0-20250716170648-1d0488a3d7da
+go: downloading golang.org/x/crypto v0.38.0
+go: downloading github.com/fxamacker/cbor/v2 v2.7.0
+go: downloading github.com/hdevalence/ed25519consensus v0.2.0
+go: downloading github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da
+go: downloading github.com/klauspost/compress v1.17.11
+go: downloading github.com/tailscale/goupnp v1.0.1-0.20210804011211-c64d0f06ea05
+go: downloading github.com/mdlayher/socket v0.5.0
+go: downloading golang.org/x/time v0.11.0
+go: downloading github.com/google/btree v1.1.2
+go: downloading github.com/x448/float16 v0.8.4
+go: downloading filippo.io/edwards25519 v1.1.0
+go: downloading github.com/miekg/dns v1.1.58
+go: downloading golang.org/x/sync v0.14.0
+go: downloading golang.org/x/text v0.25.0
+-rw-r--r-- 1 runner runner 21058176 Dec  2 23:04 /home/runner/work/yugioh-crossroads/yugioh-crossroads/tools/netlink/../../bin/libcrossroadslink.android.arm64.so
+total 33568
+drwxr-xr-x 3 runner runner     4096 Dec  2 23:05 .
+drwxr-xr-x 6 runner runner     4096 Dec  2 23:03 ..
+-rw-r--r-- 1 runner runner 21058176 Dec  2 23:04 libcrossroadslink.android.arm64.so
+-rwxr-xr-x 1 runner runner  1909184 Dec  2 23:05 libocgbridge.android.arm64.so
+-rwxr-xr-x 1 runner runner  2988456 Dec  2 23:03 libocgbridge.linux.x86_64.so
+-rw-r--r-- 1 runner runner  6449960 Dec  2 23:03 libocgbridge.macos.dylib
+-rw-r--r-- 1 runner runner      466 Dec  2 23:03 ocgbridge.gdextension
+-rw-r--r-- 1 runner runner       20 Dec  2 23:03 ocgbridge.gdextension.uid
+drwxr-xr-x 3 runner runner     4096 Dec  2 23:03 ocgbridge.ios.xcframework
+-rwxr-xr-x 1 runner runner  1936896 Dec  2 23:03 ocgbridge.windows.x86_64.dll
+bin/libocgbridge.android.arm64.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, for Android 24, built by NDK r30 (16248370), stripped
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [liblog.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+   134: 0000000000160924    56 FUNC    GLOBAL DEFAULT    13 ocg_bridge_init
