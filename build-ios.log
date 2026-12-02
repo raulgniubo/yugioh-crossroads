@@ -1,0 +1,61 @@
+Xcode 26.6
+Build version 17F113
+warning: refs/tags/v1.86.5 18a77c9c831f56fc4bb28242dc6dc6d5493ecd4d is not a commit!
+go: downloading github.com/wlynxg/anet v0.0.5
+go: added github.com/wlynxg/anet v0.0.5
+go: downloading golang.org/x/exp v0.0.0-20250210185358-939b2ce775ac
+go: downloading golang.org/x/sys v0.33.0
+go: downloading go4.org/mem v0.0.0-20240501181205-ae6ca9944745
+go: downloading golang.org/x/net v0.40.0
+go: downloading github.com/go-json-experiment/json v0.0.0-20250223041408-d3c622f1b874
+go: downloading golang.org/x/crypto v0.38.0
+go: downloading github.com/tailscale/peercred v0.0.0-20250107143737-35a0c7bd7edc
+go: downloading golang.org/x/term v0.32.0
+go: downloading go4.org/netipx v0.0.0-20231129151722-fdeea329fbba
+go: downloading gvisor.dev/gvisor v0.0.0-20250205023644-9414b50a5633
+go: downloading github.com/gaissmai/bart v0.18.0
+go: downloading github.com/prometheus-community/pro-bing v0.4.0
+go: downloading github.com/tailscale/wireguard-go v0.0.0-20250716170648-1d0488a3d7da
+go: downloading github.com/fxamacker/cbor/v2 v2.7.0
+go: downloading github.com/hdevalence/ed25519consensus v0.2.0
+go: downloading github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da
+go: downloading github.com/klauspost/compress v1.17.11
+go: downloading github.com/tailscale/goupnp v1.0.1-0.20210804011211-c64d0f06ea05
+go: downloading github.com/google/uuid v1.6.0
+go: downloading golang.org/x/sync v0.14.0
+go: downloading github.com/google/btree v1.1.2
+go: downloading golang.org/x/time v0.11.0
+go: downloading golang.org/x/text v0.25.0
+go: downloading filippo.io/edwards25519 v1.1.0
+go: downloading github.com/miekg/dns v1.1.58
+go: downloading github.com/x448/float16 v0.8.4
+-rw-r--r--  1 runner  staff  50155136 Dec  2 23:04 /Users/runner/work/yugioh-crossroads/yugioh-crossroads/tools/netlink/../../native/build/libcrossroadslink.ios.a
+xcframework successfully written out to: /Users/runner/work/yugioh-crossroads/yugioh-crossroads/bin/ocgbridge.ios.xcframework
+total 67104
+drwxr-xr-x  10 runner  staff       320 Dec  2 23:05 .
+drwxr-xr-x  15 runner  staff       480 Dec  2 23:03 ..
+-rw-r--r--   1 runner  staff  21058176 Dec  2 23:03 libcrossroadslink.android.arm64.so
+-rwxr-xr-x   1 runner  staff   1905624 Dec  2 23:03 libocgbridge.android.arm64.so
+-rwxr-xr-x   1 runner  staff   2988456 Dec  2 23:03 libocgbridge.linux.x86_64.so
+-rw-r--r--   1 runner  staff   6449960 Dec  2 23:03 libocgbridge.macos.dylib
+-rw-r--r--   1 runner  staff       466 Dec  2 23:03 ocgbridge.gdextension
+-rw-r--r--   1 runner  staff        20 Dec  2 23:03 ocgbridge.gdextension.uid
+drwxr-xr-x   4 runner  staff       128 Dec  2 23:05 ocgbridge.ios.xcframework
+-rwxr-xr-x   1 runner  staff   1936896 Dec  2 23:03 ocgbridge.windows.x86_64.dll
+0000000000905ed4 T _CrossroadsLinkStart
+0000000000905f3c T _CrossroadsLinkStop
+Info.plist
+ios-arm64
+
+bin/ocgbridge.ios.xcframework/ios-arm64:
+libocgbridge.ios.dylib
+00000000001000ec T _ocg_bridge_init
+native/build/libocgbridge.ios.dylib:
+	@rpath/libocgbridge.ios.framework/libocgbridge.ios (compatibility version 0.0.0, current version 0.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/Security.framework/Security (compatibility version 1.0.0, current version 61901.120.67)
+	/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration (compatibility version 1.0.0, current version 1405.120.5)
+	/System/Library/Frameworks/Network.framework/Network (compatibility version 1.0.0, current version 5812.122.1)
+	/usr/lib/libresolv.9.dylib (compatibility version 1.0.0, current version 1.0.0)
+	/usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2100.43.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
