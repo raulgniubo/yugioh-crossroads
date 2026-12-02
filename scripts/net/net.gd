@@ -34,6 +34,7 @@ var link_state := "off"              # off, starting, running, needs_key, error
 var link_error := ""
 var link_why := ""                   # "", offline, expired, bad_key
 var link_pid := -1
+var _link_native := false              # (0.98.2) the link runs inside the game (iOS, Android): no process
 var self_ip := ""
 var self_addrs := 0                  # how many ways in this copy found (more: an easier connection to host from)
 var tailnet := ""
@@ -334,8 +335,9 @@ func _listen(port: int) -> bool:
 func link_start() -> void:
 	if local or link_pid > 0:
 		return
-	if Device.real_mobile():
-		# (0.96.0) A phone or a tablet cannot start another program: online is on computers for now.
+	if Device.real_mobile() and not online_here():
+		# A phone or a tablet cannot start another program; from 0.98.2 the link is inside the game
+		# (the native bridge), and a copy without it stays off.
 		link_state = "off"
 		return
 	var g := group()
@@ -344,8 +346,8 @@ func link_start() -> void:
 		changed.emit()
 		return
 	_make_id()
-	var path := _link_path()
-	if path == "":
+	var path := "" if Device.real_mobile() else _link_path()
+	if path == "" and not Device.real_mobile():
 		link_state = "error"
 		link_error = Loc.t("Online duels are not part of this copy of the game.")
 		changed.emit()
@@ -367,8 +369,16 @@ func link_start() -> void:
 	if kf:
 		kf.store_string(str(g["key"]))
 		kf.close()
-	link_pid = OS.create_process(path, ["-dir", gdir, "-ctl", str(_ctl), "-dial", str(_dial), "-game", str(game_port),
-		"-hostname", me_id, "-token", _token, "-keyfile", keyfile, "-idle", str(LINK_IDLE)], false)
+	var largs := ["-dir", gdir, "-ctl", str(_ctl), "-dial", str(_dial), "-game", str(game_port),
+		"-hostname", me_id, "-token", _token, "-keyfile", keyfile, "-idle", str(LINK_IDLE)]
+	_link_native = Device.real_mobile()
+	if _link_native:
+		# (0.98.2) Inside the game: the bridge starts it with the same arguments.
+		var r: PackedByteArray = ClassDB.class_call_static("OcgBridge", "op", 900, "\u001f".join(largs).to_utf8_buffer(), "\u001f".join(largs).to_utf8_buffer().size())
+		link_pid = 1 if (r.size() > 0 and r[0] == 0) else -1
+		print("NET link (inside the game): ", r[0] if r.size() > 0 else -1)
+	else:
+		link_pid = OS.create_process(path, largs, false)
 	if link_pid <= 0:
 		link_pid = -1
 		link_state = "error"
@@ -382,7 +392,10 @@ func link_start() -> void:
 
 
 func link_stop() -> void:
-	if link_pid > 0:
+	if link_pid > 0 and _link_native:
+		ClassDB.class_call_static("OcgBridge", "op", 901, PackedByteArray(), 0)
+		link_pid = -1
+	elif link_pid > 0:
 		_http("/quit", func(_r): pass)
 		OS.kill(link_pid)
 		link_pid = -1
@@ -392,6 +405,20 @@ func link_stop() -> void:
 	members.clear()
 	if not local:
 		link_state = "off"
+
+
+## (0.98.2) Online works on this device: always on a computer; on a phone or a tablet when this copy
+## carries the link inside it.
+static var _here := -1
+static func online_here() -> bool:
+	if not Device.real_mobile():
+		return true
+	if _here < 0:
+		_here = 0
+		if ClassDB.class_exists("OcgBridge"):
+			var r: PackedByteArray = ClassDB.class_call_static("OcgBridge", "op", 902, PackedByteArray(), 0)
+			_here = 1 if (r.size() > 0 and r[0] == 1) else 0
+	return _here == 1
 
 
 func link_restart() -> void:
@@ -422,7 +449,7 @@ func _poll_status() -> void:
 		if v == null:
 			if link_state == "starting" and Time.get_ticks_msec() - _last_status < 30000:
 				return
-			if link_pid > 0 and not OS.is_process_running(link_pid):
+			if link_pid > 0 and not _link_native and not OS.is_process_running(link_pid):
 				link_pid = -1
 				link_state = "error"
 				link_error = Loc.t("Crossroads Link stopped.")
@@ -1301,7 +1328,7 @@ func _near_tick(now: int) -> void:
 			var was := near_code
 			_near_find_address()
 			if near_code != was:
-				changed.emit()      # (joined the other phone's hotspot a moment ago: a new code)
+				changed.emit()      # (joined the other device's hotspot a moment ago: a new code)
 		var say := JSON.stringify({"g": "xroads", "id": me_id, "name": Profile.duelist_name, "tcp": game_port,
 			"v": str(ProjectSettings.get_setting("application/config/version", ""))}).to_utf8_buffer()
 		for t in _near_targets:
@@ -1335,7 +1362,7 @@ func _near_tick(now: int) -> void:
 func nearby_dial(code: String) -> String:
 	code = code.strip_edges().replace(",", ".").replace(" ", "")
 	if code == "":
-		return "Type the code shown on the other phone."
+		return "Type the code shown on the other device."
 	var port := NEAR_TCP
 	if ":" in code:
 		port = int(code.get_slice(":", 1))
@@ -1350,7 +1377,7 @@ func nearby_dial(code: String) -> String:
 	else:
 		return "That code does not look right: it is two numbers with a dot between them, like 43.12."
 	if ip == near_ip and port == game_port:
-		return "That is this phone's own code. Type the one shown on the other phone."
+		return "That is this phone's own code. Type the one shown on the other device."
 	var c := NetConn.dial(ip, port)
 	_adopt(c)
 	StartLog.say("nearby: calling the code %s (%s:%d)" % [code, ip, port])

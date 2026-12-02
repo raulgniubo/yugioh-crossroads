@@ -809,7 +809,7 @@ func _debug_args() -> void:
 				# --open=online[:wizard:N | :renew | :help | :qr | :groups | :challenge | :card | :waiting]
 				# (--open=local: Multiplayer's Local screen; online on a phone is Local, as before)
 				var parts := what.split(":")
-				menu._open_multiplayer(what.begins_with("local") or Device.mobile())
+				menu._open_multiplayer(what.begins_with("local") or (Device.mobile() and not Net.online_here()))
 				await get_tree().create_timer(0.8).timeout
 				var scr: Node = menu.find_children("*", "OnlineScreen", true, false)[0]
 				var sub := parts[1] if parts.size() > 1 else ""

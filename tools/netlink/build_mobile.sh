@@ -21,7 +21,7 @@ for what in "$@"; do
 		NDK=${ANDROID_NDK_ROOT:?set ANDROID_NDK_ROOT}
 		CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang \
 		CGO_ENABLED=1 GOOS=android GOARCH=arm64 go build -tags xroadslib -buildmode=c-shared -trimpath \
-			-ldflags "-s -w -extldflags=-Wl,-z,max-page-size=16384" \
+			-ldflags "-s -w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" \
 			-o $ROOT/bin/libcrossroadslink.android.arm64.so ./cmd/crossroads-link
 		rm -f $ROOT/bin/libcrossroadslink.android.arm64.h
 		ls -la $ROOT/bin/libcrossroadslink.android.arm64.so

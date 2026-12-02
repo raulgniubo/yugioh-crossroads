@@ -1454,9 +1454,9 @@ func _on_online() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 26)
 	v.add_child(h)
-	var phone := Device.real_mobile() or Device.mobile()
+	var phone := (Device.real_mobile() or Device.mobile()) and not Net.online_here()
 	for way in [["LOCAL", "Two players side by side: same Wi-Fi, or one phone's hotspot. No internet required.", Color("2de2e6"), true],
-			["ONLINE", "Your Duel Group, over the internet, each from their own computer." if not phone else "On computers for now. It comes to phones and tablets later.", UITheme.GOLD, not phone]]:
+			["ONLINE", "Your Duel Group, over the internet, from anywhere: computers, phones and tablets." if not phone else "This copy of the game cannot go online. Install the newest version.", UITheme.GOLD, not phone]]:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(520, 260)
 		var base_c := Color(0.03, 0.05, 0.11)

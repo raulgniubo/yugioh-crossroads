@@ -13518,6 +13518,15 @@ func _test_096() -> void:
 	await _weld_check()
 	# ---- online stays on computers
 	check(Device.real_mobile() == false, "(online test: on a computer the online screen opens as before)")
+	# ---- (0.98.2) online on every device: the link is a program on computers, inside the game on phones
+	check(Net.online_here(), "a computer can always go online")
+	var oh_ok := true
+	for t in ["NOTHING TO INSTALL", "Your Duel Group, over the internet, from anywhere: computers, phones and tablets.", "This copy of the game cannot go online. Install the newest version."]:
+		oh_ok = oh_ok and EsStrings.ES.has(t)
+	check(oh_ok, "the online help for phones has its Spanish")
+	if ClassDB.class_exists("OcgBridge"):
+		var lh: PackedByteArray = ClassDB.class_call_static("OcgBridge", "op", 902, PackedByteArray(), 0)
+		check(lh.size() == 1 and lh[0] == 0, "a computer's engine bridge carries no link inside (its link is the program)")
 	# ---- (0.97.9) Multiplayer picker: you can go back to your own duelist after trying another
 	Engine.set_meta("dev_pretend", "tablet")
 	var keep_ml: int = Settings.mobile_level
