@@ -1930,6 +1930,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if (key and key.pressed and not key.echo and key.keycode in [KEY_Q, KEY_E]) \
 			or (pad and pad.pressed and Pad.b(pad) in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]):
 		get_viewport().set_input_as_handled()
+		if _t < 1.0:
+			return      # (0.98.3: a key still on its way from the screen before, or the iPad's, opened it on Duel Monsters instead of All)
+		StartLog.say("free duel: era tab stepped by a %s" % ("key" if key else "controller"))
 		_step_era(-1 if (key and key.keycode == KEY_Q) or (pad and Pad.b(pad) == JOY_BUTTON_LEFT_SHOULDER) else 1)
 		return
 	# Tab / Y: choose for the other side.

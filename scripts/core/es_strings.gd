@@ -9817,4 +9817,10 @@ const ES := {
 	"The group uses a Tailscale account made only for the game, separate from your other accounts. Only people with the invite code can join, and the game only uses it for duels. Crossroads Link (the game's connection) closes when the game does.": "El grupo usa una cuenta de Tailscale hecha solo para el juego, aparte de tus otras cuentas. Solo entra quien tenga el código de invitación, y el juego la usa solo para duelos. Crossroads Link (la conexión del juego) se cierra cuando se cierra el juego.",
 	"Your Duel Group, over the internet, from anywhere: computers, phones and tablets.": "Tu Grupo de Duelo, por internet, desde donde sea: computadoras, teléfonos y tablets.",
 	"This copy of the game cannot go online. Install the newest version.": "Esta copia del juego no puede conectarse online. Instala la versión más nueva.",
+	"Tap a card to read it on the left (the wheel moves its text). The button under a lit one summons it.": "Toca una carta para leerla a la izquierda (la rueda mueve su texto). El botón debajo de una iluminada la invoca.",
+	"Pick at random: the cards are face down": "Escoge al azar: las cartas están boca abajo",
+	"Pick %d at random: the cards are face down": "Escoge %d al azar: las cartas están boca abajo",
+	"The effect says the pick is random: you choose without seeing which card is which.": "El efecto dice que se escoge al azar: escoges sin ver cuál es cuál.",
+	"Take it back": "Quitarla",
+	"Choose it": "Escogerla",
 }

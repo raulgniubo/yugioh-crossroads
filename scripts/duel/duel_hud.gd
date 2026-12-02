@@ -379,6 +379,11 @@ func show_piles(p: int) -> void:
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.mouse_filter = Control.MOUSE_FILTER_STOP
 			tr.mouse_entered.connect(func(): inspect(inst, secret))
+			# (0.98.3) A tap (a finger has no hover) reads the card on the left; it never plays it.
+			tr.gui_input.connect(func(e):
+				if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or Device.own_touch(e):
+					inspect(inst, secret)
+					_mark_read(tr))
 			if k != 2 and usable.has(inst.uid):
 				# (it can use its effect from here: lit, with a button, and a click on it does it)
 				var cell := VBoxContainer.new()
@@ -394,10 +399,7 @@ func show_piles(p: int) -> void:
 				go.pressed.connect(func(): pile_chosen.emit(inst))
 				go.mouse_entered.connect(func(): inspect(inst, false))
 				cell.add_child(go)
-				tr.gui_input.connect(func(e):
-					if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-						pile_chosen.emit(inst))
-				tr.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				# (0.98.3: a click on the card used to activate it; now only ACTIVATE does)
 				row.add_child(cell)
 				continue
 			row.add_child(tr)
@@ -664,6 +666,11 @@ func _draw_pill() -> void:
 # ------------------------------------------------------------------ Turbo Duel: Speed Counters
 
 func _process(delta: float) -> void:
+	# (0.98.3) The pause screen is drawn over everything; it must also be the one that gets the
+	# clicks. A question that came up after it (Lumen asking to use her effect) was added later and
+	# took the clicks through it (Godot hands a click to the last one added, whatever is drawn on top).
+	if _overlay != null and is_instance_valid(_overlay) and _overlay.get_index() != get_child_count() - 1:
+		move_child(_overlay, -1)
 	_pill_t += delta
 	_pill_pop = maxf(0.0, _pill_pop - delta * 4.0)
 	if _pill and _pill.is_visible_in_tree():
@@ -893,7 +900,7 @@ func show_extra(options: Array) -> void:
 	ex.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ex.custom_minimum_size = Vector2(700, 0)
 	v.add_child(ex)
-	v.add_child(UITheme.label("Point at a card to read it on the left (the wheel moves its text). Click a lit one to summon it.", 16, Color("ffd23a", 0.85)))
+	v.add_child(UITheme.label("Tap a card to read it on the left (the wheel moves its text). The button under a lit one summons it.", 16, Color("ffd23a", 0.85)))
 	# (0.72.2: a grid that wraps, the ones you can summon first. One long row ran off both sides of
 	# the screen with a full Extra Deck of 15 and could not be scrolled.)
 	var list: Array = options.duplicate()
@@ -920,14 +927,16 @@ func show_extra(options: Array) -> void:
 		tr.modulate = Color.WHITE if o[2] else Color(0.55, 0.55, 0.6)
 		tr.mouse_filter = Control.MOUSE_FILTER_STOP
 		tr.mouse_entered.connect(func(): inspect(inst))
-		if o[2]:
-			# the card itself is the button too
-			tr.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			tr.gui_input.connect(func(e):
-				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-					hide_extra()
-					extra_chosen.emit(inst))
+		# (0.98.3) A tap reads the card (and marks it); only the button under it summons. Before, a
+		# tap summoned at once, and on an iPad (no pointer to rest on it) a card could not be read first.
+		tr.gui_input.connect(func(e):
+			if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or Device.own_touch(e):
+				inspect(inst)
+				_mark_read(tr))
 		col.add_child(tr)
+		if str(o[1]) == "":
+			row.add_child(col)
+			continue      # (0.98.3: looking only, while something else is being decided)
 		var b := Button.new()
 		b.text = o[1]
 		b.disabled = not o[2]
@@ -975,6 +984,26 @@ func show_extra(options: Array) -> void:
 
 
 var _inspect_z := 0
+var _read_mark: Control = null
+
+
+## (0.98.3) The card being read in a list gets a bright frame (one at a time).
+func _mark_read(tr: Control) -> void:
+	if _read_mark != null and is_instance_valid(_read_mark):
+		_read_mark.queue_free()
+	var rim := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = Color("7fd8ff")
+	sb.set_border_width_all(4)
+	sb.set_corner_radius_all(8)
+	sb.set_expand_margin_all(4)
+	rim.add_theme_stylebox_override("panel", sb)
+	rim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.add_child(rim)
+	_read_mark = rim
+	Sfx.play("card", -14.0, 1.3)
 
 func hide_extra() -> void:
 	if _extra_panel:

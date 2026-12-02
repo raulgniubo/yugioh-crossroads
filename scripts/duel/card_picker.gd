@@ -1,12 +1,15 @@
 class_name CardPicker
 extends PanelContainer
-## One box to choose cards in. Tap a card to choose it, tap it again to take it back, then
-## Confirm. It is used for every pick that is not made on the table itself: cards in your hand,
-## your Deck, a Graveyard, the Extra Deck, or a mix of places (Tributes for a Ritual, materials).
+## One box to choose cards in. Tap a card to choose it (and read it on the left), tap it again to
+## take it back, then Confirm. It is used for every pick that is not made on the table itself: cards
+## in your hand, your Deck, a Graveyard, the Extra Deck, or a mix of places (Tributes for a Ritual,
+## materials).
 ##
-## With one card to choose, a second tap on the chosen card confirms it.
-## "live" picks (materials the rules check one at a time) answer on every tap and the box stays
-## open in between, so it reads as one pick and not as a row of pop-ups.
+## (0.98.3) A tap never sends anything by itself: it chooses and shows the card, and the buttons
+## below do the rest (a second tap on the one chosen card used to confirm it; on an iPad there was
+## no other way to read a card first).
+## "live" picks (materials the rules check one at a time): a tap marks the card and shows it, and
+## "Choose it" (or "Take it back") under the list sends it; the box stays open in between.
 
 signal done(result)      # an Array of cards; in a live pick the card tapped or "finish"; null = cancelled
 
@@ -28,6 +31,8 @@ var _count: Label
 var _count_box: PanelContainer
 var _info: Label
 var _ok: Button
+var _act: Button             # (live picks) sends the marked card
+var _pend = null             # (live picks) the card tapped, not sent yet
 var _bar: Button
 var _closed := false
 var _frozen := false
@@ -42,6 +47,7 @@ func open(h, text: String, list: Array, opts: Dictionary, animate := true) -> vo
 	hi = int(o.get("max", 1))
 	live = bool(o.get("live", false))
 	chosen = (o.get("chosen", []) as Array).duplicate() if live else []
+	_pend = null
 	_closed = false
 	_frozen = false
 	_tiles.clear()
@@ -206,6 +212,18 @@ func open(h, text: String, list: Array, opts: Dictionary, animate := true) -> vo
 		no.custom_minimum_size = Vector2(200, 54)
 		no.pressed.connect(func(): _finish(null))
 		foot.add_child(no)
+	if live:
+		_act = Button.new()
+		_act.custom_minimum_size = Vector2(300, 54)
+		_act.add_theme_font_size_override("font_size", 24)
+		_act.add_theme_stylebox_override("normal", UITheme.button_box(Color(TINT, 0.3), TINT, 14))
+		_act.add_theme_stylebox_override("hover", UITheme.button_box(Color(TINT, 0.55), Color.WHITE, 14))
+		_act.add_theme_stylebox_override("disabled", UITheme.button_box(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.14), 14))
+		_act.pressed.connect(func():
+			if _pend != null:
+				Sfx.play("card", -8.0, 1.2 if not chosen.has(_pend) else 0.9)
+				_finish(_pend))
+		foot.add_child(_act)
 	_ok = Button.new()
 	_ok.text = str(o.get("confirm", Loc.t("Confirm")))
 	_ok.custom_minimum_size = Vector2(300, 54)
@@ -266,16 +284,15 @@ func _valid() -> bool:
 func _tap(c) -> void:
 	if _closed or _frozen:
 		return
+	if hud != null:
+		hud.inspect(c, (o.get("hidden", []) as Array).has(c))      # (a finger has no hover: the tap shows it)
 	if live:
-		Sfx.play("card", -8.0, 1.2 if not chosen.has(c) else 0.9)
-		_finish(c)
+		# Marked and shown; "Choose it" / "Take it back" below sends it.
+		_pend = null if _pend == c else c
+		Sfx.play("card", -12.0, 1.3)
+		_refresh()
 		return
 	if chosen.has(c):
-		if hi == 1 and _valid():
-			# One card to choose: a second tap on it is the answer.
-			Sfx.play("click", -6.0, 1.1)
-			_finish(chosen.duplicate())
-			return
 		chosen.erase(c)
 		Sfx.play("card", -10.0, 0.9)
 	elif hi <= 1:
@@ -313,7 +330,7 @@ func _place(c) -> void:
 	if t == null or not is_instance_valid(t["pic"]):
 		return
 	var pic: TextureRect = t["pic"]
-	var picked := chosen.has(c)
+	var picked: bool = chosen.has(c) or (live and _pend == c)
 	var y := 18.0 - (14.0 if picked else 0.0) - (5.0 if t["hover"] else 0.0)
 	var old: Tween = pic.get_meta("tw") if pic.has_meta("tw") else null
 	if old and old.is_valid():
@@ -332,7 +349,12 @@ func _refresh() -> void:
 		if t == null:
 			continue
 		var picked := chosen.has(c)
-		(t["rim"] as Panel).visible = picked
+		var marked: bool = live and _pend == c
+		(t["rim"] as Panel).visible = picked or marked
+		var rsb := (t["rim"] as Panel).get_theme_stylebox("panel") as StyleBoxFlat
+		if rsb != null:
+			rsb.border_color = TINT.lightened(0.2) if marked else CHOSEN.lightened(0.2)
+			rsb.shadow_color = Color(TINT if marked else CHOSEN, 0.6)
 		(t["badge"] as Control).visible = picked
 		(t["num"] as Label).text = str(chosen.find(c) + 1) if (hi > 1 or live) else "✓"
 		(t["pic"] as TextureRect).self_modulate = Color(0.55, 0.6, 0.7) if (full and not picked) else Color.WHITE
@@ -347,6 +369,10 @@ func _refresh() -> void:
 	if info is Callable and (info as Callable).is_valid():
 		_info.text = str((info as Callable).call(chosen))
 		_info.visible = _info.text != ""
+	if _act != null and is_instance_valid(_act):
+		_act.visible = live
+		_act.disabled = _pend == null
+		_act.text = Loc.t("Take it back") if (_pend != null and chosen.has(_pend)) else Loc.t("Choose it")
 	var ok := _valid()
 	if _ok.disabled == ok and ok:
 		# It just became possible: the button says so.

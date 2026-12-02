@@ -391,7 +391,25 @@ func _replay_answer(m: Dictionary):
 
 ## The opponent's answer. From Normal up it thinks in the engine (on its own thread, so the
 ## screen keeps moving): it tries its options on copies of the duel and takes the best.
+## (0.98.3) The select hint the card scripts give a blind pick ("your opponent randomly picks"): the
+## cards are shown face down in a shuffled order, and the CPU picks at random (native/custom/utility.lua).
+const BLIND_PICK := 0x7fff0001
+
+
+func _blind_cpu(m: Dictionary):
+	if int(m["t"]) != 15 or int(d.hints.get(AI, 0)) != BLIND_PICK:
+		return null
+	d.hints.erase(AI)
+	var idx: Array = range((m["cards"] as Array).size())
+	idx.shuffle()
+	return OcgDuel.pick(idx.slice(0, maxi(1, int(m["min"]))))
+
+
 func _cpu_answer(m: Dictionary) -> PackedByteArray:
+	var blind = _blind_cpu(m)
+	if blind != null:
+		await s._ai_wait(0.6)
+		return blind
 	if s.state.turn != _turn_seen:
 		_turn_seen = s.state.turn
 		_turn_think = 0
@@ -691,6 +709,23 @@ func _ask_cards(m: Dictionary, tribute := false):
 	var lo := int(m["min"])
 	var hi := mini(int(m["max"]), cards.size())
 	var can_cancel := int(m["cancel"]) != 0
+	if int(d.hints.get(ME, 0)) == BLIND_PICK:
+		# (0.98.3) "Your opponent randomly picks": the cards face down, in a shuffled order.
+		d.hints.erase(ME)
+		var shown: Array = cards.duplicate()
+		shown.shuffle()
+		var bres = await s.hud.ask_cards(Loc.t("Pick at random: the cards are face down") if hi <= 1 else Loc.t("Pick %d at random: the cards are face down") % hi, shown,
+				{"min": lo, "max": hi, "hidden": shown.duplicate(), "why": Loc.t("The effect says the pick is random: you choose without seeing which card is which.")})
+		var bidx: Array = []
+		if bres is Array:
+			for c in bres:
+				bidx.append(cards.find(c))
+		while bidx.size() < lo:
+			for i in cards.size():
+				if not bidx.has(i):
+					bidx.append(i)
+					break
+		return OcgDuel.pick(bidx)
 	var text := _hint_text(ME, OcgCore.sys(500) if tribute else OcgCore.sys(560))
 	if tribute:
 		# (said plainly, with the number when there is one)
@@ -757,6 +792,7 @@ func _ask_cards(m: Dictionary, tribute := false):
 
 
 var _live := false
+var _backing := false      # (0.98.3) Cancel pressed with materials chosen: they are being taken back
 
 func _live_end() -> void:
 	_live = false
@@ -785,6 +821,17 @@ func _ask_unselect(m: Dictionary):
 	var can_cancel := int(m["cancel"]) != 0
 	if cards.is_empty() and chosen.is_empty():
 		return OcgDuel.i32(-1)
+	if _backing:
+		# (0.98.3) Backing out of a Summon you had started (its materials): the chosen ones go back one
+		# by one, and once none is left the Summon is called off, as long as the rules allow it there.
+		if not chosen.is_empty():
+			return OcgDuel.pick_one(cards.size() + chosen.size() - 1)
+		_backing = false
+		if can_cancel:
+			_live_end()
+			return OcgDuel.i32(-1)
+	# Something chosen already: Cancel takes it all back (the engine only offers it before the first).
+	var backable := not chosen.is_empty()
 	var all_field: bool = not s._human_test or _auto_board
 	for c in cards + chosen:
 		if not _on_field(c):
@@ -808,11 +855,14 @@ func _ask_unselect(m: Dictionary):
 	_live = true
 	if all_field:
 		s.hud.close_cards()
-		got = await _pick_live_on_board(cards, chosen, text, finish, can_cancel)
+		got = await _pick_live_on_board(cards, chosen, text, finish, can_cancel, backable)
 	else:
 		var labels := _labels(cards + chosen)
 		got = await s.hud.ask_cards(text, cards, {"live": true, "chosen": chosen, "finish": finish,
-				"cancel": Loc.t("Cancel") if (can_cancel and not finish) else "", "hidden": _hidden(cards), "labels": labels})
+				"cancel": Loc.t("Cancel") if ((can_cancel and not finish) or backable) else "", "hidden": _hidden(cards), "labels": labels})
+	if got == null and backable and not (can_cancel and not finish):
+		_backing = true
+		return OcgDuel.pick_one(cards.size() + chosen.size() - 1)
 	if got == null or (got is String):
 		return OcgDuel.i32(-1) if (finish or can_cancel) else OcgDuel.pick_one(0)
 	var gi := cards.find(got)
@@ -1308,6 +1358,7 @@ func on_board_card_clicked(card) -> void:
 	if inst == null:
 		return
 	if not pick.is_empty():
+		hud.inspect(inst, _hidden([inst]).has(inst))      # (0.98.3: a tap shows the card too)
 		if (pick["cands"] as Array).has(inst):
 			(pick["sig"] as Callable).call(inst)
 		return
@@ -1598,6 +1649,13 @@ func on_phase_button(action: String) -> void:
 
 func on_extra_pressed() -> void:
 	if not active():
+		# (0.98.3) Not your moment to Summon (a pick is open, or it is their turn): the Extra Deck is
+		# still yours to look through, read only.
+		var look: Array = []
+		for x in s.state.players[ME].extra:
+			look.append([x, "", false])
+		if not look.is_empty():
+			s.hud.show_extra(look)
 		return
 	want = {}
 	var opts: Array = []
@@ -1681,13 +1739,33 @@ func cancel() -> bool:
 signal _picked(card)
 
 func _pick_on_board(cards: Array, text: String, can_cancel: bool, word := "SELECT"):
-	pick = {"cands": cards, "cancel": can_cancel, "sig": func(c): _picked.emit(c)}
-	s.board.show_picks(cards, [], word)
-	s.hud.show_prompt(text, false, "", "Cancel" if can_cancel else "")
-	_auto(func(): _picked.emit(null if (can_cancel and randf() < 0.15) else cards.pick_random()))
-	var got = await _picked
-	while got is String:      # (a stray Confirm: there is nothing to confirm here)
+	# (0.98.3) A tap chooses the card and shows it on the left; Confirm sends it (tapping another
+	# changes the choice). Before, the first tap was the answer: on an iPad a card could not be read first.
+	pick = {"cands": cards, "cancel": can_cancel, "many": true, "sig": func(c): _picked.emit(c)}
+	var sel = null
+	var got = null
+	while true:
+		s.board.show_picks(cards, [sel] if sel != null else [], word, "CHOSEN")
+		s.hud.show_prompt(text, true, "Confirm", "Cancel" if can_cancel else "", sel != null)
+		_auto_steps += 1
+		var step := _auto_steps
+		_auto(func():
+			if step != _auto_steps or pick.is_empty():
+				return
+			_picked.emit("ok" if sel != null else (null if (can_cancel and randf() < 0.15) else cards.pick_random())))
 		got = await _picked
+		if got == null:
+			break
+		if got is String:
+			if sel != null:
+				got = sel
+				break
+			Sfx.play("error", -10.0)
+			continue
+		sel = null if got == sel else got
+		if sel != null:
+			s.hud.inspect(sel, _hidden([sel]).has(sel))
+		Sfx.play("card", -10.0, 1.2)
 	pick = {}
 	s.board.clear_picks()
 	s.hud.hide_prompt()
@@ -1748,11 +1826,11 @@ func _pick_many_on_board(cards: Array, text: String, count: Array, valid: Callab
 ## One step of a pick the engine checks card by card, on the table: the cards that may be added
 ## and the ones already in (tap one of those to take it back). Returns the card tapped,
 ## "ok" for Confirm, or null for a cancel.
-func _pick_live_on_board(cards: Array, chosen: Array, text: String, finish: bool, can_cancel: bool):
+func _pick_live_on_board(cards: Array, chosen: Array, text: String, finish: bool, can_cancel: bool, backable := false):
 	var all: Array = cards + chosen
-	pick = {"cands": all, "cancel": can_cancel or finish, "sig": func(c): _picked.emit(c)}
+	pick = {"cands": all, "cancel": can_cancel or finish or backable, "sig": func(c): _picked.emit(c)}
 	s.board.show_picks(all, chosen, "SELECT", "CHOSEN")
-	s.hud.show_prompt("%s   ·   %s" % [text, Loc.t("%d chosen") % chosen.size()], true, "Confirm", "Cancel" if (can_cancel and not finish) else "", finish)
+	s.hud.show_prompt("%s   ·   %s" % [text, Loc.t("%d chosen") % chosen.size()], true, "Confirm", "Cancel" if ((can_cancel and not finish) or backable) else "", finish)
 	_auto(func(): _picked.emit("ok" if (finish and (randf() < 0.5 or cards.is_empty())) else (all.pick_random() if not cards.is_empty() or finish else null)))
 	var got = await _picked
 	while got is String and not finish:

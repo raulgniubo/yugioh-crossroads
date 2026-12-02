@@ -2955,3 +2955,12 @@ Not done: Bluetooth (needs native code on both systems: an Android plugin and Co
 - native/bridge.cpp: op 900 start (args joined by 0x1f), 901 stop, 902 "is it here". Android dlopens the Go library (a [dependencies] entry in bin/ocgbridge.gdextension packs it into the APK); iOS calls it directly (XROADS_LINK_STATIC).
 - net.gd: `online_here()`; on a phone `link_start` uses the bridge (`_link_native`, link_pid 1), `link_stop` op 901. The Multiplayer chooser enables ONLINE on phones that carry it. Help rewritten (joining, making a group from any device, nothing to install, the room, phone tips) with Spanish.
 - Not tested on a real phone here (no device). Desktop unchanged (the program; its netbin binaries were not rebuilt: lib-mode changes do nothing there).
+
+## 0.98.3: tap to read, never to act; backing out of a Summon; blind random picks
+- CardPicker: a tap chooses and shows the card (hud.inspect); only Confirm sends (the second-tap-confirms is gone). Live picks (materials one at a time): a tap marks the card (_pend, blue rim) and "Choose it" / "Take it back" sends it.
+- Extra Deck tray and pile viewer (Graveyard...): a tap reads the card and frames it (`_mark_read`); only the button under it summons / activates. The Extra Deck opens read only when it is not your moment (a pick open, their turn).
+- Single picks on the table (`_pick_on_board`): tap chooses (and shows), Confirm sends, another tap changes it. Any table tap during a pick shows the card.
+- Material picks (SelectUnselect): Cancel shows once something is chosen; it takes the chosen ones back one by one (`_backing`) and then calls the Summon off when the rules allow (-1 is only sent with nothing chosen and cancel allowed: with finish allowed, -1 would mean "done").
+- "Your opponent randomly picks": native/custom/utility.lua overrides Group.RandomSelect: a random pick among the OTHER player's cards becomes a Select for the picker with hint 0x7fff0001 (OcgTable.BLIND_PICK): shown face down, shuffled; the CPU answers at random (`_blind_cpu`). Own-card random picks stay the engine's. (Power Tool Dragon.)
+- Pause screen: kept last among the HUD's children so it also gets the clicks (a question that came up behind it took them).
+- Free Duel: era keys (Q/E, shoulders) ignored for the first second (it opened on Duel Monsters on the iPad); logged.
