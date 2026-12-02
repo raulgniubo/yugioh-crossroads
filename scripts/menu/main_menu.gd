@@ -1422,12 +1422,10 @@ func _on_deck_list() -> void:
 ## Every duel you played, to watch again (see Replays).
 ## Online (0.73.0): your Duel Group, the people in it, challenges.
 func _on_online() -> void:
-	if Device.real_mobile() or Device.mobile():
-		# (0.96.0) Not on phones and tablets yet: said plainly instead of a screen that cannot connect.
-		Router.toast(Loc.t("Online duels are on the computer version for now. They come to phones and tablets later."), 6.0)
-		return
 	Router.busy()      # (a ring turns in the corner if this takes a moment)
 	var os := OnlineScreen.new()
+	# (0.97.6) Phones and tablets: Nearby Duel, two of them side by side (Wi-Fi or a hotspot).
+	os.near = Device.real_mobile() or Device.mobile()
 	os.z_index = 100
 	add_child(os)
 	_panel_open = true
@@ -1439,7 +1437,7 @@ func _on_online() -> void:
 
 func _online_line() -> String:
 	if Device.mobile():
-		return Loc.t("On computers for now.")
+		return Loc.t("Duel a friend next to you. No internet needed.")
 	if Net.groups.is_empty():
 		return Loc.t("Play online with friends.")
 	return Loc.t("Group: %s") % str(Net.group().get("name", ""))      # (0.74.2: short, it has one line)
@@ -1611,7 +1609,7 @@ func _build_home() -> void:
 			["Open world", "FREE ROAM", "Five places to walk and duel.", Color("3fbf8a"), [_roam_picture()], _on_roam, ""]]],
 		[778.0, 104.0, [
 			["Four titles", "TOURNAMENTS", "Badges, brackets, trophies.", Color("ffd766"), ["res://assets/ui/story_title_newdomino.jpg"], _on_tournaments, "%d / %d" % [won, Tournament.DEFS.size()]],
-			["With friends", "ONLINE", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
+			["With friends", "NEARBY" if Device.mobile() else "ONLINE", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
 			["Your cards", "MY DECKS", "Build, rename, pick a deck.", Color("ff7ab8"), ["res://assets/ui/story_title_museum.jpg"], _on_deck, ""]]],
 	]
 	var grid: Array = [[cont]]

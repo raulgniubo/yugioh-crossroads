@@ -43,10 +43,15 @@ var _wait_card: Control
 var _wait_cid := ""
 var _refresh_at := 0
 var _groups_b: Button
+## (0.97.6) Nearby Duel: the same screen for two phones side by side (Wi-Fi or a hotspot), no group.
+var near := false
+var _near_err: Label
 
 
 func _ready() -> void:
 	Router.busy()
+	if near:
+		Net.nearby_start()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = UITheme.build()
@@ -71,7 +76,7 @@ func _ready() -> void:
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(_close)
 	head.add_child(back)
-	head.add_child(UITheme.label("ONLINE", 44, Color.WHITE, UITheme.title_font()))
+	head.add_child(UITheme.label("NEARBY DUEL" if near else "ONLINE", 44, Color.WHITE, UITheme.title_font()))
 	var gbox := HBoxContainer.new()
 	gbox.add_theme_constant_override("separation", 8)
 	gbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -103,8 +108,10 @@ func _ready() -> void:
 	Net.lobby_open = true
 	Net.changed.connect(_on_changed)
 	Net.answered.connect(_on_answered)
-	if not Net.groups.is_empty() and Net.link_state == "off":
+	if not Net.groups.is_empty() and Net.link_state == "off" and not near:
 		Net.link_start()
+	if near:
+		_groups_b.visible = false
 	_refresh(true)
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.18)
@@ -113,6 +120,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Net.lobby_open = false
+	if near and Net.nearby and Net.session == null and not bool(Net.challenge_out.get("accepted", false)) and not is_queued_for_deletion():
+		Net.nearby_stop()      # (left some other way than Back, not for a duel)
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -130,6 +139,8 @@ func _close() -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 0.0, 0.15)
 	await tw.finished
+	if near and Net.session == null and not bool(Net.challenge_out.get("accepted", false)):
+		Net.nearby_stop()
 	closed.emit()
 	queue_free()
 
@@ -157,10 +168,12 @@ func _refresh(force: bool) -> void:
 	var g := Net.group()
 	_head_dot.color = GROUP_COLORS[clampi(int(g.get("color", 0)), 0, GROUP_COLORS.size() - 1)] if not g.is_empty() else Color(1, 1, 1, 0.2)
 	_head_group.text = str(g.get("name", "")) + ("   " + Loc.t("(you own it)") if bool(g.get("owner", false)) else "") if not g.is_empty() else Loc.t("No group yet")
-	_groups_b.visible = not Net.groups.is_empty()
+	if near:
+		_head_group.text = Loc.t("Same Wi-Fi, or one phone's hotspot. No internet needed.")
+	_groups_b.visible = not Net.groups.is_empty() and not near
 	var shape := "none"
 	if not g.is_empty():
-		shape = "%s|%s" % [Net.current, Net.link_state]
+		shape = "%s|%s|%s|%s" % [Net.current, Net.link_state, Net.near_code, Net.near_note]
 		if Net.link_state == "running":
 			for p in Net.people():
 				shape += "|%s:%s:%s:%s" % [p["id"], str(p["online"]), str(p["known"]), p["name"]]
@@ -175,6 +188,76 @@ func _refresh(force: bool) -> void:
 		_lobby()
 	else:
 		_connecting()
+
+
+const NEAR_HELP := [
+	["GETTING READY", "Both phones need the game, the same version. Put them on the same Wi-Fi; or, with no Wi-Fi around, one of you turns on the phone's hotspot (Settings > Hotspot) and the other joins it like any Wi-Fi. A hotspot works with no internet and no mobile data: the phones only talk to each other."],
+	["FINDING EACH OTHER", "Both open Nearby Duel. In a few seconds each one shows up on the other's list. If not (an iPhone may not announce itself), one of you types the other's code (Your code, on the right) and taps Connect."],
+	["DUELING", "Tap Challenge next to the other person, pick your deck, one duel or a Match of 3. They get a card with Accept or Decline. Each of you keeps your own replay and your record against the other."],
+	["IT DOESN'T CONNECT", "•  Are both on the same Wi-Fi or hotspot? The code changes when a phone changes network.\n•  On an iPhone, the first time, it asks whether the game may find devices on the local network: say Allow. If you said no: Settings > Privacy > Local Network > Crossroads.\n•  Some public Wi-Fi (hotels, schools) keeps phones from seeing each other: use a hotspot instead.\n•  A dropped line is fine: the duel waits and goes on when the phones see each other again."]]
+const NEAR_EMPTY := "Nobody nearby yet. On the other phone, open Nearby Duel too. Both phones on the same Wi-Fi, or one turns on its hotspot and the other joins it (no internet or mobile data needed). They show up here by themselves in a few seconds; if not, type the other phone's code on the right."
+const NEAR_HOW := "If the other phone does not show up by itself, type its code here (it is on its screen, under Your code)."
+
+
+## Nearby Duel: your code, and a box for the other phone's code.
+func _near_side(cols: Control) -> void:
+	var rp := PanelContainer.new()
+	rp.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.03, 0.05, 0.11, 0.8), 20, Color(UITheme.GOLD, 0.3)))
+	rp.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(rp)
+	var rm := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		rm.add_theme_constant_override("margin_" + side, 18)
+	rp.add_child(rm)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 12)
+	rm.add_child(rv)
+	rv.add_child(UITheme.label(Profile.duelist_name, 26, Color.WHITE, UITheme.title_font()))
+	rv.add_child(UITheme.label("YOUR CODE", 18, UITheme.GOLD, UITheme.semi_font()))
+	var code := UITheme.label(Net.near_code if Net.near_code != "" else "—", 64, UITheme.GOLD, UITheme.title_font())
+	rv.add_child(code)
+	if Net.near_code == "":
+		var nw := UITheme.label("This phone is not on a Wi-Fi network or a hotspot yet. Join the same Wi-Fi as the other phone, or turn on a hotspot on one of them.", 16, Color("ff9f6b"))
+		nw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rv.add_child(nw)
+	if Net.near_note != "":
+		var nn := UITheme.label(Net.near_note, 16, Color("ff9f6b"))
+		nn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rv.add_child(nn)
+	var sep := ColorRect.new()
+	sep.color = Color(1, 1, 1, 0.08)
+	sep.custom_minimum_size = Vector2(0, 2)
+	rv.add_child(sep)
+	rv.add_child(UITheme.label("THE OTHER PHONE'S CODE", 18, UITheme.GOLD, UITheme.semi_font()))
+	var how := UITheme.label(NEAR_HOW, 15, UITheme.TEXT_DIM)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(how)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	rv.add_child(row)
+	var box := LineEdit.new()
+	box.placeholder_text = "43.12"
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, 56)
+	box.add_theme_font_size_override("font_size", 26)
+	box.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	row.add_child(box)
+	var go := Button.new()
+	go.text = "Connect"
+	go.custom_minimum_size = Vector2(150, 56)
+	go.add_theme_stylebox_override("normal", UITheme.button_box(Color(UITheme.GOLD, 0.18), UITheme.GOLD))
+	row.add_child(go)
+	_near_err = UITheme.label("", 15, Color("ff9f6b"))
+	_near_err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rv.add_child(_near_err)
+	var dial := func():
+		var why := Net.nearby_dial(box.text)
+		_near_err.text = Loc.t(why) if why != "" else Loc.t("Calling... it shows up on the left in a moment.")
+		_near_err.add_theme_color_override("font_color", Color("ff9f6b") if why != "" else Color("4fd18b"))
+		Sfx.play("click", -6.0)
+	go.pressed.connect(dial)
+	box.text_submitted.connect(func(_t): dial.call())
 
 
 ## No group yet: two big cards, nothing else to read.
@@ -378,7 +461,7 @@ func _lobby() -> void:
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 10)
 	lm.add_child(lv)
-	lv.add_child(UITheme.label("IN THE GROUP", 26, TEAL, UITheme.title_font()))
+	lv.add_child(UITheme.label("NEARBY" if near else "IN THE GROUP", 26, TEAL, UITheme.title_font()))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	lv.add_child(sc)
@@ -392,7 +475,7 @@ func _lobby() -> void:
 			sc.custom_minimum_size.y = minf(list.get_combined_minimum_size().y, 700.0))
 	var people := Net.people()
 	if people.is_empty():
-		var e := UITheme.label("Nobody else is in the group yet. Send your invite code (on the right) to the people you want to duel: the moment they join, they show up here.", 19, UITheme.TEXT_DIM)
+		var e := UITheme.label(NEAR_EMPTY if near else "Nobody else is in the group yet. Send your invite code (on the right) to the people you want to duel: the moment they join, they show up here.", 19, UITheme.TEXT_DIM)
 		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		e.custom_minimum_size = Vector2(0, 160)
 		list.add_child(e)
@@ -403,6 +486,9 @@ func _lobby() -> void:
 	Avatars.read_ahead(keys, 2500)
 	for p in people:
 		list.add_child(_person_row(p))
+	if near:
+		_near_side(cols)
+		return
 	var inv := Button.new()
 	inv.text = Loc.t("+   Invite someone (copies the invite code)")
 	inv.custom_minimum_size = Vector2(0, 64)
@@ -939,12 +1025,13 @@ func _help() -> void:
 	tv.add_theme_constant_override("separation", 10)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(tv)
-	for part in [
+	var parts: Array = NEAR_HELP if near else [
 		["JOINING", "Someone in a group sends you its invite code. Under Online, paste it in Join a group. That's all: the group and its people show up a few seconds later."],
 		["MAKING A GROUP", "1  Make a free Tailscale account just for the game (use a new Google or GitHub account, or an email you don't use for anything else).\n2  On its keys page (Settings > Keys > Generate auth key): Reusable on, Expiration 90 days, then Generate. Copy the key (it starts with tskey-auth-).\n3  Paste it in the game. The game checks it and says when your group is ready.\n4  Name your group and pick its color.\n5  Copy the invite code and send it to the people you want to duel."],
 		["DUELING", "In the lobby, press Challenge next to someone who is online. Pick your deck, one duel or a Match of 3. They get a card on their screen with Accept or Decline. The game picks who hosts the duel (the easier connection) and says so. Each of you keeps your own replay and your record against the other. There are no prizes online."],
 		["IT DOESN'T CONNECT", "•  Windows asks whether Crossroads Link may use the network: say Allow (Private networks is enough). If you said no, Windows Security > Firewall > Allow an app, and tick Crossroads Link.\n•  Both of you need the same version of the game. The lobby says when one of you has another.\n•  \"The group's key was not accepted\": the owner's key ran out. The owner makes a new one (Owner tools > New invite code); everyone else's game takes it the next time they are online with the owner, or pastes the new invite code.\n•  A slow line is fine: a duel sends very little. When the line drops, the duel waits and goes on where it was when it comes back.\n•  Still nothing? Close the game on both computers and open it again."],
-		["SAFE FOR THE OWNER", "The group uses a Tailscale account made only for the game, separate from your other accounts. Only people with the invite code can join, and the game only uses it for duels. Crossroads Link closes when the game does."]]:
+		["SAFE FOR THE OWNER", "The group uses a Tailscale account made only for the game, separate from your other accounts. Only people with the invite code can join, and the game only uses it for duels. Crossroads Link closes when the game does."]]
+	for part in parts:
 		tv.add_child(UITheme.label(str(part[0]), 20, UITheme.GOLD, UITheme.semi_font()))
 		var t := UITheme.label(str(part[1]), 17, UITheme.TEXT)
 		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

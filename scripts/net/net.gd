@@ -114,6 +114,8 @@ func _load() -> void:
 
 
 func _save() -> void:
+	if nearby:
+		return      # (the nearby table is never saved: the real groups are, as they were)
 	var f := FileAccess.open(DIR + "groups.json", FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"groups": groups, "current": current, "install": install}, "\t"))
@@ -525,6 +527,8 @@ func _process(_delta: float) -> void:
 		var c: NetConn = conns.get(id)
 		if c != null:
 			c.poll()
+	if nearby:
+		_near_tick(now)
 	if link_state == "running":
 		_reach_out(now)
 
@@ -548,7 +552,11 @@ func _auto_status() -> void:
 ## never call each other at once); if it has not called after a while, the other one does.
 func _reach_out(now: int) -> void:
 	var want: Array = []
-	if local:
+	if nearby:
+		for id in _near_peers:
+			if now - int(_near_peers[id]["seen"]) < 8000:
+				want.append([id, str(_near_peers[id]["addr"])])
+	elif local:
 		for p in _local_peers:
 			want.append([HOST_PREFIX + "local-" + str(p).get_slice(":", 1), p])
 	else:
@@ -565,7 +573,9 @@ func _reach_out(now: int) -> void:
 		if me_id < id or waited > 9000:
 			_dial_wait[id] = now + 5000
 			var c: NetConn
-			if local:
+			if nearby:
+				c = NetConn.dial(str(w[1]).get_slice(":", 0), int(str(w[1]).get_slice(":", 1)))
+			elif local:
 				c = NetConn.dial("127.0.0.1", int(str(w[1]).get_slice(":", 1)))
 			else:
 				c = NetConn.dial("127.0.0.1", _dial, str(w[1]), _token)
@@ -1016,3 +1026,215 @@ func _auto_challenge(id: String) -> void:
 		challenge(id, {"deck": str(a[1]), "mode": mode, "fl": false, "lp": 8000, "anime": true, "char": str(a[0])})
 		return
 	challenge(id, {"deck": _auto_deck(), "mode": mode, "fl": false, "lp": 8000})
+
+
+# ------------------------------------------------------------------ nearby (0.97.6)
+## Two copies side by side, with no internet: on the same Wi-Fi, or one phone's hotspot with the
+## other joined to it (a hotspot works with no mobile data). Each copy listens on the network it is
+## on and says "here I am" to everyone on it a few times a second (a broadcast); the others list it
+## and the usual line, challenge and duel follow, the same as a Duel Group's. Where a broadcast
+## does not get through (an iPhone may not send them), the other copy types this one's short code:
+## the end of its address on the shared network.
+const NEAR_UDP := 41870
+const NEAR_TCP := 41871
+var nearby := false
+var near_ip := ""              # this copy's address on the shared network
+var near_code := ""            # what the other one types when they do not see you
+var near_note := ""            # what went wrong starting up, if anything (shown on the screen)
+var _near_udp: PacketPeerUDP
+var _near_peers := {}          # id -> {addr: "ip:port", name, seen}
+var _near_saved := {}
+var _near_said := 0
+var _near_found := 0
+var _near_targets: Array = []
+var _near_udp_port := NEAR_UDP
+var _near_udp_to := NEAR_UDP
+var _mlock = null
+
+
+func nearby_start() -> void:
+	if nearby:
+		return
+	_near_saved = {"groups": groups.duplicate(true), "current": current, "local": local, "me": me_id, "link": link_state, "peers": _local_peers.duplicate()}
+	if link_pid > 0 or not conns.is_empty():
+		link_stop()
+	nearby = true
+	local = true
+	near_note = ""
+	groups = [{"gid": "nearby", "name": "Nearby", "color": 0, "owner": false, "key": "", "key_made": int(Time.get_unix_time_from_system()), "owner_name": "", "joined": 0}]
+	current = "nearby"
+	me_id = "%snear-%s-%04x" % [HOST_PREFIX, install, randi() & 0xffff]
+	var tcp := NEAR_TCP
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--near-tcp="):        # dev: two copies on one computer
+			tcp = int(a.substr(11))
+		elif a.begins_with("--near-udp="):      # dev: --near-udp=listen,send
+			_near_udp_port = int(a.substr(11).get_slice(",", 0))
+			_near_udp_to = int(a.substr(11).get_slice(",", 1))
+	if server != null:
+		server.stop()
+	server = null
+	for i in 8:
+		var t := TCPServer.new()
+		if t.listen(tcp + i, "*") == OK:
+			server = t
+			game_port = tcp + i
+			break
+	if server == null:
+		near_note = "The game could not open its door on this network."
+	_near_udp = PacketPeerUDP.new()
+	_near_udp.set_broadcast_enabled(true)
+	if _near_udp.bind(_near_udp_port, "*") != OK:
+		near_note = "The game could not listen for others on this network."
+	_multicast_lock(true)
+	_near_find_address()
+	link_state = "running"
+	StartLog.say("nearby: on, address %s, code %s, port %d%s" % [near_ip, near_code, game_port, (", " + near_note) if near_note != "" else ""])
+	changed.emit()
+
+
+func nearby_stop() -> void:
+	if not nearby:
+		return
+	for id in conns.keys():
+		(conns[id] as NetConn).close("left nearby")
+	conns.clear()
+	members.clear()
+	_loose.clear()
+	_near_peers.clear()
+	if server != null:
+		server.stop()
+	server = null
+	if _near_udp != null:
+		_near_udp.close()
+	_near_udp = null
+	_multicast_lock(false)
+	nearby = false
+	groups = _near_saved.get("groups", [])
+	current = str(_near_saved.get("current", ""))
+	local = bool(_near_saved.get("local", false))
+	me_id = str(_near_saved.get("me", me_id))
+	link_state = str(_near_saved.get("link", "off")) if local else "off"
+	if local and game_port > 0:
+		_listen(game_port)
+	StartLog.say("nearby: off")
+	changed.emit()
+
+
+## The address the other copy reaches this one on: Wi-Fi or this phone's own hotspot, not the
+## mobile network (cellular addresses are skipped by their interface's name).
+func _near_find_address() -> void:
+	near_ip = ""
+	_near_targets = ["255.255.255.255"]
+	var best := -1
+	for itf in IP.get_local_interfaces():
+		var nm := str(itf.get("name", "")).to_lower()
+		if nm.begins_with("rmnet") or nm.begins_with("pdp_ip") or nm.begins_with("ccmni") or nm.begins_with("lo") or nm.begins_with("utun") or nm.begins_with("ipsec") or nm.begins_with("tun"):
+			continue
+		for a in itf.get("addresses", []):
+			var ip := str(a)
+			if ":" in ip or ip.begins_with("127.") or ip.begins_with("169.254."):
+				continue
+			var parts := ip.split(".")
+			if parts.size() != 4:
+				continue
+			# (a hotspot's own network on an iPhone is 172.20.10.x with room for 14; elsewhere 256)
+			var bc := "172.20.10.15" if ip.begins_with("172.20.10.") else "%s.%s.%s.255" % [parts[0], parts[1], parts[2]]
+			if not _near_targets.has(bc):
+				_near_targets.append(bc)
+			var score := 1
+			if ip.begins_with("192.168.") or ip.begins_with("172.20.10."):
+				score = 3
+			elif nm.begins_with("wlan") or nm.begins_with("ap") or nm.begins_with("swlan") or nm.begins_with("en") or nm.begins_with("bridge") or nm.begins_with("wifi"):
+				score = 2
+			if score > best:
+				best = score
+				near_ip = ip
+	if near_ip == "" and "--near-tcp=" in " ".join(OS.get_cmdline_user_args()):
+		near_ip = "127.0.0.1"
+	if _near_udp_to != NEAR_UDP:
+		_near_targets.append("127.0.0.1")
+	near_code = ""
+	if near_ip != "":
+		var p := near_ip.split(".")
+		near_code = "%s.%s" % [p[2], p[3]]
+		if game_port != NEAR_TCP:
+			near_code += ":%d" % game_port
+
+
+func _near_tick(now: int) -> void:
+	if _near_udp == null:
+		return
+	if now - _near_said > 700:
+		_near_said = now
+		if now - _near_found > 5000 or near_ip == "":
+			_near_found = now
+			var was := near_code
+			_near_find_address()
+			if near_code != was:
+				changed.emit()      # (joined the other phone's hotspot a moment ago: a new code)
+		var say := JSON.stringify({"g": "xroads", "id": me_id, "name": Profile.duelist_name, "tcp": game_port,
+			"v": str(ProjectSettings.get_setting("application/config/version", ""))}).to_utf8_buffer()
+		for t in _near_targets:
+			_near_udp.set_dest_address(str(t), _near_udp_to)
+			_near_udp.put_packet(say)
+	while _near_udp.get_available_packet_count() > 0:
+		var pk := _near_udp.get_packet()
+		var from := _near_udp.get_packet_ip()
+		var v = JSON.parse_string(pk.get_string_from_utf8())
+		if not (v is Dictionary) or str((v as Dictionary).get("g", "")) != "xroads":
+			continue
+		var id := str(v.get("id", ""))
+		if id == me_id or not id.begins_with(HOST_PREFIX) or from == "":
+			continue
+		var fresh := not _near_peers.has(id)
+		_near_peers[id] = {"addr": "%s:%d" % [from, int(v.get("tcp", NEAR_TCP))], "name": str(v.get("name", "")), "seen": now, "v": str(v.get("v", ""))}
+		if fresh:
+			StartLog.say("nearby: found %s at %s" % [str(v.get("name", "")), _near_peers[id]["addr"]])
+			changed.emit()
+
+
+## The other copy's short code, typed in: "43.12" (the end of its address; the start is this
+## copy's own network), "43.12:41872", or a whole address. Returns "" or what is wrong.
+func nearby_dial(code: String) -> String:
+	code = code.strip_edges().replace(",", ".").replace(" ", "")
+	if code == "":
+		return "Type the code shown on the other phone."
+	var port := NEAR_TCP
+	if ":" in code:
+		port = int(code.get_slice(":", 1))
+		code = code.get_slice(":", 0)
+	var parts := code.split(".")
+	var ip := ""
+	if parts.size() == 4:
+		ip = code
+	elif parts.size() == 2 and near_ip != "":
+		var mine := near_ip.split(".")
+		ip = "%s.%s.%s.%s" % [mine[0], mine[1], parts[0], parts[1]]
+	else:
+		return "That code does not look right: it is two numbers with a dot between them, like 43.12."
+	if ip == near_ip and port == game_port:
+		return "That is this phone's own code. Type the one shown on the other phone."
+	var c := NetConn.dial(ip, port)
+	_adopt(c)
+	StartLog.say("nearby: calling the code %s (%s:%d)" % [code, ip, port])
+	return ""
+
+
+## Android lets a game hear "here I am" messages from other phones only while it holds this lock.
+func _multicast_lock(on: bool) -> void:
+	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
+		return
+	if on and _mlock == null:
+		var rt = Engine.get_singleton("AndroidRuntime")
+		var act = rt.getActivity() if rt != null else null
+		var wifi = act.getApplicationContext().getSystemService("wifi") if act != null else null
+		if wifi != null:
+			_mlock = wifi.createMulticastLock("crossroads-nearby")
+			if _mlock != null:
+				_mlock.setReferenceCounted(false)
+				_mlock.acquire()
+				StartLog.say("nearby: listening lock taken")
+	elif not on and _mlock != null:
+		_mlock.release()
+		_mlock = null

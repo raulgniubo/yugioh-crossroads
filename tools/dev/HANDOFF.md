@@ -2895,3 +2895,19 @@ From the S22's 0.97.3 logs (Medium, 60 FPS: duels at 20-28 fps, the phone very h
   bake stamp uses BAKE_LOOK instead of the game version (every update redrew every portrait).
 - Places on computers and Ultra: ModelSlim.COMPUTER_PLACE 600k (Academy building 1.23M -> 614k) with
   far versions; computers keep the lighter mesh on disk (ModelSlim._to_cache/_from_cache, shape only).
+
+## 0.97.6 (Dec 2, 2026): Nearby Duel on phones and tablets (Wi-Fi or hotspot, no internet)
+- Net.nearby_start/stop: the online duel machinery with no Duel Group. Listens on TCP 41871 (up to
+  +7) on every address; says "here I am" by UDP broadcast on 41870 every 0.7 s (to 255.255.255.255
+  and each network's .255, iPhone hotspots' 172.20.10.15) and lists who answers (_near_peers);
+  _reach_out dials them (smaller id calls). Short code = the last two numbers of this copy's Wi-Fi
+  or hotspot address (cellular interfaces skipped), typed on the other phone when broadcasts do not
+  get through (iOS needs the multicast entitlement to send them). Android: MulticastLock through
+  AndroidRuntime; permissions access_wifi_state and change_wifi_multicast_state. iOS:
+  NSLocalNetworkUsageDescription added to Crossroads-Info.plist by make_mobile.sh.
+- OnlineScreen.near (set by MainMenu on phones): title NEARBY DUEL, the people list, Your code, a box
+  for the other phone's code, its own Help. Leaving it stops nearby unless a duel is starting.
+- Test on one computer: two copies with --as-mobile=phone --open=online --near-tcp=41871
+  --near-udp=41880,41881 (and 41872, 41881,41880), --net-auto=challenge / accept: found, hello,
+  challenge, accept, deck, start, first steps (checked).
+Not done: Bluetooth (needs native code on both systems: an Android plugin and CoreBluetooth on iOS).

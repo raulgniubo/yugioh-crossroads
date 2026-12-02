@@ -41,6 +41,15 @@ cp build/android/Crossroads.apk "$OUT/Crossroads-$V-android.apk"
 echo "== iOS $V"
 CR_PACK=main godot --headless --export-release "iOS" build/ios/Crossroads.zip > /tmp/rel_ios.log 2>&1 || { tail -20 /tmp/rel_ios.log; exit 1; }
 ls build/ios/Crossroads/dylibs/bin/ocgbridge.ios.xcframework > /dev/null && echo "duel engine inside: ok"
+# (0.97.6) Nearby Duel: iOS asks before the game may talk to other phones on the local network.
+python3 - <<'PYEOF'
+import plistlib
+p = "build/ios/Crossroads/Crossroads-Info.plist"
+d = plistlib.load(open(p, "rb"))
+d["NSLocalNetworkUsageDescription"] = "Nearby Duel: to find and duel a friend's phone on the same Wi-Fi or hotspot."
+plistlib.dump(d, open(p, "wb"))
+print("Info.plist: local network reason added")
+PYEOF
 rm -f "$OUT/Crossroads-$V-ios-xcode.zip"
 (cd build/ios && zip -q -r -9 "$OUT/Crossroads-$V-ios-xcode.zip" . -x "Crossroads.zip")
 echo "== done"
