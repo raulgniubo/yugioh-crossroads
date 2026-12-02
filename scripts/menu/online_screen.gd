@@ -76,7 +76,7 @@ func _ready() -> void:
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(_close)
 	head.add_child(back)
-	head.add_child(UITheme.label("NEARBY DUEL" if near else "ONLINE", 44, Color.WHITE, UITheme.title_font()))
+	head.add_child(UITheme.label("LOCAL MULTIPLAYER" if near else "ONLINE", 44, Color.WHITE, UITheme.title_font()))
 	var gbox := HBoxContainer.new()
 	gbox.add_theme_constant_override("separation", 8)
 	gbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -169,7 +169,7 @@ func _refresh(force: bool) -> void:
 	_head_dot.color = GROUP_COLORS[clampi(int(g.get("color", 0)), 0, GROUP_COLORS.size() - 1)] if not g.is_empty() else Color(1, 1, 1, 0.2)
 	_head_group.text = str(g.get("name", "")) + ("   " + Loc.t("(you own it)") if bool(g.get("owner", false)) else "") if not g.is_empty() else Loc.t("No group yet")
 	if near:
-		_head_group.text = Loc.t("Same Wi-Fi, or one phone's hotspot. No internet needed.")
+		_head_group.text = Loc.t("Same Wi-Fi, or one phone's hotspot. No internet required.")
 	_groups_b.visible = not Net.groups.is_empty() and not near
 	var shape := "none"
 	if not g.is_empty():
@@ -192,10 +192,10 @@ func _refresh(force: bool) -> void:
 
 const NEAR_HELP := [
 	["GETTING READY", "Both phones need the game, the same version. Put them on the same Wi-Fi; or, with no Wi-Fi around, one of you turns on the phone's hotspot (Settings > Hotspot) and the other joins it like any Wi-Fi. A hotspot works with no internet and no mobile data: the phones only talk to each other."],
-	["FINDING EACH OTHER", "Both open Nearby Duel. In a few seconds each one shows up on the other's list. If not (an iPhone may not announce itself), one of you types the other's code (Your code, on the right) and taps Connect."],
+	["FINDING EACH OTHER", "Both open Multiplayer. In a few seconds each one shows up on the other's list. If not (an iPhone may not announce itself), one of you types the other's code (Your code, on the right) and taps Connect."],
 	["DUELING", "Tap Challenge next to the other person, pick your deck, one duel or a Match of 3. They get a card with Accept or Decline. Each of you keeps your own replay and your record against the other."],
 	["IT DOESN'T CONNECT", "•  Are both on the same Wi-Fi or hotspot? The code changes when a phone changes network.\n•  On an iPhone, the first time, it asks whether the game may find devices on the local network: say Allow. If you said no: Settings > Privacy > Local Network > Crossroads.\n•  Some public Wi-Fi (hotels, schools) keeps phones from seeing each other: use a hotspot instead.\n•  A dropped line is fine: the duel waits and goes on when the phones see each other again."]]
-const NEAR_EMPTY := "Nobody nearby yet. On the other phone, open Nearby Duel too. Both phones on the same Wi-Fi, or one turns on its hotspot and the other joins it (no internet or mobile data needed). They show up here by themselves in a few seconds; if not, type the other phone's code on the right."
+const NEAR_EMPTY := "Nobody nearby yet. On the other phone, open Multiplayer too. Both phones on the same Wi-Fi, or one turns on its hotspot and the other joins it (no internet or mobile data needed). They show up here by themselves in a few seconds; if not, type the other phone's code on the right."
 const NEAR_HOW := "If the other phone does not show up by itself, type its code here (it is on its screen, under Your code)."
 
 
@@ -461,7 +461,7 @@ func _lobby() -> void:
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 10)
 	lm.add_child(lv)
-	lv.add_child(UITheme.label("NEARBY" if near else "IN THE GROUP", 26, TEAL, UITheme.title_font()))
+	lv.add_child(UITheme.label("PLAYERS NEARBY" if near else "IN THE GROUP", 26, TEAL, UITheme.title_font()))
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	lv.add_child(sc)

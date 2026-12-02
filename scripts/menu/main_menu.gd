@@ -1437,7 +1437,7 @@ func _on_online() -> void:
 
 func _online_line() -> String:
 	if Device.mobile():
-		return Loc.t("Duel a friend next to you. No internet needed.")
+		return Loc.t("No internet required.")
 	if Net.groups.is_empty():
 		return Loc.t("Play online with friends.")
 	return Loc.t("Group: %s") % str(Net.group().get("name", ""))      # (0.74.2: short, it has one line)
@@ -1609,7 +1609,7 @@ func _build_home() -> void:
 			["Open world", "FREE ROAM", "Five places to walk and duel.", Color("3fbf8a"), [_roam_picture()], _on_roam, ""]]],
 		[778.0, 104.0, [
 			["Four titles", "TOURNAMENTS", "Badges, brackets, trophies.", Color("ffd766"), ["res://assets/ui/story_title_newdomino.jpg"], _on_tournaments, "%d / %d" % [won, Tournament.DEFS.size()]],
-			["With friends", "NEARBY" if Device.mobile() else "ONLINE", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
+			["With friends", "MULTIPLAYER" if Device.mobile() else "ONLINE", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
 			["Your cards", "MY DECKS", "Build, rename, pick a deck.", Color("ff7ab8"), ["res://assets/ui/story_title_museum.jpg"], _on_deck, ""]]],
 	]
 	var grid: Array = [[cont]]
