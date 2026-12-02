@@ -8,7 +8,7 @@ config_version=5
 config/name="Yu-Gi-Oh! Crossroads"
 config/description="Private fan project. Not affiliated with Konami."
 config/icon="res://icon.png"
-config/version="0.97.2"
+config/version="0.97.3"
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
@@ -66,6 +66,7 @@ buffering/agile_event_flushing=true
 [rendering]
 
 anti_aliasing/quality/msaa_3d=2
+renderer/rendering_method.android="gl_compatibility"
 rendering_device/driver.macos="vulkan"
 rendering_device/vsync/swapchain_image_count=2
 rendering_device/vsync/swapchain_image_count.macos=3

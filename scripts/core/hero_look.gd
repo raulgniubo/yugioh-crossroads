@@ -489,6 +489,7 @@ static func _paint(node: Node, model: String, part: int, mats: Array) -> void:
 	var mask_path := PEOPLE + "masks/" + model + ".png"
 	if not ResourceLoader.exists(mask_path):
 		return
+	TexFit.mask(mask_path)      # (0.97.3: a phone reads it at 1024, not 2048: 21 MB -> 5)
 	var mask: Texture2D = load(mask_path)
 	var refs: Dictionary = HeroMasks.REFS.get(model, {})
 	var list: Array = [node] if node is MeshInstance3D else Array(Avatars._meshes(node))
@@ -646,6 +647,7 @@ static func _cut(mesh: Mesh, skin: Skin, sk: Skeleton3D, model: String, role: in
 	var mask_path := PEOPLE + "masks/" + model + ".png"
 	if mesh == null or skin == null or sk == null or not ResourceLoader.exists(mask_path):
 		return mesh
+	TexFit.mask(mask_path)
 	var img: Image = (load(mask_path) as Texture2D).get_image()
 	if img == null:
 		return mesh

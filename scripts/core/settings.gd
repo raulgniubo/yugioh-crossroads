@@ -222,15 +222,19 @@ func set_mobile_level(i: int) -> void:
 
 
 ## The frame rate the game aims for on a phone or tablet: 30, 60, 90 or 120 (as far as the screen goes).
-## (0.97.1) Android: which graphics engine draws the game. Vulkan is the standard one; OpenGL
-## (Godot's Compatibility renderer) is simpler and, on some phones' graphics chips, faster. The
-## engine is picked before anything of the game runs, so the choice is a small file the engine
-## reads as it starts (project.godot points Android at it): it shows from the next start.
+## (0.97.1) Android: which graphics engine draws the game. (0.97.3) OpenGL (Godot's Compatibility
+## renderer) is the standard on Android now: on the S22 it ran the worlds at 70-85 fps where
+## Vulkan gave 30-38, the duels at 76 against 48, and loaded faster. project.godot names it for
+## Android ("rendering_method.android"; the engine takes the first platform line that fits, and
+## that one is read before its own ".mobile" default). Vulkan stays as a choice: a small file the
+## engine reads as it starts (project.godot points Android at it), so it shows from the next start.
 const ENGINE_FILE := "user://engine.cfg"
 
 
 static func engine_gl_picked() -> bool:
-	return FileAccess.file_exists(ENGINE_FILE)
+	if not FileAccess.file_exists(ENGINE_FILE):
+		return true
+	return FileAccess.get_file_as_string(ENGINE_FILE).contains("gl_compatibility")
 
 
 static func engine_gl_now() -> bool:
@@ -239,13 +243,11 @@ static func engine_gl_now() -> bool:
 
 static func set_engine_gl(on: bool) -> void:
 	StartLog.say("setting: graphics engine %s from the next start (now %s)" % ["OpenGL" if on else "Vulkan", "OpenGL" if engine_gl_now() else "Vulkan"])
-	if on:
-		var f := FileAccess.open(ENGINE_FILE, FileAccess.WRITE)
-		if f != null:
-			f.store_string("config_version=5\n\n[rendering]\n\nrenderer/rendering_method.mobile=\"gl_compatibility\"\nrenderer/rendering_method=\"gl_compatibility\"\n")
-			f.close()
-	elif FileAccess.file_exists(ENGINE_FILE):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(ENGINE_FILE))
+	var f := FileAccess.open(ENGINE_FILE, FileAccess.WRITE)
+	if f != null:
+		var m := "gl_compatibility" if on else "mobile"
+		f.store_string("config_version=5\n\n[rendering]\n\nrenderer/rendering_method.android=\"%s\"\nrenderer/rendering_method.mobile=\"%s\"\nrenderer/rendering_method=\"%s\"\n" % [m, m, m])
+		f.close()
 
 
 func set_mobile_fps(f: int) -> void:
@@ -913,6 +915,12 @@ func save_settings() -> void:
 func apply_fps() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	if Device.mobile():
+		# (0.97.3) A phone or a tablet: its own frame rate, always. The S22's logs showed 77 to 117
+		# fps with 60 chosen (the computers' cap of 0 was read over it), the chip working twice as
+		# hard as asked and the phone heating up until it slowed itself down.
+		fps_cap = mobile_fps
+		vsync = true
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = maxi(fps_cap, 0)
 
@@ -925,6 +933,7 @@ func apply() -> void:
 	Loc.setup(language)
 	_apply_audio()
 	if not _is_desktop():
+		apply_fps()
 		changed.emit()
 		return
 	apply_fps()

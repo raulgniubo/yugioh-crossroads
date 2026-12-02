@@ -1520,6 +1520,36 @@ func _toast_chime() -> void:
 		Sfx.play_own("notify", -9.0)
 
 
+## (0.97.3) One tap, one change. On the S22 a switch in Settings went on and straight back off in
+## the same instant (the start log: "show FPS on", "show FPS off", same time, every tap), and the
+## guard on doubled presses (TouchPad._same_tap) did not see why. So the switch itself is guarded:
+## a second change within a quarter second is the same tap; it is put back, and the switch says
+## its first answer again so whatever listens to it ends up right. Each one is written to the log.
+var _toggle_fix := false
+
+
+func _one_toggle(on: bool, b: BaseButton) -> void:
+	if _toggle_fix or not is_instance_valid(b):
+		return
+	var now := Time.get_ticks_msec()
+	var last := int(b.get_meta("_tg_t", -100000))
+	if now - last < 250 and bool(b.get_meta("_tg_on", on)) != on:
+		_put_back.call_deferred(b, not on)      # (after every listener has heard the second change)
+		StartLog.say("a switch changed twice in one tap (%d ms apart): kept the first change (%s). Last presses: %s" % [now - last, "on" if not on else "off", TouchPad.recent_text()])
+		return
+	b.set_meta("_tg_t", now)
+	b.set_meta("_tg_on", on)
+
+
+func _put_back(b: BaseButton, on: bool) -> void:
+	if not is_instance_valid(b):
+		return
+	_toggle_fix = true
+	b.set_pressed_no_signal(on)
+	b.toggled.emit(on)
+	_toggle_fix = false
+
+
 ## Plain toggle buttons (a word, nothing inside, no look of their own) become choice chips.
 func _on_node_added(n: Node) -> void:
 	if (n is GeometryInstance3D or n is WorldEnvironment) and ShaderFix.active():
@@ -1530,6 +1560,8 @@ func _on_node_added(n: Node) -> void:
 	if n is BaseButton and not (n is OptionButton):
 		# Every button answers on the press, not on the release: taps feel instant.
 		(n as BaseButton).action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+		if Device.mobile() and (n as BaseButton).toggle_mode and not (n as BaseButton).toggled.is_connected(_one_toggle.bind(n)):
+			(n as BaseButton).toggled.connect(_one_toggle.bind(n))
 	if n.get_class() == "Button":
 		_chip_later.call_deferred(n)
 	if n is Control:

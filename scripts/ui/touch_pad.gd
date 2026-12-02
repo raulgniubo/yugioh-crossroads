@@ -223,7 +223,21 @@ func _same_tap(event: InputEventMouseButton) -> bool:
 	return false
 
 
+## (0.97.3) The last few presses of any kind, for the log when a switch changes twice in one tap:
+## which events came, from which device, so the cause can be seen.
+static var recent: Array = []
+
+
+static func recent_text() -> String:
+	return " / ".join(recent)
+
+
 func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey or event is InputEventJoypadButton or event is InputEventAction) and event.is_pressed():
+		recent.append("%.2fs %s dev %d%s" % [Time.get_ticks_msec() / 1000.0, event.get_class().trim_prefix("InputEvent"), event.device,
+				(" at " + str((event as InputEventMouseButton).position.round())) if event is InputEventMouseButton else (" at " + str((event as InputEventScreenTouch).position.round()) + (" double" if (event as InputEventScreenTouch).double_tap else "")) if event is InputEventScreenTouch else ""])
+		if recent.size() > 8:
+			recent.pop_front()
 	if event is InputEventMouseButton and _same_tap(event):
 		get_viewport().set_input_as_handled()
 		return

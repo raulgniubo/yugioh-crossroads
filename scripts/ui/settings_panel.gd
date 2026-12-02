@@ -47,7 +47,7 @@ static func _card(p: SidePanel, title: String, glyph: String, tint: Color, sub :
 ## A setting: its name and a short word on what it does on the left, the control on the right.
 const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures keep the sharpness the game started with."
 const RESTART_TOAST := "Close the game and open it again to see this level in full."
-const ENGINE_HINT := "How the phone's graphics chip is asked to draw. Vulkan is the standard. OpenGL is simpler and on some phones it runs smoother: if the game feels slow, try it. Now in use: %s."
+const ENGINE_HINT := "How the phone's graphics chip is asked to draw. OpenGL is the standard: on the phones tried it runs smoother, heats the phone less and loads faster. Vulkan is there to compare. Now in use: %s."
 const ENGINE_NOTE := "The new engine is used from the next start: close the game and open it again."
 
 
@@ -784,8 +784,8 @@ static func _graphics_card(p: SidePanel) -> void:
 			# (0.97.1) Vulkan or OpenGL. Picked as the game starts, so it says plainly that it
 			# needs the game opened again, for as long as the pick differs from what is running.
 			var en := OptionButton.new()
-			en.add_item(Loc.t("Vulkan (standard)"), 0)
-			en.add_item(Loc.t("OpenGL (simpler)"), 1)
+			en.add_item(Loc.t("Vulkan"), 0)
+			en.add_item(Loc.t("OpenGL (standard)"), 1)
 			en.select(1 if Settings.engine_gl_picked() else 0)
 			var enote := PanelContainer.new()
 			var esb := UITheme.panel_box(Color(1.0, 0.71, 0.18, 0.14), 12, Color(1.0, 0.71, 0.18, 0.55))

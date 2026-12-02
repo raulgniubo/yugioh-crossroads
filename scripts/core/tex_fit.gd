@@ -58,6 +58,14 @@ static func on() -> bool:
 ## The size a dropped-in character's pictures are held to (Avatars asks 2048 or 1024).
 ## (0.97.1) A dropped-in building or prop (Crossroads Data/places): its pictures were read at full
 ## size on phones too (the S22-like test: a 2048 dome, 43 MB). Held to twice a place's own size.
+## (0.97.3) A hero's paint mask (which part of the picture is skin, hair, top...), read by the
+## look on its own and so at full size on phones too: two of 2048 were 43 MB in every place of
+## the S22's log. Held to 1024 (the mask is read through a soft filter anyway).
+static func mask(path: String) -> void:
+	if on() and path.begins_with("res://"):
+		_fit(path, 1024)
+
+
 static func places_cap() -> int:
 	if not on():
 		return 0

@@ -53,6 +53,8 @@ static func begin() -> void:
 	_f.store_line("pictures sized for this device: %s (places %d, people %d)" % ["yes" if TexFit.on() else "no (as on a computer)", TexFit._cap_places, TexFit._cap_people])
 	_f.store_line("level %s, 3D resolution %s, view %d m, %s, at most %d catch-up steps" % [Settings.gfx_preset_name(), str(Settings.RES_NAMES[clampi(Settings.mobile_res, 0, Settings.RES_NAMES.size() - 1)]),
 			int(Settings.view_far()), "phone" if Device.phone() else ("tablet" if Device.mobile() else "computer"), Engine.max_physics_steps_per_frame])
+	_f.store_line("frame rate chosen %d, limit in force %d, V-Sync %s, screen %.0f Hz" % [Settings.mobile_fps, Engine.max_fps,
+			"on" if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED else "off", DisplayServer.screen_get_refresh_rate()])
 	var pads: Array = []
 	for d in Input.get_connected_joypads():
 		pads.append(Input.get_joy_name(d))
