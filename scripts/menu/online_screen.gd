@@ -108,6 +108,7 @@ func _ready() -> void:
 	Net.lobby_open = true
 	Net.changed.connect(_on_changed)
 	Net.answered.connect(_on_answered)
+	Net.room_event.connect(_on_room)
 	if not Net.groups.is_empty() and Net.link_state == "off" and not near:
 		Net.link_start()
 	if near:
@@ -200,15 +201,15 @@ func _refresh(force: bool) -> void:
 
 
 const NEAR_HELP := [
-	["GETTING READY", "Both phones need the game, the same version. Put them on the same Wi-Fi; or, with no Wi-Fi around, one of you turns on the phone's hotspot (Settings > Hotspot) and the other joins it like any Wi-Fi. A hotspot works with no internet and no mobile data: the phones only talk to each other."],
+	["GETTING READY", "Both devices need the game, the same version. Put them on the same Wi-Fi; or, with no Wi-Fi around, one of you turns on the phone's hotspot (Settings > Hotspot) and the other joins it like any Wi-Fi. A hotspot works with no internet and no mobile data: the phones only talk to each other."],
 	["FINDING EACH OTHER", "Both open Multiplayer. In a few seconds each one shows up on the other's list. If not (an iPhone may not announce itself), one of you types the other's code (Your code, on the right) and taps Connect."],
 	["DUELING", "Tap Challenge next to the other person, pick your deck, one duel or a Match of 3. They get a card with Accept or Decline. Each of you keeps your own replay and your record against the other."],
 	["IT DOESN'T CONNECT", "•  Are both on the same Wi-Fi or hotspot? The code changes when a phone changes network.\n•  On an iPhone, the first time, it asks whether the game may find devices on the local network: say Allow. If you said no: Settings > Privacy > Local Network > Crossroads.\n•  Some public Wi-Fi (hotels, schools) keeps phones from seeing each other: use a hotspot instead.\n•  A dropped line is fine: the duel waits and goes on when the phones see each other again."]]
-const NEAR_EMPTY := "Nobody nearby yet. On the other phone, open Multiplayer too. Both phones on the same Wi-Fi, or one turns on its hotspot and the other joins it (no internet or mobile data needed). They show up here by themselves in a few seconds; if not, type the other phone's code on the right."
-const NEAR_HOW := "If the other phone does not show up by itself, type its code here (it is on its screen, under Your code)."
+const NEAR_EMPTY := "Nobody nearby yet. On the other device, open Multiplayer too. Both devices on the same Wi-Fi, or one turns on its hotspot and the other joins it (no internet or mobile data needed). They show up here by themselves in a few seconds; if not, type the other device's code on the right."
+const NEAR_HOW := "If the other device does not show up by itself, type its code here (it is on its screen, under Your code)."
 
 
-## Nearby Duel: your code, and a box for the other phone's code.
+## Nearby Duel: your code, and a box for the other device's code.
 func _near_side(cols: Control) -> void:
 	var rp := PanelContainer.new()
 	rp.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.03, 0.05, 0.11, 0.8), 20, Color(UITheme.GOLD, 0.3)))
@@ -227,7 +228,7 @@ func _near_side(cols: Control) -> void:
 	var code := UITheme.label(Net.near_code if Net.near_code != "" else "—", 64, UITheme.GOLD, UITheme.title_font())
 	rv.add_child(code)
 	if Net.near_code == "":
-		var nw := UITheme.label("This phone is not on a Wi-Fi network or a hotspot yet. Join the same Wi-Fi as the other phone, or turn on a hotspot on one of them.", 16, Color("ff9f6b"))
+		var nw := UITheme.label("This device is not on a Wi-Fi network or a hotspot yet. Join the same Wi-Fi as the other device, or turn on a hotspot on one of them.", 16, Color("ff9f6b"))
 		nw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rv.add_child(nw)
 	if Net.near_note != "":
@@ -238,7 +239,7 @@ func _near_side(cols: Control) -> void:
 	sep.color = Color(1, 1, 1, 0.08)
 	sep.custom_minimum_size = Vector2(0, 2)
 	rv.add_child(sep)
-	rv.add_child(UITheme.label("THE OTHER PHONE'S CODE", 18, UITheme.GOLD, UITheme.semi_font()))
+	rv.add_child(UITheme.label("THE OTHER DEVICE'S CODE", 18, UITheme.GOLD, UITheme.semi_font()))
 	var how := UITheme.label(NEAR_HOW, 15, UITheme.TEXT_DIM)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rv.add_child(how)
@@ -648,7 +649,7 @@ func _person_row(p: Dictionary) -> Control:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", 19)
 	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(TEAL, 0.18), TEAL))
-	b.pressed.connect(func(): _free_challenge(id))      # (0.97.8: on computers too, the same setup as Multiplayer)
+	b.pressed.connect(func(): _room_invite(id))      # (0.97.9: connect first, then both pick in the duel room)
 	h.add_child(b)
 	_rows[id] = {"dot": dot, "status": st, "bars": bars, "ms": ms, "button": b}
 	_update_row(id, p)
@@ -861,6 +862,32 @@ func _challenge_dialog(id: String) -> void:
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn(row, "Cancel", _close_modal, Color.WHITE)
 	go.grab_focus()
+
+
+## (0.97.9) Retar: invite them into the duel room and wait for them to come in.
+func _room_invite(id: String) -> void:
+	var p := Net.person(id)
+	if not Net.room_invite(id):
+		Router.toast(Loc.t("They could not be reached. Try again in a moment."), 4.0)
+		return
+	StartLog.say("multiplayer: invited %s to a duel room" % str(p.get("name", "")))
+	var v := _modal_box(Loc.t("WAITING FOR %s") % str(p.get("name", "")).to_upper(), TEAL, 560)
+	var l := UITheme.label("Your invite is on their screen. When they join, you both pick your duelist and deck at the same time.", 18, UITheme.TEXT)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	_wait_card = v
+	_wait_cid = "room:" + str(Net.room.get("rid", ""))
+	_btn(v, "Cancel the invite", func():
+		Net.room_leave()
+		_close_modal(), Color.WHITE)
+
+
+func _on_room(ev: Dictionary) -> void:
+	var kind := str(ev.get("kind", ""))
+	if kind == "joined":
+		_close_modal()
+	elif kind == "declined" and _wait_card != null and is_instance_valid(_wait_card):
+		_on_answered({"cid": "", "from": ev.get("from", ""), "why": ev.get("why", "no")})
 
 
 func _waiting(id: String) -> void:

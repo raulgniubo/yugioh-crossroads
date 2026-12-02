@@ -843,7 +843,7 @@ func load_settings() -> void:
 	pad_map = cfg.get_value("pad", "map", pad_map)
 	show_fps = cfg.get_value("display", "show_fps", show_fps)
 	idle_save = cfg.get_value("display", "idle_save", idle_save)
-	var dr = cfg.get_value("display", "desk_rest", null)
+	var dr = cfg.get_value("display", "desk_rest") if cfg.has_section_key("display", "desk_rest") else null
 	hold_fps = bool(cfg.get_value("display", "hold_fps", hold_fps))
 	_looks_first = bool(cfg.get_value("display", "looks_first", false))
 	if cfg.has_section_key("graphics", "preset"):

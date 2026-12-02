@@ -817,6 +817,11 @@ func _net_choose_first() -> void:
 ## The quick reactions: a small row of buttons by your panel. What you pick shows over your duelist on
 ## both screens.
 func _net_reactions() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--net-leave-after="):      # dev: give up and go back after this many seconds
+			get_tree().create_timer(float(arg.trim_prefix("--net-leave-after="))).timeout.connect(func():
+				print("NET dev: leaving the duel")
+				_on_pause_action("net_leave"))
 	if _autoplay:
 		return
 	# One button by the corner icons; it opens the quick reactions above it (they stay out of the hand's way).
@@ -829,9 +834,18 @@ func _net_reactions() -> void:
 	root.offset_right = -276
 	root.offset_top = -74
 	root.offset_bottom = -22
-	root.z_index = 30
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(root)
+	# (0.97.9) On its own layer above the HUD: on an iPad the hand's touch area, added after it,
+	# took the tap and Say did nothing. Hidden while a menu or the results are up.
+	var lay := CanvasLayer.new()
+	lay.layer = 12
+	add_child(lay)
+	var full := Control.new()
+	full.set_anchors_preset(Control.PRESET_FULL_RECT)
+	full.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	full.theme = hud.theme
+	lay.add_child(full)
+	full.add_child(root)
 	_net_bar = root
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)

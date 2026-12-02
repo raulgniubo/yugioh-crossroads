@@ -18,6 +18,7 @@ signal changed                       # the people, the link or the groups change
 signal challenged(ch: Dictionary)    # somebody challenges you
 signal answered(ch: Dictionary)      # your challenge was answered (ok / no / gone)
 signal session_message(msg: Dictionary)
+signal room_event(ev: Dictionary)      # (0.97.9) the duel room: joined, declined, state, left, start
 
 static var DIR := Saves.u("online/")
 const KEY_DAYS := 90                 # how long the keys the steps ask for last
@@ -54,7 +55,11 @@ var status := "idle"                 # what this copy tells the others: idle, du
 var session = null                   # the NetDuel in progress
 var challenge_out := {}              # the challenge you sent and are waiting on
 var challenges_in := {}              # cid -> challenge waiting for your answer
-var lobby_open := false              # the Online screen is up: people are pinged more often
+var lobby_open := false
+## (0.97.9) The duel room: two people connected first, both pick at once and each sees the other's
+## pick; the one who invited sets the rules. {rid, peer, host, waiting, their: {...}}
+var room := {}
+var room_invites := {}               # rid -> invite waiting for your answer              # the Online screen is up: people are pinged more often
 
 # A test on one computer (no Tailscale).
 var local := false
@@ -540,8 +545,8 @@ var _status_at := 0
 func _auto_status() -> void:
 	if session != null:
 		return
-	if bool(challenge_out.get("accepted", false)):
-		set_status("busy")
+	if bool(challenge_out.get("accepted", false)) or not room.is_empty():
+		set_status("busy")      # (0.97.9: in a duel room too)
 		return
 	var sc := get_tree().current_scene
 	var at_menu := sc != null and sc.scene_file_path == Router.MAIN_MENU
@@ -641,7 +646,10 @@ func _on_message(c: NetConn, msg: Dictionary) -> void:
 			session.on_reconnect(id)
 		changed.emit()
 		if auto == "challenge" and challenge_out.is_empty() and session == null:
-			get_tree().create_timer(1.0).timeout.connect(func(): _auto_challenge(id))
+			if OS.get_environment("NET_ROOM") != "":
+				get_tree().create_timer(1.0).timeout.connect(func(): if room.is_empty(): room_invite(id))
+			else:
+				get_tree().create_timer(1.0).timeout.connect(func(): _auto_challenge(id))
 		return
 	if c.peer == "" or not conns.has(c.peer):
 		return      # (nothing is taken from a copy that has not said who it is)
@@ -653,8 +661,49 @@ func _on_message(c: NetConn, msg: Dictionary) -> void:
 				changed.emit()
 		"group":
 			_take_group(msg)
+		"room_invite":
+			msg["from"] = from
+			if status != "idle" or session != null or not room.is_empty() or not challenge_out.is_empty():
+				c.send({"k": "room_no", "rid": msg.get("rid", ""), "why": "away" if status == "away" else "busy"})
+				return
+			msg["cid"] = str(msg["rid"])      # (the card that shows it goes by "cid")
+			room_invites[str(msg["rid"])] = msg
+			if auto == "accept":
+				get_tree().create_timer(0.5).timeout.connect(func(): room_answer(str(msg["rid"]), true))
+			else:
+				ChallengeCard.show_for(msg)
+		"room_join":
+			if str(room.get("rid", "")) == str(msg.get("rid", "")) and str(room.get("peer", "")) == from and bool(room.get("host", false)):
+				room["waiting"] = false
+				print("NET room ", room["rid"], ": ", from, " came in")
+				room_event.emit({"kind": "joined", "from": from})
+				CharacterSelect.open_room.call_deferred()
+		"room_no":
+			if str(room.get("rid", "")) == str(msg.get("rid", "")) and str(room.get("peer", "")) == from:
+				room = {}
+				set_status("idle")
+				room_event.emit({"kind": "declined", "from": from, "why": str(msg.get("why", "no"))})
+		"room_state":
+			if str(room.get("rid", "")) == str(msg.get("rid", "")) and str(room.get("peer", "")) == from:
+				room["their"] = msg
+				room_event.emit({"kind": "state", "from": from, "state": msg})
+		"room_leave":
+			var rid := str(msg.get("rid", ""))
+			if room_invites.has(rid):
+				room_invites.erase(rid)
+				answered.emit({"cid": rid, "from": from, "cancelled": true})
+			if str(room.get("rid", "")) == rid and str(room.get("peer", "")) == from:
+				room = {}
+				if session == null:
+					set_status("idle")
+				room_event.emit({"kind": "left", "from": from})
 		"challenge":
 			msg["from"] = from
+			if str(room.get("rid", "")) != "" and str(msg.get("rid", "")) == str(room.get("rid", "")) and str(room.get("peer", "")) == from:
+				# (0.97.9) the room's host says go: the guest answers with what it picked there
+				challenges_in[str(msg["cid"])] = msg
+				room_event.emit({"kind": "start", "from": from, "challenge": msg})
+				return
 			if status != "idle" or session != null or not challenge_out.is_empty():
 				c.send({"k": "decline", "cid": msg.get("cid", ""), "why": "away" if status == "away" else "busy"})
 				return
@@ -701,6 +750,10 @@ func _on_closed(c: NetConn, why: String) -> void:
 		if str(challenge_out.get("to", "")) == c.peer and session == null:
 			challenge_out = {}
 			answered.emit({"cid": "", "from": c.peer, "gone": true})
+		if str(room.get("peer", "")) == c.peer and session == null:
+			room = {}
+			set_status("idle")
+			room_event.emit({"kind": "left", "from": c.peer, "gone": true})
 		changed.emit()
 
 
@@ -891,7 +944,7 @@ func challenge(id: String, opts: Dictionary) -> bool:
 		"lp": int(opts.get("lp", 8000)), "destiny": bool(opts.get("destiny", Settings.destiny_draw)),
 		"anime": bool(opts.get("anime", false)), "char": str(opts.get("char", "")),
 		"free": bool(opts.get("free", false)), "field": str(opts.get("field", "auto")), "rule": str(opts.get("rule", "")),
-		"deck_name": str(deck_lists(str(opts["deck"]))["name"]), "score": self_addrs})
+		"deck_name": str(deck_lists(str(opts["deck"]))["name"]), "score": self_addrs, "rid": str(opts.get("rid", ""))})
 	if not ok:
 		challenge_out = {}
 	return ok
@@ -909,6 +962,62 @@ func decline(cid: String, why := "no") -> void:
 	challenges_in.erase(cid)
 	if not ch.is_empty():
 		send_to(str(ch["from"]), {"k": "decline", "cid": cid, "why": why})
+
+
+## (0.97.9) Invite someone into a duel room. They answer (room_join / room_no); then both pick.
+func room_invite(id: String) -> bool:
+	if session != null or not room.is_empty() or not challenge_out.is_empty():
+		return false
+	var rid := "%08x" % randi()
+	room = {"rid": rid, "peer": id, "host": true, "waiting": true, "their": {}}
+	if not send_to(id, {"k": "room_invite", "rid": rid}):
+		room = {}
+		return false
+	set_status("busy")
+	print("NET room ", rid, ": invited ", id)
+	return true
+
+
+## Yes or no to an invite. Yes puts you in the room (as the guest).
+func room_answer(rid: String, yes: bool) -> bool:
+	var inv: Dictionary = room_invites.get(rid, {})
+	room_invites.erase(rid)
+	if inv.is_empty():
+		return false
+	var from := str(inv["from"])
+	if not yes or session != null or not room.is_empty():
+		send_to(from, {"k": "room_no", "rid": rid, "why": "no" if not yes else "busy"})
+		return false
+	room = {"rid": rid, "peer": from, "host": false, "waiting": false, "their": {}}
+	set_status("busy")
+	if not send_to(from, {"k": "room_join", "rid": rid}):
+		room = {}
+		set_status("idle")
+		return false
+	print("NET room ", rid, ": joined ", from)
+	room_event.emit({"kind": "joined", "from": from})
+	CharacterSelect.open_room.call_deferred()
+	return true
+
+
+## What you have picked (and, for the host, the rules): sent each time it changes.
+func room_send(state: Dictionary) -> void:
+	if room.is_empty():
+		return
+	var m := state.duplicate()
+	m["k"] = "room_state"
+	m["rid"] = room["rid"]
+	send_to(str(room["peer"]), m)
+
+
+func room_leave() -> void:
+	if room.is_empty():
+		return
+	send_to(str(room["peer"]), {"k": "room_leave", "rid": room["rid"]})
+	print("NET room ", room["rid"], ": left")
+	room = {}
+	if session == null:
+		set_status("idle")
 
 
 ## Accept a challenge with one of your decks. The challenger then says who hosts the duel (see _on_accepted).
@@ -966,6 +1075,8 @@ func _on_go(from: String, msg: Dictionary) -> void:
 ## Both know who hosts: the duel screen opens on both sides (see NetDuel).
 func _begin(peer: String, sid: String, hosting: bool, opts: Dictionary, why: String, challenger: bool) -> void:
 	challenge_out = {}
+	if not room.is_empty():
+		room["their"] = {}      # (the room stays for after the duel: picks start again, nobody ready)
 	var nd := NetDuel.new()
 	nd.peer = peer
 	nd.sid = sid
@@ -982,7 +1093,7 @@ func _begin(peer: String, sid: String, hosting: bool, opts: Dictionary, why: Str
 
 func end_session() -> void:
 	session = null
-	set_status("idle")
+	set_status("idle" if room.is_empty() else "busy")
 
 
 # ------------------------------------------------------------------ your record against each member

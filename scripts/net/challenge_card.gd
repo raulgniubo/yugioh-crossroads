@@ -73,6 +73,9 @@ func _ready() -> void:
 	h.add_child(v)
 	var p := Net.person(str(ch.get("from", "")))
 	var name := str(p.get("name", Loc.t("Someone")))
+	if ch.has("rid") and str(ch.get("k", "")) == "room_invite":
+		_room_invite(v, name)
+		return
 	v.add_child(UITheme.label(Loc.t("%s CHALLENGES YOU!") % name.to_upper(), 36, TEAL, UITheme.title_font()))
 	if str(p.get("title", "")) != "":
 		v.add_child(UITheme.label(str(p["title"]), 17, UITheme.GOLD))
@@ -163,7 +166,10 @@ func _process(delta: float) -> void:
 	_t -= delta
 	_left.text = Loc.t("Goes away in %d s") % maxi(0, int(ceil(_t)))
 	if _t <= 0.0:
-		Net.decline(str(ch["cid"]), "time")
+		if ch.has("rid") and str(ch.get("k", "")) == "room_invite":
+			Net.room_answer(str(ch["rid"]), false)
+		else:
+			Net.decline(str(ch["cid"]), "time")
 		_close()
 
 
@@ -208,6 +214,42 @@ func _free_answer(v: VBoxContainer, ch: Dictionary) -> void:
 	no.custom_minimum_size = Vector2(170, 58)
 	no.pressed.connect(func():
 		Net.decline(str(ch["cid"]))
+		_close())
+	row.add_child(no)
+	_left = UITheme.label("", 14, UITheme.TEXT_DIM)
+	v.add_child(_left)
+	Sfx.play("draw", -2.0)
+	ok.grab_focus()
+
+
+## (0.97.9) An invite into a duel room: Join puts both of you in the room, where you pick your
+## duelist and deck at the same time and see each other's picks.
+func _room_invite(v: VBoxContainer, name: String) -> void:
+	v.add_child(UITheme.label(Loc.t("%s INVITES YOU TO DUEL!") % name.to_upper(), 36, TEAL, UITheme.title_font()))
+	var t := UITheme.label(Loc.t("You both go into a duel room: each picks a duelist and a deck at the same time and sees the other's pick. %s sets the rules and the field.") % name, 19, UITheme.TEXT)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(t)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var ok := Button.new()
+	ok.text = "Join"
+	ok.custom_minimum_size = Vector2(0, 58)
+	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok.add_theme_font_size_override("font_size", 22)
+	ok.add_theme_stylebox_override("normal", UITheme.button_box(Color(TEAL, 0.25), TEAL))
+	ok.pressed.connect(func():
+		_gone = true
+		Sfx.play("summon", -6.0)
+		if not Net.room_answer(str(ch["rid"]), true):
+			Router.toast(Loc.t("They could not be reached. Try again in a moment."), 4.0)
+		_close())
+	row.add_child(ok)
+	var no := Button.new()
+	no.text = "Decline"
+	no.custom_minimum_size = Vector2(170, 58)
+	no.pressed.connect(func():
+		Net.room_answer(str(ch["rid"]), false)
 		_close())
 	row.add_child(no)
 	_left = UITheme.label("", 14, UITheme.TEXT_DIM)

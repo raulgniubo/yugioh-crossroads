@@ -2938,3 +2938,13 @@ Not done: Bluetooth (needs native code on both systems: an Android plugin and Co
 - Rest on computers: `desk_rest` (display/desk_rest), default on for Very Low/Low, turned on when picking those; any key, mouse motion or pad input wakes it.
 - Dev: `--preset=N` (computer preset for the run, also sets desk_level).
 - Measured (llvmpipe, OpenGL, Domino downtown): High 1302 draws / 1.35M tris / pictures 1354 MB / 1453 ms a frame -> Very Low 352 / 321k / 328 MB / 330 ms. Main menu (Forward+): High 520k tris, pictures 963 MB -> Very Low 233k, 277 MB.
+
+## 0.98.0: the duel room (connect first, pick together, stay connected)
+- Retar in Multiplayer (Local and Online) now sends `room_invite`; the other sees "X INVITES YOU TO DUEL!" (ChallengeCard._room_invite) and Join sends `room_join`. Net.room = {rid, peer, host, waiting, their}; status "busy" while in a room (also in `_auto_status`).
+- Both sides open `CharacterSelect.open_room()` (tree root, z 120): the versus screen in room mode. Every 0.2 s `_room_tick` sends `room_state` {char, deck_name, ready, rev, rules (host only)} when it changed. The other side's panel shows their duelist live, "Choosing..." / "READY!". The guest takes the host's rules (`_vs_take`, locked cards) when `rev` changes and loses its ready.
+- READY! toggles ready (after the usual checks). Changing your pick (or the host's rules) clears it. Host with both ready on the same rev: `Net.challenge` with `rid`; the guest's Net answers that challenge by itself (room_event "start" -> Net.accept with its pick). Then the usual go / NetDuel.
+- The room stays during the duel (`their` cleared). Leaving the duel -> menu_open "online" -> MainMenu opens the Multiplayer list (nearby when nearby) and the room again: another duel without connecting. Back in the room screen = `room_leave`; the other gets "X left the duel room." A dropped line closes it too.
+- Duel "Say" button: on its own CanvasLayer (12) above the HUD (on the iPad the hand's area took the tap).
+- Local screen says "device" instead of "phone". Settings: `desk_rest` read without the config error.
+- Dev: NET_ROOM=1 with --net-auto (invite instead of challenge), --room-ready, --room-shot=path, --net-leave-after=S. Checked headless (two copies, /tmp/room2.sh): invite, join, both ready, duel, leave, back in the room, 6 duels in a row.
+- Not reproduced: the iPad not going back to YOU after picking another duelist (works in tests and as a tablet); `multiplayer: picked X (was Y)` is in the start log now.

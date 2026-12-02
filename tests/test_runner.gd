@@ -13518,6 +13518,35 @@ func _test_096() -> void:
 	await _weld_check()
 	# ---- online stays on computers
 	check(Device.real_mobile() == false, "(online test: on a computer the online screen opens as before)")
+	# ---- (0.97.9) Multiplayer picker: you can go back to your own duelist after trying another
+	Engine.set_meta("dev_pretend", "tablet")
+	var keep_ml: int = Settings.mobile_level
+	Settings.mobile_level = 3
+	var vcs := CharacterSelect.new()
+	vcs.versus = {"peer": "xroads-near-test", "name": "Mako", "answer": false}
+	get_tree().root.add_child(vcs)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	print("VSPICK start me=", vcs._me, " picking=", vcs._picking, " rule=", vcs._vs_rule)
+	vcs._choose("joey")
+	print("VSPICK after joey me=", vcs._me)
+	vcs._choose("player")
+	print("VSPICK after player me=", vcs._me)
+	check(vcs._me == "player", "Multiplayer: after another duelist, your own one can be picked again")
+	for t in vcs._grid.get_children():
+		if str(t.get_meta("key", "")) == "joey":
+			(t as Button).pressed.emit()
+	await get_tree().process_frame
+	for t in vcs._grid.get_children():
+		if str(t.get_meta("key", "")) == "player":
+			(t as Button).pressed.emit()
+	await get_tree().process_frame
+	print("VSPICK by tiles me=", vcs._me)
+	check(vcs._me == "player", "and the same by pressing the tiles")
+	vcs.queue_free()
+	await get_tree().process_frame
+	Settings.mobile_level = keep_ml
+	Engine.set_meta("dev_pretend", "")
 	DirAccess.remove_absolute(tmp.path_join("withcards/cards.json"))
 
 

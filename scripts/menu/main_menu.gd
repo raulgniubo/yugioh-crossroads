@@ -159,7 +159,14 @@ func _ready() -> void:
 		_on_album.call_deferred()
 	elif Router.menu_open == "online":
 		Router.menu_open = ""
-		_on_online.call_deferred()
+		if Net.nearby or not Net.room.is_empty():
+			# (0.97.9) Back from a duel with someone: straight to that list, and into the room again
+			# if you are both still in it (another duel without connecting again).
+			_open_multiplayer.call_deferred(Net.nearby)
+			if not Net.room.is_empty():
+				CharacterSelect.open_room.call_deferred()
+		else:
+			_on_online.call_deferred()
 	elif Router.menu_open == "saves":
 		Router.menu_open = ""
 		_on_saves.call_deferred()

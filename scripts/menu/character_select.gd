@@ -34,6 +34,20 @@ var _fate_pair: Array = []
 var _vs_rule := "free"
 var _vs_fl := false
 var _vs_paint: Callable
+# (0.97.9) the duel room: both pick at once and see each other's pick; the host sets the rules
+var _vs_face: TextureRect
+var _vs_line: Label
+var _vs_tag: Label
+var _vs_ready := false
+var _vs_ready_sig := ""
+var _vs_rev := 0
+var _vs_rules_json := ""
+var _vs_seen_rev := -1
+var _vs_sent := ""
+var _vs_their := {}
+var _vs_their_char := "?"
+var _vs_started := false
+var _vs_deck_names := {}
 
 const W := 1920.0
 const H := 1080.0
@@ -215,6 +229,15 @@ func _ready() -> void:
 	_focus_opp.call_deferred()
 	if not versus.is_empty():
 		_apply_versus()
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--vs-pick="):      # dev: tap these tiles one after another (e.g. joey,player)
+				for k in arg.trim_prefix("--vs-pick=").split(","):
+					await get_tree().create_timer(2.0).timeout
+					print("VS PICK TAP ", k)
+					for t in _grid.get_children():
+						if str(t.get_meta("key", "")) == k:
+							(t as Button).pressed.emit()
+					print("VS PICK NOW ", _me)
 
 
 ## The tile of whoever is picked gets the keyboard / controller focus, so arrows start there.
@@ -1042,6 +1065,7 @@ func _roster_card(key: String) -> Control:
 
 func _choose(key: String) -> void:
 	if not versus.is_empty():
+		StartLog.say("multiplayer: picked %s (was %s)" % [key, _me])      # (0.97.9: the iPad would not go back to YOU)
 		_picking = "me"      # (Multiplayer: the other side is a person, who picks for themselves)
 		if _vs_rule == "own" and key != "player":
 			Sfx.play("error", -8.0)
@@ -1930,6 +1954,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func close() -> void:
 	if _starting:
 		return
+	if versus.has("rid") and str(Net.room.get("rid", "")) == str(versus["rid"]):
+		Net.room_leave()
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 0.0, 0.2)
 	await tw.finished
@@ -1975,7 +2001,8 @@ func _apply_versus() -> void:
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var their_char := str(fixed.get("char", ""))
 	face.texture = Portraits.get_portrait(their_char if answering and their_char != "" and their_char != "player" else "net:" + str(versus.get("peer", "")), true)
-	if face.texture != null:
+	_vs_face = face
+	if face.texture != null or versus.has("rid"):
 		cv.add_child(face)
 	var nm := UITheme.label(str(versus.get("name", "")).to_upper(), 34, Color.WHITE, UITheme.title_font())
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1984,17 +2011,42 @@ func _apply_versus() -> void:
 	if answering:
 		var who := Loc.t("their own duelist") if their_char in ["", "player"] else str(Characters.get_char(their_char).get("name", their_char))
 		line = Loc.t("Plays as %s, with %s.") % [who, str(fixed.get("deck_name", ""))]
+	if versus.has("rid"):
+		line = Loc.t("Choosing their duelist and deck...")
 	var ll := UITheme.label(line, 18, Color("2de2e6"))
 	ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cv.add_child(ll)
+	_vs_line = ll
+	_vs_tag = UITheme.label("", 30, Color("5cf08a"), UITheme.title_font())
+	_vs_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(_vs_tag)
 	if answering:
 		_vs_rule = str(fixed.get("rule", "anime" if bool(fixed.get("anime", false)) else "free"))
 		_vs_fl = bool(fixed.get("fl", false))
 	_build_vs_rules(answering)
 	_vs_fit_rule()
-	if answering:
-		# The field and the rules are the challenger's: shown, not changed.
+	if answering and not versus.has("rid"):
+		_vs_take(fixed)
+	elif answering:
+		for c in [_field_card, _rules_card]:
+			if c != null:
+				_lock(c as Control)
+	_go.text = Loc.t("ACCEPT!") if answering else Loc.t("CHALLENGE!")
+	_go.add_theme_font_size_override("font_size", 52)
+	_go.tooltip_text = ""
+	if versus.has("rid"):
+		_room_setup()
+
+
+## The field and the rules are the challenger's (or the room host's): shown, not changed.
+func _vs_take(fixed: Dictionary) -> void:
+	if true:
+		_vs_rule = str(fixed.get("rule", "anime" if bool(fixed.get("anime", false)) else "free"))
+		_vs_fl = bool(fixed.get("fl", false))
+		if _vs_paint.is_valid():
+			_vs_paint.call()
+		_vs_fit_rule()
 		_field = str(fixed.get("field", "auto"))
 		if _field != "auto" and not FieldThemes.THEMES.has(_field):
 			_field = "auto"
@@ -2011,13 +2063,10 @@ func _apply_versus() -> void:
 		if _fate_pair.size() == 2:
 			(_fate_pair[0] as Button).set_pressed_no_signal(dd)
 			(_fate_pair[1] as Button).set_pressed_no_signal(not dd)
+		_refresh_all()
 		for c in [_field_card, _rules_card]:
 			if c != null:
 				_lock(c as Control)
-		_refresh_all()
-	_go.text = Loc.t("ACCEPT!") if answering else Loc.t("CHALLENGE!")
-	_go.add_theme_font_size_override("font_size", 52)
-	_go.tooltip_text = ""
 
 
 func _lock(c: Control) -> void:
@@ -2112,6 +2161,9 @@ func _build_vs_rules(answering: bool) -> void:
 
 
 func _versus_go() -> void:
+	if versus.has("rid") and _vs_ready:
+		_room_ready(false)      # (pressed again: not ready, to change something)
+		return
 	if _vs_rule == "own" and _me != "player":
 		Router.toast(Loc.t("This duel is with your own duelist and your own decks."), 3.0)
 		return
@@ -2137,8 +2189,190 @@ func _versus_go() -> void:
 		Sfx.play("error", -6.0)
 		Router.toast(Loc.t("That deck has fewer than 40 cards. Pick another deck."), 4.0)
 		return
+	if versus.has("rid"):
+		_room_ready(true)
+		return
 	_starting = true
 	Sfx.play("summon", -4.0)
 	versus_done.emit({"char": _me, "deck": send_deck, "field": _field, "lp": _lp, "rule": _vs_rule, "fl": _vs_fl,
 		"match": _match_btn != null and _match_btn.button_pressed,
 		"destiny": not (_fate_off_btn != null and _fate_off_btn.button_pressed)})
+
+
+# ------------------------------------------------------------------ the duel room (0.97.9)
+
+## Open the room's screen for the room you are in (both sides call this once the other came in,
+## and again when you come back from a duel together).
+static func open_room() -> void:
+	var r: Dictionary = Net.room
+	var tree := Engine.get_main_loop() as SceneTree
+	if r.is_empty() or tree == null:
+		return
+	for n in tree.root.find_children("*", "CharacterSelect", true, false):
+		if str((n as CharacterSelect).versus.get("rid", "")) == str(r["rid"]) and not n.is_queued_for_deletion():
+			return
+	var peer := str(r["peer"])
+	var cs := CharacterSelect.new()
+	cs.versus = {"peer": peer, "name": str(Net.person(peer).get("name", "")), "answer": not bool(r["host"]), "rid": str(r["rid"]),
+		"host": bool(r["host"]), "fixed": {}}
+	cs.z_index = 120
+	tree.root.add_child(cs)
+	StartLog.say("multiplayer: in the duel room with %s (%s)" % [str(cs.versus["name"]), "host" if bool(r["host"]) else "guest"])
+
+
+func _room_setup() -> void:
+	_go.text = Loc.t("READY!")
+	Net.room_event.connect(_on_room_event)
+	Net.answered.connect(_on_room_answered)
+	_vs_tag.text = Loc.t("Choosing...")
+	_vs_tag.add_theme_color_override("font_color", UITheme.TEXT_DIM)
+	var t := Timer.new()
+	t.wait_time = 0.2
+	t.autostart = true
+	t.timeout.connect(_room_tick)
+	add_child(t)
+	if not (Net.room.get("their", {}) as Dictionary).is_empty():
+		_room_take(Net.room["their"])
+	_room_tick()
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--room-ready":      # dev: press READY! by itself after a moment
+			get_tree().create_timer(3.0).timeout.connect(func():
+				if not _vs_ready:
+					_versus_go()
+				print("ROOM ready pressed: ", _vs_ready, " as ", _me, " / ", _my_deck))
+		elif arg.begins_with("--room-shot="):      # dev: a picture of the room a moment after it opens
+			var path := arg.trim_prefix("--room-shot=")
+			get_tree().create_timer(6.0).timeout.connect(func():
+				get_viewport().get_texture().get_image().save_png(path)
+				print("ROOM shot ", path))
+
+
+func _on_room_answered(a: Dictionary) -> void:
+	if _vs_started and str(a.get("from", "")) == str(versus.get("peer", "")) and not a.get("cancelled", false):
+		_vs_started = false
+		_room_ready(false)
+		Router.toast(Loc.t("The duel did not start. Press READY! again."), 4.0)
+
+
+func _vs_rules() -> Dictionary:
+	return {"rule": _vs_rule, "fl": _vs_fl, "field": _field, "lp": _lp,
+		"mode": "match" if (_match_btn != null and _match_btn.button_pressed) else "single",
+		"destiny": not (_fate_off_btn != null and _fate_off_btn.button_pressed)}
+
+
+func _vs_sig() -> String:
+	var a := [_me, _my_deck]
+	if bool(versus.get("host", false)):
+		a.append(_vs_rules())
+	return JSON.stringify(a)
+
+
+func _vs_deck_name() -> String:
+	if not _vs_deck_names.has(_my_deck):
+		_vs_deck_names[_my_deck] = str(Net.deck_lists(_my_deck).get("name", ""))
+	return str(_vs_deck_names[_my_deck])
+
+
+## The deck as it is sent for the duel (Anime decks only: the anime deck's own key).
+func _vs_send_deck() -> String:
+	if _vs_rule == "anime":
+		var ver := _version_in(_me, _my_deck)
+		return DeckTiers.anime_key(_base_of(_me), ver) if ver in DeckTiers.ANIME_VERSIONS else ""
+	return _my_deck
+
+
+func _room_ready(on: bool) -> void:
+	print("ROOM ready ", on)
+	_vs_ready = on
+	_vs_ready_sig = _vs_sig() if on else ""
+	_go.text = Loc.t("READY ✓") if on else Loc.t("READY!")
+	_go.add_theme_font_size_override("font_size", 46 if on else 52)
+	Sfx.play("summon" if on else "card", -8.0)
+	if on:
+		Router.toast(Loc.t("Ready. The duel starts when %s is ready too. Press again to change something.") % str(versus.get("name", "")), 4.0)
+	_room_tick()
+
+
+func _room_tick() -> void:
+	if Net.session != null:
+		queue_free()      # (the duel is starting: this screen is done)
+		return
+	if str(Net.room.get("rid", "")) != str(versus.get("rid", "")) or _vs_started:
+		return
+	var host := bool(versus.get("host", false))
+	if host:
+		var rj := JSON.stringify(_vs_rules())
+		if rj != _vs_rules_json:
+			_vs_rules_json = rj
+			_vs_rev += 1
+	if _vs_ready and _vs_sig() != _vs_ready_sig:
+		_room_ready(false)
+	var st := {"char": _me, "deck_name": _vs_deck_name(), "ready": _vs_ready, "rev": _vs_rev if host else _vs_seen_rev}
+	if host:
+		st["rules"] = _vs_rules()
+	var js := JSON.stringify(st)
+	if js != _vs_sent:
+		_vs_sent = js
+		Net.room_send(st)
+	if host and _vs_ready and bool(_vs_their.get("ready", false)) and int(_vs_their.get("rev", -1)) == _vs_rev:
+		_room_start()
+
+
+## The other side's pick (and, from the host, the rules) came in.
+func _room_take(st: Dictionary) -> void:
+	_vs_their = st
+	var c := str(st.get("char", ""))
+	if c != _vs_their_char and _vs_face != null:
+		_vs_their_char = c
+		var key := c if c != "" and c != "player" else "net:" + str(versus.get("peer", ""))
+		_vs_face.texture = Portraits.get_portrait(key, true)
+	if _vs_line != null:
+		var who := Loc.t("their own duelist") if c in ["", "player"] else str(Characters.get_char(c).get("name", c))
+		_vs_line.text = Loc.t("Plays as %s, with %s.") % [who, str(st.get("deck_name", ""))]
+	if _vs_tag != null:
+		_vs_tag.text = Loc.t("READY!") if bool(st.get("ready", false)) else Loc.t("Choosing...")
+		_vs_tag.add_theme_color_override("font_color", Color("5cf08a") if bool(st.get("ready", false)) else UITheme.TEXT_DIM)
+	if not bool(versus.get("host", false)) and st.has("rules") and int(st.get("rev", -1)) != _vs_seen_rev:
+		var first := _vs_seen_rev < 0
+		_vs_seen_rev = int(st.get("rev", -1))
+		_vs_take(st["rules"])
+		if _vs_ready:
+			_room_ready(false)
+		if not first:
+			Router.toast(Loc.t("%s changed the rules.") % str(versus.get("name", "")), 3.0)
+		_vs_sent = ""      # (say again which rules this side has seen)
+
+
+func _on_room_event(ev: Dictionary) -> void:
+	if not is_instance_valid(self) or is_queued_for_deletion():
+		return
+	match str(ev.get("kind", "")):
+		"state":
+			_room_take(ev.get("state", {}))
+		"left":
+			Router.toast(Loc.t("%s left the duel room.") % str(versus.get("name", "")) if not bool(ev.get("gone", false)) else Loc.t("The line to %s dropped.") % str(versus.get("name", "")), 4.0)
+			versus.erase("rid")
+			_starting = false
+			close()
+		"start":
+			# (the guest: the host says go; the answer is what was picked here)
+			var ch: Dictionary = ev.get("challenge", {})
+			_vs_started = true
+			_go.text = Loc.t("Starting...")
+			StartLog.say("multiplayer: room duel starts as %s with %s" % [_me, _my_deck])
+			Net.accept(str(ch.get("cid", "")), _vs_send_deck(), _me)
+
+
+## The host: both ready on the same rules. The usual challenge goes out with the room's mark, and
+## the guest answers it by itself with its pick.
+func _room_start() -> void:
+	_vs_started = true
+	_go.text = Loc.t("Starting...")
+	var r := _vs_rules()
+	var opts := {"deck": _vs_send_deck(), "mode": str(r["mode"]), "fl": bool(r["fl"]), "lp": int(r["lp"]), "destiny": bool(r["destiny"]),
+		"free": true, "char": _me, "field": str(r["field"]), "rule": str(r["rule"]), "anime": str(r["rule"]) == "anime", "rid": str(versus["rid"])}
+	StartLog.say("multiplayer: room duel starts as %s with %s on %s" % [_me, _my_deck, str(r["field"])])
+	if not Net.challenge(str(versus["peer"]), opts):
+		_vs_started = false
+		_room_ready(false)
+		Router.toast(Loc.t("They could not be reached. Try again in a moment."), 4.0)
