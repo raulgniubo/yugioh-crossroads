@@ -186,7 +186,7 @@ func _refresh(force: bool) -> void:
 		shape = "%s|%s|%s|%s" % [Net.current, Net.link_state, Net.near_code, Net.near_note]
 		if Net.link_state == "running":
 			for p in Net.people():
-				shape += "|%s:%s:%s:%s" % [p["id"], str(p["online"]), str(p["known"]), p["name"]]
+				shape += "|%s:%s:%s:%s:%d" % [p["id"], str(p["online"]), str(p["known"]), p["name"], JSON.stringify(Avatars.guests.get("net:" + str(p["id"]), {})).hash()]      # (0.98.1: a new look, a new picture)
 	if shape == _shape and not force:
 		_update_rows()
 		return

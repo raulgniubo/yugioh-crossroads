@@ -750,6 +750,8 @@ func _on_closed(c: NetConn, why: String) -> void:
 		if str(challenge_out.get("to", "")) == c.peer and session == null:
 			challenge_out = {}
 			answered.emit({"cid": "", "from": c.peer, "gone": true})
+		if nearby and not _near_peers.has(c.peer) and session == null:
+			members.erase(c.peer)      # (0.98.1: called by its code and now gone: not left as "Connecting...")
 		if str(room.get("peer", "")) == c.peer and session == null:
 			room = {}
 			set_status("idle")
@@ -831,6 +833,9 @@ func _guest_look(id: String, h: Dictionary) -> void:
 	var key := "net:" + id
 	var look: Dictionary = (h.get("look", {}) as Dictionary).duplicate()
 	look["duelist_name"] = str(h.get("name", "Duelist"))
+	# (0.98.1) The same look again (they called back, or typed this copy's code): the picture already
+	# made stays. Dropping it each time left the lobby showing a blank white square.
+	var same := Avatars.guests.has(key) and JSON.stringify(Avatars.guests[key]) == JSON.stringify(look)
 	Avatars.guests[key] = look
 	var styles: Array = Profile.STYLES
 	var st := int(look.get("style", 0))
@@ -839,7 +844,8 @@ func _guest_look(id: String, h: Dictionary) -> void:
 		"color": col, "personality": str(styles[st]) if st > 0 and st < styles.size() else "kind", "era": "Crossroads",
 		"deck": "", "voice_pick": int(h.get("voice", 0)), "body": int(look.get("look_body", 0)),
 		"intro_line": int(h.get("intro", 0)), "win_line": int(h.get("win_line", 0)), "online": true}
-	Portraits.forget_key(key)
+	if not same:
+		Portraits.forget_key(key)
 
 
 # ------------------------------------------------------------------ challenges
@@ -1301,6 +1307,13 @@ func _near_tick(now: int) -> void:
 		for t in _near_targets:
 			_near_udp.set_dest_address(str(t), _near_udp_to)
 			_near_udp.put_packet(say)
+	# (0.98.1) Someone not heard from for a while and with no line open is gone (their game was
+	# closed or restarted: it comes back under a new name). They stayed listed as "Connecting...".
+	for old in _near_peers.keys():
+		if now - int(_near_peers[old]["seen"]) > 9000 and not conns.has(old):
+			_near_peers.erase(old)
+			members.erase(old)
+			changed.emit()
 	while _near_udp.get_available_packet_count() > 0:
 		var pk := _near_udp.get_packet()
 		var from := _near_udp.get_packet_ip()
