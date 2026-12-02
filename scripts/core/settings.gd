@@ -37,6 +37,9 @@ var sleeve := "default"         # the back of your own cards in a duel (see Card
 var field_theme := "auto"
 var language := "en"
 var show_fps := false
+## (0.97.5) Phones: duels and menus drop to 30 FPS while nothing moves and nobody touches (Router).
+var idle_save := true
+var _idle_on := false
 ## "Hold the frame rate": when the picture gets heavy the 3D view is drawn a little softer
 ## instead of slower, and sharpened again when there is room. `auto_k` is that factor.
 var hold_fps := false
@@ -128,7 +131,7 @@ const MOBILE_LEVELS := [
 	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true, "card": 320, "big": 512, "art": 384, "stage": [384, 480], "fps": 60, "tris": [80000, 8000]},
 	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true, "card": 384, "big": 640, "art": 512, "stage": [448, 560], "fps": 60, "tris": [150000, 16000]},
 	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60, "tris": [300000, 16000]},
-	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60, "tris": [0, 0]},
+	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60, "tris": [600000, 0]},
 ]
 ## The frame rates on offer (those the screen can show): 30 is the coolest and lasts longest.
 const MOBILE_FPS_CHOICES := [30, 60, 90, 120]
@@ -538,6 +541,19 @@ func tune_environment(e: Environment) -> void:
 ## A place to nudge one scene's light on the full renderer only (and to try values from the
 ## command line). With ShaderFix in place the defaults change nothing.
 static func fplus_env(e: Environment, amb := 1.0, fog := 1.0, exposure := 1.0) -> void:
+	if Device.mobile() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# (0.97.5) Android's OpenGL picture: the same small step toward a computer's as the worlds
+		# get (CityBuilder.GL_PHONE_LOOK): less fill light, a touch darker, a touch more contrast.
+		var L: Dictionary = CityBuilder.GL_PHONE_LOOK
+		e.ambient_light_energy *= float(L["amb"])
+		e.tonemap_exposure *= float(L["exp"])
+		if e.adjustment_enabled:
+			e.adjustment_contrast *= float(L["con"])
+		else:
+			e.adjustment_enabled = true
+			e.adjustment_contrast = float(L["con"])
+			e.adjustment_saturation = float(L["sat"])
+		return
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var tm := -1
@@ -773,6 +789,7 @@ func load_settings() -> void:
 	pad_rumble = bool(cfg.get_value("pad", "rumble", pad_rumble))
 	pad_map = cfg.get_value("pad", "map", pad_map)
 	show_fps = cfg.get_value("display", "show_fps", show_fps)
+	idle_save = cfg.get_value("display", "idle_save", idle_save)
 	hold_fps = bool(cfg.get_value("display", "hold_fps", hold_fps))
 	_looks_first = bool(cfg.get_value("display", "looks_first", false))
 	if cfg.has_section_key("graphics", "preset"):
@@ -909,6 +926,7 @@ func save_settings() -> void:
 	cfg.set_value("pad", "rumble", pad_rumble)
 	cfg.set_value("pad", "map", pad_map)
 	cfg.set_value("display", "show_fps", show_fps)
+	cfg.set_value("display", "idle_save", idle_save)
 	cfg.set_value("display", "hold_fps", hold_fps)
 	cfg.set_value("display", "looks_first", true)
 	cfg.set_value("display", "hold_reset_0338", true)
@@ -942,6 +960,21 @@ func apply_fps() -> void:
 		vsync = true
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = maxi(fps_cap, 0)
+	_idle_on = false
+
+
+## (0.97.5) At rest (see Router._rest_tick): 30 FPS on a phone; back to the chosen rate otherwise.
+var rest_count := 0
+func set_idle(on: bool) -> void:
+	on = on and Device.mobile() and idle_save and mobile_fps > 30
+	if on == _idle_on:
+		return
+	_idle_on = on
+	Engine.max_fps = 30 if on else maxi(fps_cap, 0)
+	if on:
+		rest_count += 1
+		if rest_count == 1:
+			StartLog.say("at rest: 30 FPS while nothing moves (the first touch brings %d back)" % mobile_fps)
 
 
 static func fps_name(cap: int) -> String:

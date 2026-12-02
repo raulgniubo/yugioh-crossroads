@@ -36,7 +36,25 @@ var _perf_full := false
 var _probe_t := 0.0
 
 
+## (0.97.5) Rest on a phone: a duel waiting for you, or a menu, with no touch for a while.
+var _last_touch := 0
+
+
+func _rest_tick() -> void:
+	if not Device.mobile() or not Settings.idle_save:
+		return
+	var sc := get_tree().current_scene
+	var quiet := false
+	if sc != null and not _busy and Time.get_ticks_msec() - _last_touch > 2500:
+		if sc.name == "MainMenu":
+			quiet = true
+		elif sc.name == "Duel" and not bool(sc.get("busy")):
+			quiet = true
+	Settings.set_idle(quiet)
+
+
 func _process(delta: float) -> void:
+	_rest_tick()
 	var cam := get_viewport().get_camera_3d()
 	Settings.hold_tick(delta, cam != null and not _busy)
 	_fps.visible = Settings.show_fps
@@ -183,6 +201,10 @@ func _stall_watch(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventJoypadButton or (event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask != 0):
+		_last_touch = Time.get_ticks_msec()
+		if Settings._idle_on:
+			Settings.set_idle(false)
 	# Alt+F4 closes the game, as on any Windows program (F4 alone is the performance report, and the
 	# game used to take the F4 of Alt+F4 for it). Closed the same way as the window's X: everything
 	# is told first, so the game is saved on the way out.

@@ -10,6 +10,9 @@ class_name ModelSlim
 ## The result is kept with the saved copy of the model, so it is only made the first time.
 ## Computers, and the Ultra level, keep the models exactly as they come.
 
+const COMPUTER_PLACE := 600000
+const LOOK := "slim 1"      # (a new way of making the copies: every saved one is made again)
+
 ## What was made this run, for the start log: [what, triangles before, after, ms].
 static var made: Array = []
 
@@ -18,7 +21,10 @@ static var made: Array = []
 ## (The level the game started with: a change shows after a restart, as the pictures' sharpness does.)
 static func cap(kind: int) -> int:
 	if not Device.mobile() or Settings.mobile_level < 0:
-		return 0
+		# (0.97.5) Computers: a place keeps up to 600,000 (the Academy's own main building came with
+		# 1.23 million; half of them look the same from the game's camera, even at 4K), and gets its
+		# plainer versions for far away. People stay as they come.
+		return COMPUTER_PLACE if kind == 0 else 0
 	var lv := Settings.level_at_start if Settings.level_at_start >= 0 else Settings.mobile_level
 	var t = Settings.MOBILE_LEVELS[clampi(lv, 0, Settings.MOBILE_LEVELS.size() - 1)].get("tris", [])
 	if not (t is Array) or (t as Array).size() <= kind:
@@ -46,9 +52,11 @@ static func tris_of(mesh: Mesh) -> int:
 
 ## Every mesh in `root` brought down so that together they stay under `most` triangles (each
 ## keeps its share). Returns the triangles after. Meshes with shape keys are left alone.
-static func slim(root: Node, most: int, what: String) -> int:
+static func slim(root: Node, most: int, what: String, cache := "") -> int:
 	if root == null or most <= 0:
 		return -1
+	if cache != "" and _from_cache(root, cache, what):
+		return -2
 	var meshes: Array = []
 	var total := 0
 	for mi in Avatars._meshes(root):
@@ -71,6 +79,8 @@ static func slim(root: Node, most: int, what: String) -> int:
 		mi.mesh = done[key]
 		after += tris_of(mi.mesh)
 	var ms := Time.get_ticks_msec() - t0
+	if cache != "":
+		_to_cache(root, cache)
 	made.append([what, total, after, ms])
 	StartLog.say("made a lighter copy of %s: %d triangles drawn up close (the file has %d), plainer ones for far away, %d ms (kept for next time)" % [what, after, total, ms])
 	PerfJournal.note("lighter copy of %s (%d to %d triangles)" % [what, total, after], ms)
@@ -236,3 +246,57 @@ static func _pick_arrays(a: Array, order: PackedInt32Array, nv: int, flags: int)
 		else:
 			return []
 	return out
+
+
+## (0.97.5) Computers keep the lighter meshes on disk (the model's pictures stay as they are read):
+## made once, read back in a moment after that. `cache` says what they were made from.
+static func _cache_base(cache: String) -> String:
+	return "user://models_small/slim_%s" % cache.md5_text()
+
+
+static func _to_cache(root: Node, cache: String) -> void:
+	DirAccess.make_dir_recursive_absolute("user://models_small")
+	var base := _cache_base(cache)
+	var i := 0
+	for mi in Avatars._meshes(root):
+		if mi.mesh is ArrayMesh:
+			# (the shape only: its pictures are read with the model each time)
+			var bare := (mi.mesh as ArrayMesh).duplicate() as ArrayMesh
+			for si in bare.get_surface_count():
+				bare.surface_set_material(si, null)
+			ResourceSaver.save(bare, "%s_%d.res" % [base, i], ResourceSaver.FLAG_COMPRESS)
+		i += 1
+	var f := FileAccess.open(base + ".txt", FileAccess.WRITE)
+	if f != null:
+		f.store_string("%s|%d" % [cache, i])
+		f.close()
+
+
+static func _from_cache(root: Node, cache: String, what: String) -> bool:
+	var base := _cache_base(cache)
+	var meshes: Array = Avatars._meshes(root)
+	if FileAccess.get_file_as_string(base + ".txt") != "%s|%d" % [cache, meshes.size()]:
+		return false
+	var t0 := Time.get_ticks_msec()
+	var got: Array = []
+	for i in meshes.size():
+		var f := "%s_%d.res" % [base, i]
+		if not (meshes[i].mesh is ArrayMesh):
+			got.append(null)
+			continue
+		var m = ResourceLoader.load(f, "ArrayMesh", ResourceLoader.CACHE_MODE_IGNORE) if FileAccess.file_exists(f) else null
+		if not (m is ArrayMesh):
+			return false
+		got.append(m)
+	for i in meshes.size():
+		if got[i] != null:
+			var mi: MeshInstance3D = meshes[i]
+			var mats: Array = []
+			for si in mi.mesh.get_surface_count():
+				mats.append(mi.mesh.surface_get_material(si))
+			mi.mesh = got[i]
+			# (the pictures on the model as read this time, not the ones saved with the copy)
+			for si in mini(mats.size(), mi.mesh.get_surface_count()):
+				(mi.mesh as ArrayMesh).surface_set_material(si, mats[si])
+	print("SLIM %s: lighter copy read back in %d ms" % [what, Time.get_ticks_msec() - t0])
+	return true

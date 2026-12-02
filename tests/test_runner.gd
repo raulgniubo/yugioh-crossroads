@@ -13293,10 +13293,10 @@ func _test_096() -> void:
 	check(int(Settings.MOBILE_LEVELS[0]["card"]) < int(Settings.MOBILE_LEVELS[2]["card"]) and int(Settings.MOBILE_LEVELS[2]["card"]) <= int(Settings.MOBILE_LEVELS[3]["card"]), "cards get sharper level by level")
 	# ---- (0.97.4) heavy own models get a lighter copy on the lower levels; Ultra keeps them whole
 	var tr_ok := true
-	for i in Settings.MOBILE_LEVELS.size() - 1:
+	for i in Settings.MOBILE_LEVELS.size():
 		var tr: Array = Settings.MOBILE_LEVELS[i]["tris"]
 		tr_ok = tr_ok and int(tr[0]) > 0 and (i == 0 or int(tr[0]) >= int((Settings.MOBILE_LEVELS[i - 1]["tris"] as Array)[0]))
-	check(tr_ok and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[0]) == 0 and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[1]) == 0, "places keep more triangles level by level, and Ultra keeps every one")
+	check(tr_ok and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[0]) == ModelSlim.COMPUTER_PLACE and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[1]) == 0, "places keep more triangles level by level; Ultra as many as a computer, and every person's")
 	var heavy := Node3D.new()
 	var hmi := MeshInstance3D.new()
 	var sph := SphereMesh.new()

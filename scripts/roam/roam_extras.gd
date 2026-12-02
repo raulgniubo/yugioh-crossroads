@@ -738,12 +738,16 @@ func _build_chips() -> void:
 		pm.size = Vector3(0.5, 0.5, 0.12)
 		star.mesh = pm
 		star.material_override = m
+		# (0.97.5) Kept as they are: a phone's loading pass joined the stars into the still scenery,
+		# so they stopped spinning and stayed after being picked up (the S22, Medium and High).
+		star.set_meta("keep", true)
 		n.add_child(star)
 		var star2 := MeshInstance3D.new()
 		star2.mesh = pm
 		star2.material_override = m
 		star2.rotation.z = PI
 		star2.position.y = -0.14
+		star2.set_meta("keep", true)
 		n.add_child(star2)
 		var l := OmniLight3D.new()
 		l.light_color = Color("ffd166")

@@ -3395,15 +3395,26 @@ var _baking := {}
 var _bake_making := false
 
 
+const BAKE_LOOK := "look 1"
+
+
 func _bake_step() -> void:
 	var started := 0
-	while not _bake_q.is_empty() and _baking.size() < BAKE_AT_ONCE and (started == 0 or Router.loading):
+	var tries := _bake_q.size()
+	while not _bake_q.is_empty() and tries > 0 and _baking.size() < BAKE_AT_ONCE and (started == 0 or Router.loading):
+		tries -= 1
 		var k: String = _bake_q.pop_front()
 		if not _baked.has(k):
 			continue
 		if _stages.has(k):
 			# A big moving one of the same duelist is up: its picture as it is now.
 			_bake_copy(k, false)
+			continue
+		if not Router.loading and not ready_now(k):
+			# (0.97.5) Its model is read on another thread first; it is drawn once that is done
+			# (the reads were a tenth to half a second each, in front of you, when a list opened).
+			warm(k.get_slice("@", 0), true)
+			_bake_q.append(k)
 			continue
 		_bake_making = true
 		var t := _portrait_now(k, false)
@@ -3461,7 +3472,9 @@ func _bake_dir() -> String:
 func _bake_stamp(key: String) -> String:
 	var path := path_for(key.get_slice("@", 0))
 	var when := 0 if path.begins_with("res://") else int(FileAccess.get_modified_time(path))
-	return "%s|%s|%d|%s|%s" % [key, path, when, str(ProjectSettings.get_setting("application/config/version", "")), str(stage_size())]
+	# (0.97.5) Not the game's version any more: every update drew every portrait again the first time
+	# a list of duelists opened (dozens of jerks on the S22). BAKE_LOOK changes when they would look different.
+	return "%s|%s|%d|%s|%s" % [key, path, when, BAKE_LOOK, str(stage_size())]
 
 
 func _bake_index_load() -> void:

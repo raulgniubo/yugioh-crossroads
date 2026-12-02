@@ -47,6 +47,7 @@ static func _card(p: SidePanel, title: String, glyph: String, tint: Color, sub :
 ## A setting: its name and a short word on what it does on the left, the control on the right.
 const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures and the models keep the detail the game started with."
 const RESTART_TOAST := "Close the game and open it again to see this level in full."
+const REST_HINT := "In duels and menus, while nothing moves and you are not touching the screen, the game drops to 30 FPS to keep the phone cooler. Your first touch brings your frame rate back. It changes right away."
 const BATTERY_TIP := "Tip: to make the battery last longer or keep the phone from getting hot, set the frame rate to 30 FPS. It changes right away."
 const HOT_TOAST := "The phone is getting hot. To keep it cooler and save battery, set the frame rate to 30 FPS in Settings > Graphics."
 const ENGINE_HINT := "How the phone's graphics chip is asked to draw. OpenGL is the standard: on the phones tried it runs smoother, heats the phone less and loads faster. Vulkan is there to compare. Now in use: %s."
@@ -793,6 +794,15 @@ static func _graphics_card(p: SidePanel) -> void:
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tip.add_child(tl)
 		g.add_child(tip)
+		# (0.97.5) Rest: duels and menus drop to 30 while nothing moves and nobody touches.
+		var rest := CheckButton.new()
+		rest.button_pressed = Settings.idle_save
+		rest.toggled.connect(func(on):
+			Settings.idle_save = on
+			Settings.set_idle(false)
+			StartLog.say("setting: save battery at rest %s" % ("on" if on else "off"))
+			Settings.save_settings())
+		_row(g, "Save battery at rest", REST_HINT, rest)
 		var rs := OptionButton.new()
 		for i in Settings.RES_NAMES.size():
 			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)

@@ -803,7 +803,7 @@ static func own_instance(name: String) -> Node3D:
 				return null
 			if TexFit.on():
 				Avatars._fit_textures(src, TexFit.places_cap())
-			ModelSlim.slim(src, most, "places/%s.glb" % name)
+			ModelSlim.slim(src, most, "places/%s.glb" % name, "" if Device.mobile() else "%s|%d|%d|%s" % [p, FileAccess.get_modified_time(p), most, ModelSlim.LOOK])
 			PerfJournal.note("place %s built" % name, (Time.get_ticks_usec() - t0) / 1000.0)
 			if stamp != "":
 				Avatars._kept_write(tk, stamp, src)
@@ -2133,7 +2133,9 @@ void sky() {
 		// (0.97.1) A phone's light levels: one cloud layer of three steps instead of three layers of
 		// five (the sky is worked out for every point of it, every frame), lit from one side.
 		float c = n2(uv + vec2(4.0, 1.5)) * 0.55 + n2(uv * 2.03 + vec2(17.1, 9.2)) * 0.3 + n2(uv * 4.1 + vec2(3.0, 21.0)) * 0.15;
-		float m = smoothstep(1.0 - cloud - 0.08, 1.0 - cloud + 0.2, c * 0.9 + 0.12);
+		// (0.97.5) As much sky under cloud as the full sky has (this one showed a third less: the
+		// S22's skies looked bare and bright next to a computer's).
+		float m = smoothstep(1.0 - cloud - 0.08, 1.0 - cloud + 0.2, c * 0.9 + 0.2);
 		float lit = clamp(0.55 + (c - 0.5) * 1.2, 0.0, 1.0);
 #else
 		float c = fbm(uv + vec2(4.0, 1.5));
@@ -2261,11 +2263,18 @@ const FPLUS_LOOK := {"amb": 0.9, "sun": 2.2, "fog": 0.8, "exp": 1.0, "sky": 1.0,
 static var _fp := {}
 
 
+const GL_PHONE_LOOK := {"amb": 0.82, "sun": 1.0, "fog": 1.0, "exp": 0.9, "sky": 1.0, "con": 1.1, "sat": 1.04}
+
+
 static func fplus_look() -> Dictionary:
 	if _fp.is_empty():
 		_fp = {"amb": 1.0, "sun": 1.0, "fog": 1.0, "exp": 1.0, "sky": 1.0, "con": 1.0, "sat": 1.0}
 		if RenderingServer.get_current_rendering_method() == "forward_plus":
 			_fp = FPLUS_LOOK.duplicate()
+		elif Device.mobile() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+			# (0.97.5) Android's OpenGL picture, next to a computer's: brighter and flatter (no light
+			# in the air, no shading in corners). A little less fill light and a little more contrast.
+			_fp = GL_PHONE_LOOK.duplicate()
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--fplook="):          # dev: try values, e.g. --fplook=amb:0.5,sun:1.3
 				for kv in a.substr(9).split(","):

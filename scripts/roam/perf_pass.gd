@@ -1363,6 +1363,10 @@ static func draws_near(scene: Node) -> void:
 	var root_vp := scene.get_tree().root
 	print("VPTRIS root %d triangles, %d draws" % [RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
 			RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	for ty in [RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS]:
+		print("VPTRIS root type %d: %d triangles, %d draws, %d objects" % [ty, RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), ty, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+				RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), ty, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), ty, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)])
+	print("VPTRIS total now %d triangles, %d draws" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 	for sv in root_vp.find_children("*", "SubViewport", true, false):
 		var v := sv as SubViewport
 		var pr := RenderingServer.viewport_get_render_info(v.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)

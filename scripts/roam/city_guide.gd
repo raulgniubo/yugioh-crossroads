@@ -39,6 +39,12 @@ func _ready() -> void:
 	dim.color = Color(0.01, 0.02, 0.04, 0.82)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+	if Device.mobile():
+		# (0.97.5) A phone: the world behind this screen is not drawn while it is open (the S22 went
+		# from 60 to 30 with the map up: the whole world under a nearly solid panel, every frame).
+		dim.color.a = 1.0
+		get_viewport().disable_3d = true
+		StartLog.say("places and map open: the world behind it rests")
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
@@ -163,7 +169,17 @@ func _ready() -> void:
 	Sfx.play("click")
 
 
-func _process(_d: float) -> void:
+var _redraw_t := 0.0
+
+
+func _process(d: float) -> void:
+	if Device.mobile():
+		# (0.97.5) A phone: the map's names and pins are drawn again ten times a second, and at
+		# once when you touch it, not every frame.
+		_redraw_t += d
+		if _redraw_t < 0.1:
+			return
+		_redraw_t = 0.0
 	_map.queue_redraw()
 
 
@@ -1052,6 +1068,7 @@ func _pick(e) -> void:
 
 
 func _on_map_input(ev: InputEvent) -> void:
+	_map.queue_redraw()
 	if ev is InputEventMouseButton:
 		if ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom_at(ev.position, 1.18 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.18)
@@ -1103,5 +1120,12 @@ func _unhandled_input(event: InputEvent) -> void:
 func close() -> void:
 	if is_queued_for_deletion():
 		return
+	if Device.mobile():
+		get_viewport().disable_3d = false
 	closed.emit()
 	queue_free()
+
+
+func _exit_tree() -> void:
+	if Device.mobile():
+		get_viewport().disable_3d = false

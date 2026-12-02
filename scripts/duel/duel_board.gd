@@ -172,7 +172,10 @@ func _build_environment() -> void:
 	key.light_color = Color("fff1d6") if theme.get("day", false) else Color("e6f3ff")
 	key.light_energy = 1.25 if theme.get("day", false) else 0.75
 	key.rotation_degrees = Vector3(-62, -18, 0)
-	key.shadow_enabled = true
+	# (0.97.5) A phone level without shadows draws none here either: this light cast them on every
+	# level, for the table and again for each live portrait (430,000 of a phone duel's 620,000
+	# triangles were shadows the level had turned off). Computers keep them as they were.
+	key.shadow_enabled = not Device.mobile() or int(Settings.gfx.get("shadows", 1)) > 0
 	add_child(key)
 	_key = key
 	for side in [-1, 1]:
@@ -4721,6 +4724,11 @@ func live_portrait(p: int, px: Vector2i) -> Texture2D:
 	vp.msaa_3d = Settings.small_view_msaa()
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if Device.mobile():
+		# (0.97.5) A phone draws the two live portraits every other frame: they still breathe and
+		# turn, at half the cost (they were two more pictures of the world in every frame).
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_half_vps.append(vp)
 	add_child(vp)
 	var cam := Camera3D.new()
 	cam.cull_mask = PORTRAIT_LAYER
@@ -4938,8 +4946,18 @@ func cam_punch(deg := 3.0, roll := 0.0) -> void:
 		_tilt = clampf(roll, -0.09, 0.09)
 
 
+var _half_vps: Array = []
+var _half_tick := 0
+
+
 func _process(delta: float) -> void:
 	_time += delta
+	if not _half_vps.is_empty():
+		_half_tick += 1
+		if _half_tick % 2 == 0:
+			for v in _half_vps:
+				if is_instance_valid(v):
+					(v as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 	_process_extra(_time)
 	_process_picks(_time)
 	for pp in _pcam:

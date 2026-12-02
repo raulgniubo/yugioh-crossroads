@@ -2875,3 +2875,23 @@ has 1,228,802 triangles in one mesh (the game's own was 13k), drawn whole whenev
   SubViewport's triangles) with --gfx-ab.
 Not done: Academy still has ~12,800 nodes (9,600 MeshInstance3D from academy_builder); merging static
 meshes per material would cut draws and load time further.
+
+## 0.97.5 (Dec 2, 2026): cooler duels, rest mode, phone look, map, stars, portraits, PC building copy
+From the S22's 0.97.3 logs (Medium, 60 FPS: duels at 20-28 fps, the phone very hot within minutes).
+- Duel key light (DuelBoard) cast shadows on every level: on a phone level without shadows it is off now
+  (measured: 430k of a duel's 620k triangles were the shadow pass, for the table and each live portrait).
+  Computers unchanged. The two live HUD portraits render every other frame on phones (_half_vps).
+- Rest mode (Settings.idle_save, "Save battery at rest", on by default, phones): Router._rest_tick drops
+  Engine.max_fps to 30 in MainMenu, and in a Duel that is not busy, after 2.5 s without a touch; any
+  touch puts the chosen rate back (Router._input). STATS lines say "at rest: 30 FPS".
+- Phone look on Android OpenGL: CityBuilder.GL_PHONE_LOOK (amb 0.82, exp 0.9, con 1.1, sat 1.04) through
+  fplus_look() and Settings.fplus_env (duels); a haze from 14 m (RoamScene.PHONE_HAZE, --phfog= to try)
+  on every phone level with a view limit; the phone sky has as much cloud as the full one.
+- Places/map screen (CityGuide) on phones: solid background and the world's 3D off while open
+  (viewport.disable_3d), map redrawn 10 times a second and on touch.
+- Star Chips: meta "keep" so the phone loading pass (PerfPass.weld) does not join them into scenery
+  (they stopped spinning and stayed after pickup).
+- Portraits (Avatars._bake_step): the model is warmed on a thread before a portrait is drawn; the
+  bake stamp uses BAKE_LOOK instead of the game version (every update redrew every portrait).
+- Places on computers and Ultra: ModelSlim.COMPUTER_PLACE 600k (Academy building 1.23M -> 614k) with
+  far versions; computers keep the lighter mesh on disk (ModelSlim._to_cache/_from_cache, shape only).

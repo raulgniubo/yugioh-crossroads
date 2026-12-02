@@ -195,6 +195,8 @@ static func _stat_frame(real: float, place: String) -> void:
 	if Device.real_mobile():
 		line += ", phone free %d MB" % int(Device.free_mb())
 	line += " | %d new pipelines" % _st_pipes
+	if Settings._idle_on:
+		line += " | at rest: 30 FPS"
 	var heat := Device.heat_text()
 	if heat != "":
 		line += " | " + heat

@@ -114,8 +114,20 @@ func _phone_far() -> void:
 	env.fog_depth_curve = 1.0
 	env.fog_density = 1.0
 	env.fog_sky_affect = 0.0
+	# (0.97.5) The air of the computer's picture, cheaply: on a computer a haze in the air (the
+	# light fog) tints the distance and the sky; a phone draws none of it, and its picture looked
+	# washed out, too bright and flat (the S22 on Medium and High). A plain haze from near on,
+	# never full until the far end, and a little of it on the sky.
+	var hz: Array = PHONE_HAZE
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--phfog="):      # dev: --phfog=begin,curve,sky
+			hz = Array(a.substr(8).split(",")).map(func(x): return float(x))
+	env.fog_depth_begin = minf(float(hz[0]), far * 0.5)
+	env.fog_depth_curve = float(hz[1])
+	env.fog_sky_affect = float(hz[2])
 
 var _far0 := {}
+const PHONE_HAZE := [14.0, 1.6, 0.35]      # begin (m), curve (thin near, thick far), on the sky
 
 
 ## (0.96.8, dev) --build-laps: how long each part of building a world took.
