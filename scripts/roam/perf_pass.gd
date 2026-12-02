@@ -1305,6 +1305,7 @@ static func draws_near(scene: Node) -> void:
 	var planes := cam.get_frustum()
 	var eye := cam.global_position
 	var by := {}
+	var tris := {}      # (0.97.4) triangles in the file's mesh, before any distance version
 	var sizes := {"under 1 m": 0, "1-3 m": 0, "3-8 m": 0, "8 m and up": 0}
 	var dist := {"0-15 m": 0, "15-30 m": 0, "30-45 m": 0, "45 m on": 0}
 	for n in scene.find_children("*", "GeometryInstance3D", true, false):
@@ -1343,6 +1344,12 @@ static func draws_near(scene: Node) -> void:
 			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh.resource_path != "":
 				owner_name = (gi as MeshInstance3D).mesh.resource_path.get_file()
 		by[owner_name] = int(by.get(owner_name, 0)) + surf
+		if gi is MeshInstance3D:
+			tris[owner_name] = int(tris.get(owner_name, 0)) + ModelSlim.tris_of((gi as MeshInstance3D).mesh)
+		elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+			var mm := (gi as MultiMeshInstance3D).multimesh
+			var nm := "many: " + owner_name
+			tris[nm] = int(tris.get(nm, 0)) + mm.instance_count * ModelSlim.tris_of(mm.mesh)
 		var big := ab.get_longest_axis_size()
 		sizes["under 1 m" if big < 1.0 else ("1-3 m" if big < 3.0 else ("3-8 m" if big < 8.0 else "8 m and up"))] += surf
 		var d := c.distance_to(eye)
@@ -1352,6 +1359,19 @@ static func draws_near(scene: Node) -> void:
 	print("DRAWSNEAR by size: ", sizes, "  by distance: ", dist)
 	for k in keys.slice(0, 25):
 		print("DRAWSNEAR %5d  %s" % [int(by[k]), k])
+	# (0.97.4) What each picture-in-a-picture draws (live portraits, card art stages and the like).
+	var root_vp := scene.get_tree().root
+	print("VPTRIS root %d triangles, %d draws" % [RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+			RenderingServer.viewport_get_render_info(root_vp.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	for sv in root_vp.find_children("*", "SubViewport", true, false):
+		var v := sv as SubViewport
+		var pr := RenderingServer.viewport_get_render_info(v.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		var sh := RenderingServer.viewport_get_render_info(v.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		print("VPTRIS %s %s size %s update %d: %d triangles (+%d in shadows), own world %s" % [v.get_path(), v.name, v.size, v.render_target_update_mode, pr, sh, v.own_world_3d])
+	var tk := tris.keys()
+	tk.sort_custom(func(x, y): return int(tris[x]) > int(tris[y]))
+	for k in tk.slice(0, 15):
+		print("TRISNEAR %8d  %s" % [int(tris[k]), k])
 
 
 ## (0.97.3, dev) What the nodes of a place are: by kind and by the script or parent they come with.

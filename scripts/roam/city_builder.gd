@@ -788,14 +788,43 @@ static func own_instance(name: String) -> Node3D:
 		return null
 	var src = _own_places.get(p)
 	if src == null or not is_instance_valid(src):
-		src = Avatars._load_glb(p, TexFit.places_cap())
-		if src == null:
-			return null
-		if TexFit.on():
-			Avatars._fit_textures(src, TexFit.places_cap())
+		# (0.97.4) A phone or a tablet: the finished model (pictures sized, a lighter copy of a
+		# heavy mesh) is saved the first time and read as it is after that.
+		var most := ModelSlim.cap(0)
+		var tk := "place|" + p
+		var stamp := "%s|%d|%d|%d|%s" % [p, FileAccess.get_modified_time(p), TexFit.places_cap(), most, str(ProjectSettings.get_setting("application/config/version", ""))] if Device.mobile() else ""
+		var t0 := Time.get_ticks_usec()
+		src = Avatars._kept_read(tk, stamp) if stamp != "" else null
+		if src != null:
+			PerfJournal.note("place %s from the saved copy" % name, (Time.get_ticks_usec() - t0) / 1000.0)
+		else:
+			src = Avatars._load_glb(p, TexFit.places_cap())
+			if src == null:
+				return null
+			if TexFit.on():
+				Avatars._fit_textures(src, TexFit.places_cap())
+			ModelSlim.slim(src, most, "places/%s.glb" % name)
+			PerfJournal.note("place %s built" % name, (Time.get_ticks_usec() - t0) / 1000.0)
+			if stamp != "":
+				Avatars._kept_write(tk, stamp, src)
+		_note_tris(name, src)
 		_own_places[p] = src
 	var copy = (src as Node).duplicate()
 	return copy as Node3D
+
+
+## (0.97.4) Each own model's weight, once a run, for the start log (a heavy one shows at once).
+static var _tris_told := {}
+
+
+static func _note_tris(name: String, src: Node) -> void:
+	if _tris_told.has(name):
+		return
+	_tris_told[name] = true
+	var n := 0
+	for mi in Avatars._meshes(src):
+		n += ModelSlim.tris_of(mi.mesh)
+	StartLog.say("your model places/%s.glb: %d triangles as drawn here%s" % [name, n, "" if ModelSlim.cap(0) <= 0 else " (this level allows %d)" % ModelSlim.cap(0)])
 
 
 ## The way out of a room: a framed double door on the +Z wall, daylight in its glass, brass

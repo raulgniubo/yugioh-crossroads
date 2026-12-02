@@ -13276,7 +13276,7 @@ func _test_096() -> void:
 	for i in Settings.MOBILE_LEVELS.size():
 		Settings.set_mobile_level(i)
 		var want_lv: Dictionary = (Settings.MOBILE_LEVELS[i] as Dictionary).duplicate()
-		for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps"]:
+		for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps", "tris"]:
 			want_lv.erase(k)
 		want_lv["res"] = Settings.mobile_res
 		check(Settings.gfx == want_lv and Settings.fps_cap == Settings.mobile_fps, "%s sets its own picture and its frame rate" % Settings.MOBILE_LEVEL_NAMES[i])
@@ -13291,6 +13291,26 @@ func _test_096() -> void:
 	Settings.set_mobile_level(0)
 	check(Settings.mobile_fps == 90, "a frame rate picked by hand stays with a new level")
 	check(int(Settings.MOBILE_LEVELS[0]["card"]) < int(Settings.MOBILE_LEVELS[2]["card"]) and int(Settings.MOBILE_LEVELS[2]["card"]) <= int(Settings.MOBILE_LEVELS[3]["card"]), "cards get sharper level by level")
+	# ---- (0.97.4) heavy own models get a lighter copy on the lower levels; Ultra keeps them whole
+	var tr_ok := true
+	for i in Settings.MOBILE_LEVELS.size() - 1:
+		var tr: Array = Settings.MOBILE_LEVELS[i]["tris"]
+		tr_ok = tr_ok and int(tr[0]) > 0 and (i == 0 or int(tr[0]) >= int((Settings.MOBILE_LEVELS[i - 1]["tris"] as Array)[0]))
+	check(tr_ok and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[0]) == 0 and int((Settings.MOBILE_LEVELS[4]["tris"] as Array)[1]) == 0, "places keep more triangles level by level, and Ultra keeps every one")
+	var heavy := Node3D.new()
+	var hmi := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radial_segments = 256
+	sph.rings = 128
+	var ham := ArrayMesh.new()
+	ham.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sph.get_mesh_arrays())
+	hmi.mesh = ham
+	heavy.add_child(hmi)
+	var before_t := ModelSlim.tris_of(hmi.mesh)
+	var after_t := ModelSlim.slim(heavy, 5000, "test sphere")
+	check(before_t > 60000 and after_t <= 5750 and after_t > 500 and ModelSlim.tris_of(hmi.mesh) == after_t, "a heavy mesh is brought under its limit (%d to %d triangles)" % [before_t, after_t])
+	check((hmi.mesh as ArrayMesh).surface_get_array_len(0) < sph.get_mesh_arrays()[Mesh.ARRAY_VERTEX].size(), "and keeps only the corners it still uses")
+	heavy.free()
 	Settings.set_mobile_fps(30)
 	check(Settings.fps_cap == 30 and Settings.mobile_fps == 30, "the frame rate is its own choice (30)")
 	Settings.set_mobile_fps(77)

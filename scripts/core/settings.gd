@@ -119,15 +119,16 @@ static func upscale_ok() -> bool:
 ## ultra"; 720p on a phone "se ve perfectamente, como el Switch"). Picked for the device the first
 ## time (by its memory and graphics chip) and changed in Settings. Saved apart ("mobile"/"gfx").
 ## Each level: the effects, how far a world is drawn ("far", 0 = all of it), the size the models'
-## pictures are held to ("pic": places, people; [] = as they come) and "lod": how soon models
+## pictures are held to ("pic": places, people; [] = as they come), "tris": the most triangles your
+## own models keep (places, people; 0 = as they come; ModelSlim, 0.97.4) and "lod": how soon models
 ## switch to their plainer versions. Lower levels also use less battery.
 const MOBILE_LEVEL_NAMES := ["Very Low", "Low", "Medium", "High", "Ultra"]
 const MOBILE_LEVELS := [
-	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1, "far": 60.0, "pic": [256, 384], "lod": 8.0, "lite": true, "card": 256, "big": 512, "art": 320, "stage": [320, 400], "fps": 60},
-	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true, "card": 320, "big": 512, "art": 384, "stage": [384, 480], "fps": 60},
-	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true, "card": 384, "big": 640, "art": 512, "stage": [448, 560], "fps": 60},
-	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60},
-	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60},
+	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1, "far": 60.0, "pic": [256, 384], "lod": 8.0, "lite": true, "card": 256, "big": 512, "art": 320, "stage": [320, 400], "fps": 60, "tris": [40000, 8000]},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 90.0, "pic": [256, 512], "lod": 6.0, "lite": true, "card": 320, "big": 512, "art": 384, "stage": [384, 480], "fps": 60, "tris": [80000, 8000]},
+	{"res": 0, "aa": 1, "shadows": 0, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1, "far": 130.0, "pic": [512, 1024], "lod": 4.0, "lite": true, "card": 384, "big": 640, "art": 512, "stage": [448, 560], "fps": 60, "tris": [150000, 16000]},
+	{"res": 0, "aa": 2, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 220.0, "pic": [512, 1024], "lod": 2.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60, "tris": [300000, 16000]},
+	{"res": 0, "aa": 2, "shadows": 2, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1, "far": 0.0, "pic": [1024, 2048], "lod": 1.0, "lite": false, "card": 512, "big": 0, "art": 0, "stage": [512, 640], "fps": 60, "tris": [0, 0]},
 ]
 ## The frame rates on offer (those the screen can show): 30 is the coolest and lasts longest.
 const MOBILE_FPS_CHOICES := [30, 60, 90, 120]
@@ -228,7 +229,7 @@ func set_mobile_level(i: int) -> void:
 	else:
 		StartLog.say("setting: graphics level %s (the game started on %s)" % [MOBILE_LEVEL_NAMES[mobile_level], MOBILE_LEVEL_NAMES[clampi(level_at_start, 0, 4)]])
 	gfx = (MOBILE_LEVELS[mobile_level] as Dictionary).duplicate()
-	for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps"]:
+	for k in ["far", "pic", "lod", "lite", "card", "big", "art", "stage", "fps", "tris"]:
 		gfx.erase(k)
 	gfx["res"] = mobile_res
 	gfx_preset = -1

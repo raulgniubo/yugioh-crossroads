@@ -2437,6 +2437,50 @@ func _in_theme(theme: String, id: int) -> bool:
 ## bought or won, so every card you hold does what it says.
 ## The card lists are worked out once and kept, and thrown away when the card folder changes
 ## (a new folder picked in Settings, or the data arriving after the first look).
+## (0.97.4) The packs' card lists are worked out from the card file and the game's own lists, the
+## same every start: going through 12,759 cards for every pack took the S22 about eleven seconds
+## behind the start card (seven on a computer). They are kept on disk and read back the next time;
+## a new card file or a new version of the game works them out again.
+const POOL_CACHE := "user://pack_lists.bin"
+
+
+func _pool_stamp() -> String:
+	return "%s|%d|%d|%s" % [str(ProjectSettings.get_setting("application/config/version", "")), CardData.EXT.size(),
+			FileAccess.get_modified_time(Settings.card_folder.path_join("cards.json")), Settings.card_folder]
+
+
+## True when the lists were read back (nothing left to work out).
+func load_pool_cache() -> bool:
+	if not FileAccess.file_exists(POOL_CACHE):
+		return false
+	var f := FileAccess.open(POOL_CACHE, FileAccess.READ)
+	if f == null:
+		return false
+	var v = bytes_to_var(f.get_buffer(f.get_length()))
+	f.close()
+	if not (v is Dictionary) or str((v as Dictionary).get("stamp", "")) != _pool_stamp() or not ((v as Dictionary).get("pools") is Dictionary):
+		return false
+	var got: Dictionary = v["pools"]
+	_fresh()
+	for k in got:
+		if not _pools.has(k):
+			_pools[k] = got[k]
+	return true
+
+
+func save_pool_cache() -> void:
+	_fresh()
+	var out := {}
+	for k in _pools:
+		if str(k) != "set" and (_pools[k] is Array):
+			out[k] = _pools[k]
+	out["_n"] = _pools.get("_n", -1)
+	var f := FileAccess.open(POOL_CACHE, FileAccess.WRITE)
+	if f != null:
+		f.store_buffer(var_to_bytes({"stamp": _pool_stamp(), "pools": out}))
+		f.close()
+
+
 func _fresh() -> void:
 	if int(_pools.get("_n", -1)) != CardData.EXT.size():
 		_pools = {"_n": CardData.EXT.size()}

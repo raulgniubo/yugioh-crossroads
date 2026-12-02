@@ -45,7 +45,7 @@ static func _card(p: SidePanel, title: String, glyph: String, tint: Color, sub :
 
 
 ## A setting: its name and a short word on what it does on the left, the control on the right.
-const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures keep the sharpness the game started with."
+const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures and the models keep the detail the game started with."
 const RESTART_TOAST := "Close the game and open it again to see this level in full."
 const BATTERY_TIP := "Tip: to make the battery last longer or keep the phone from getting hot, set the frame rate to 30 FPS. It changes right away."
 const HOT_TOAST := "The phone is getting hot. To keep it cooler and save battery, set the frame rate to 30 FPS in Settings > Graphics."
@@ -767,7 +767,7 @@ static func _graphics_card(p: SidePanel) -> void:
 			note.visible = Settings.mobile_level != Settings.level_at_start
 			if note.visible:
 				Router.toast(Loc.t(RESTART_TOAST), 6.0))
-		_row(g, "Graphics", "From Very Low (the smoothest and coolest, the plainest look, the nearest view) to Ultra (shadows, glow, the sharpest pictures and the whole world, for the newest phones and tablets). Lower levels also use less battery. Shadows, glow and the view change right away. The pictures' sharpness only changes after you close the game and open it again.", lv)
+		_row(g, "Graphics", "From Very Low (the smoothest and coolest, the plainest look, the nearest view) to Ultra (shadows, glow, the sharpest pictures and the whole world, for the newest phones and tablets). Lower levels also use less battery. Shadows, glow and the view change right away. The pictures' sharpness and the models' detail only change after you close the game and open it again.", lv)
 		g.add_child(note)
 		var fr := OptionButton.new()
 		var fps_list: Array = Settings.mobile_fps_choices()

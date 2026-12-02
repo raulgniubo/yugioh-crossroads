@@ -1495,6 +1495,7 @@ func boot_begin() -> void:
 ## for seconds to work these out.)
 func prepare() -> void:
 	var t0 := Time.get_ticks_msec()
+	var kept := Collection.load_pool_cache()      # (0.97.4: the packs' lists from the last start)
 	for p in Collection.PACKS:
 		if str(p["key"]) != "echo":
 			Collection.pool(str(p["key"]))
@@ -1503,11 +1504,15 @@ func prepare() -> void:
 		if str(p["key"]) != "echo":
 			Collection.pool(str(p["key"]))
 		pulse()
+	if not kept:
+		Collection.save_pool_cache()
+	var t1 := Time.get_ticks_msec()
 	CardFinder.summary(CardData.LUMEN)
 	pulse()
 	Avatars.prime()
+	StartLog.say("pack lists %s in %d ms, card finder %d ms" % ["read back" if kept else "worked out (kept for next time)", t1 - t0, Time.get_ticks_msec() - t1])
 	if _frame_log:
-		print("PREPARE %d ms" % (Time.get_ticks_msec() - t0))
+		print("PREPARE %d ms (lists %d ms, %s)" % [Time.get_ticks_msec() - t0, t1 - t0, "read back" if kept else "worked out"])
 
 
 func boot_end() -> void:

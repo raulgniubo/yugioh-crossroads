@@ -23,6 +23,7 @@ static func _build() -> void:
 	_packs_of = {}
 	_decks_of = {}
 	_duelists_of = {}
+	var memo := {}      # (0.97.4) each deck's cards are listed once here, not once per use
 	for p in Collection.shop_packs():
 		Router.pulse()
 		if str(p["key"]) == "echo":
@@ -37,7 +38,7 @@ static func _build() -> void:
 		var dk := str(t["key"])
 		if not CardData.has_deck(dk):
 			continue
-		for id in CardData.deck_list(dk) + CardData.extra_list(dk):
+		for id in _ids_of(dk, memo):
 			Router.pulse()
 			if not _decks_of.has(int(id)):
 				_decks_of[int(id)] = []
@@ -45,13 +46,16 @@ static func _build() -> void:
 				(_decks_of[int(id)] as Array).append(dk)
 	_decks_any = {}
 	_people = {}
+	var seen := {}
 	for e in Collection.deck_catalog():
 		Router.pulse()
-		for id in CardData.deck_list(str(e["key"])) + CardData.extra_list(str(e["key"])):
+		for id in _ids_of(str(e["key"]), memo):
 			Router.pulse()
 			if not _decks_any.has(int(id)):
 				_decks_any[int(id)] = []
-			if not (_decks_any[int(id)] as Array).any(func(x): return x["key"] == e["key"]):
+			var sk := "%d|%s" % [int(id), str(e["key"])]
+			if not seen.has(sk):
+				seen[sk] = true
 				(_decks_any[int(id)] as Array).append(e)
 	var where := {}         # (who stands in which world: the streets, the shop, and the rooms you walk into)
 	var place_of := {}      # npc id -> where in the world they stand
@@ -89,10 +93,12 @@ static func _build() -> void:
 				for dk2 in duel.get("decks", [duel.get("deck", "")]):
 					if not CardData.has_deck(str(dk2)):
 						continue
-					for id2 in CardData.deck_list(str(dk2)) + CardData.extra_list(str(dk2)):
+					for id2 in _ids_of(str(dk2), memo):
 						if not _people.has(int(id2)):
 							_people[int(id2)] = []
-						if not (_people[int(id2)] as Array).any(func(r): return r["name"] == who_nm and r["world"] == str(w)):
+						var pk := "p|%d|%s|%s" % [int(id2), who_nm, str(w)]
+						if not seen.has(pk):
+							seen[pk] = true
 							(_people[int(id2)] as Array).append(person)
 			# (Ordinary duelists only: the show's characters are listed under "Played by".)
 			var nm := str(npc.get("name", ""))
@@ -102,12 +108,20 @@ static func _build() -> void:
 			for dk in decks:
 				if not CardData.has_deck(str(dk)):
 					continue
-				for id in CardData.deck_list(str(dk)) + CardData.extra_list(str(dk)):
+				for id in _ids_of(str(dk), memo):
 					if not _duelists_of.has(int(id)):
 						_duelists_of[int(id)] = []
 					var row := [nm, str(w), npc.get("hours", [])]
-					if not (_duelists_of[int(id)] as Array).any(func(r): return r[0] == nm):
+					var dk3 := "d|%d|%s" % [int(id), nm]
+					if not seen.has(dk3):
+						seen[dk3] = true
 						(_duelists_of[int(id)] as Array).append(row)
+
+
+static func _ids_of(dk: String, memo: Dictionary) -> Array:
+	if not memo.has(dk):
+		memo[dk] = CardData.deck_list(dk) + CardData.extra_list(dk)
+	return memo[dk]
 
 
 ## A world's name for the player ("Domino City").

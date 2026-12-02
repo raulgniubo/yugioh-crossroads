@@ -1316,23 +1316,26 @@ func _fan_mesh() -> ArrayMesh:
 func _fan_parts() -> Array:
 	var parts: Array = []
 	if int(Settings.gfx.get("people", 2)) <= 0 or OS.get_environment("OLD_FANS") != "":      # (dev: OLD_FANS=1 for a before / after picture)
+		# (0.97.4) The three lower phone levels: fewer sides still. From the stands' distance a
+		# six-sided head reads as round, and the crowd was most of a phone duel's triangles.
+		var lite := Settings.device_lite()
 		var body0 := CapsuleMesh.new()
 		body0.radius = 0.2
 		body0.height = 0.66
-		body0.radial_segments = 8
-		body0.rings = 2
+		body0.radial_segments = 6 if lite else 8
+		body0.rings = 1 if lite else 2
 		parts.append([[body0, Transform3D(Basis.IDENTITY, Vector3(0, 0.33, 0))]])
 		var head0 := SphereMesh.new()
 		head0.radius = 0.15
 		head0.height = 0.3
-		head0.radial_segments = 10
-		head0.rings = 5
+		head0.radial_segments = 6 if lite else 10
+		head0.rings = 3 if lite else 5
 		parts.append([[head0, Transform3D(Basis.IDENTITY, Vector3(0, 0.78, 0))]])
 		var arm0 := CapsuleMesh.new()
 		arm0.radius = 0.06
 		arm0.height = 0.42
-		arm0.radial_segments = 6
-		arm0.rings = 1
+		arm0.radial_segments = 4 if lite else 6
+		arm0.rings = 0 if lite else 1
 		parts.append([[arm0, Transform3D(Basis.IDENTITY, Vector3(-0.26, 0.42, 0))], [arm0, Transform3D(Basis.IDENTITY, Vector3(0.26, 0.42, 0))]])
 		var stick0 := BoxMesh.new()
 		stick0.size = Vector3(0.045, 0.34, 0.045)
@@ -1478,6 +1481,7 @@ func _crowd(center: Vector3, radius_from: float, radius_to: float, rows: int, ar
 			var a := lerpf(arc_from, arc_to, (k + 0.2 + rng.randf() * 0.6) / per_row)
 			spots.append([a, rad, base_y + r * step_h + 0.02])
 	mm.instance_count = spots.size()
+	StartLog.say("duel crowd: %d people in the stands, %d triangles each" % [spots.size(), ModelSlim.tris_of(mm.mesh)])
 	for k in 5:
 		var ca := lerpf(arc_from, arc_to, (k + 0.5) / 5.0)
 		_crowd_at.append([center + Vector3(sin(ca) * radius_from, base_y + 1.5, cos(ca) * radius_from), spots.size() / 5])

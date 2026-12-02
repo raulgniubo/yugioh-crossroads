@@ -198,6 +198,8 @@ func warm(key: String, sharp := true) -> void:
 	_reap_warm()
 	if not path.ends_with(".glb") or _kept(path, sharp):
 		return
+	if _kept_ahead(key, path, sharp):
+		return      # (0.97.4: a phone's saved copy is being read on another thread instead)
 	var wk := _warm_key(path, 2048 if sharp else 1024)
 	if _warm_ids.has(wk):
 		return
@@ -278,6 +280,9 @@ func ready_now(key: String) -> bool:
 		return _tpl.has(path) or ResourceLoader.has_cached(path) or ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED
 	if not path.ends_with(".glb") or _kept(path, true):
 		return true
+	var kf := _kept_file("%s|1" % path)
+	if _kept_req.has(kf):
+		return ResourceLoader.load_threaded_get_status(kf) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
 	_reap_warm()
 	_warm_lock.lock()
 	var have := _warm.has(_warm_key(path, 2048))
@@ -2257,6 +2262,8 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 			return {}
 		var t1 := Time.get_ticks_usec()
 		_fit_textures(g, cap)      # (a net: they were sized as the file was read)
+		if not sharp:
+			ModelSlim.slim(g, ModelSlim.cap(1), path.get_file())      # (0.97.4: lower phone levels)
 		var t2 := Time.get_ticks_usec()
 		g = _merge_clip_files(key, path, g)
 		_borrow_clips(g, path)
@@ -2288,7 +2295,7 @@ const KEPT_DIR := "user://models_small"
 
 
 func _kept_stamp(key: String, path: String, sharp: bool, cap: int) -> String:
-	var bits: Array = [path, FileAccess.get_modified_time(path), int(sharp), cap, str(ProjectSettings.get_setting("application/config/version", ""))]
+	var bits: Array = [path, FileAccess.get_modified_time(path), int(sharp), cap, str(ProjectSettings.get_setting("application/config/version", "")), 0 if sharp else ModelSlim.cap(1)]
 	var dir := DirAccess.open(path.get_base_dir())
 	if dir != null:
 		var extras: Array = []
@@ -2301,12 +2308,42 @@ func _kept_stamp(key: String, path: String, sharp: bool, cap: int) -> String:
 	return "|".join(bits.map(func(b): return str(b)))
 
 
+## (0.97.4) A phone's saved copy of a model was read on the main thread when it was wanted: a tenth
+## to a quarter of a second each, a jerk in a menu or a world (the S22's journal had dozens). When the
+## model is asked for ahead (warm), its saved copy is now read on another thread instead.
+var _kept_req := {}      # saved-copy file -> true while it is being read or waits to be collected
+
+
+func _kept_ahead(key: String, path: String, sharp: bool) -> bool:
+	if not Device.mobile():
+		return false
+	var tk := "%s|%d" % [path, int(sharp)]
+	var file := _kept_file(tk)
+	if _kept_req.has(file):
+		return true
+	if not FileAccess.file_exists(file):
+		return false
+	var want := _kept_stamp(key, path, sharp, TexFit.people_cap(2048 if sharp else 1024))
+	if FileAccess.get_file_as_string(file + ".txt") != want:
+		return false
+	if ResourceLoader.load_threaded_request(file, "PackedScene", false, ResourceLoader.CACHE_MODE_IGNORE) != OK:
+		return false
+	_kept_req[file] = true
+	return true
+
+
 func _kept_file(tk: String) -> String:
 	return KEPT_DIR.path_join(tk.md5_text() + ".scn")
 
 
 func _kept_read(tk: String, want: String) -> Node:
 	var file := _kept_file(tk)
+	if _kept_req.has(file):
+		# (0.97.4) Asked for ahead: read on another thread, here it is only collected.
+		_kept_req.erase(file)
+		var got = ResourceLoader.load_threaded_get(file)
+		if got is PackedScene and FileAccess.get_file_as_string(file + ".txt") == want:
+			return (got as PackedScene).instantiate()
 	if not FileAccess.file_exists(file) or FileAccess.get_file_as_string(file + ".txt") != want:
 		return null
 	var ps = ResourceLoader.load(file, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE)
@@ -2395,6 +2432,10 @@ func _ahead_step() -> bool:
 			if own and _kept(path, true):
 				_ahead_end(key)
 				continue
+			if own and _kept_req.has(_kept_file("%s|1" % path)):
+				_own_kept(key, path, true)      # (0.97.4: the saved copy, read on another thread)
+				_ahead_end(key)
+				return true
 			Router.pulse()
 			e["probe"] = _load_glb(path, 2048 if own else 0)
 			Router.pulse()
@@ -2425,6 +2466,11 @@ func _faces_step() -> void:
 		_warm_lock.lock()
 		var have := _warm.has(wk)
 		_warm_lock.unlock()
+		var kf := _kept_file("%s|1" % path)
+		if _kept_req.has(kf):
+			if ResourceLoader.load_threaded_get_status(kf) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				continue
+			have = true
 		if have:
 			_own_kept(key, path, true)
 			_face_wanted.erase(key)

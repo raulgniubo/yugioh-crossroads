@@ -2850,3 +2850,28 @@ From the brother's 0.97.2 logs (Vulkan, then OpenGL, both Very Low): OpenGL ran 
 - 0.97.3 (later the same day): battery tip under Frame rate on phones (BATTERY_TIP in settings_panel.gd, Spanish in es_strings.gd):
   30 FPS keeps the phone cooler and the battery longer. Device.heat_level keeps Android's thermal status (-1 elsewhere);
   PerfJournal's STATS line shows HOT_TOAST once a run when heat_level >= 2 and the frame rate is above 30.
+
+## 0.97.4 (Dec 2, 2026): lighter copies of heavy own models, quicker starts, fewer jerks on phones
+The S22's 0.97.3 logs (Medium, OpenGL): Academy fell from ~48 to 20-30 fps whenever the main building
+was in view, and duels on the island never got above ~40. Cause: the player's own places/academy_main.glb
+has 1,228,802 triangles in one mesh (the game's own was 13k), drawn whole whenever any corner showed.
+- ModelSlim (scripts/core/model_slim.gd): on phones and tablets, own models (places and people) are
+  simplified with ImporterMesh.generate_lods (meshoptimizer, present in the release templates) to the
+  level's "tris" limit in Settings.MOBILE_LEVELS ([places, people]: VL 40k/8k, L 80k/8k, M 150k/16k,
+  H 300k/16k, U 0/0 = untouched), unused corners dropped, the plainer versions kept as LODs (the
+  Compatibility renderer uses mesh LODs; checked). The level the game started with decides (restart).
+  Academy main building: 1.23M -> 153k on Medium, 38k on Very Low (shots: looks the same at play range).
+- Own places now have a saved copy like people (CityBuilder.own_instance -> Avatars._kept_read/_write,
+  key "place|<path>", stamp with mtime, picture cap, triangle cap, version). Start log: one line per own
+  place with its triangle count, and one per lighter copy made.
+- Saved copies of people are read on a worker thread when asked ahead (Avatars._kept_ahead from warm();
+  ready_now/_ahead_step/_faces_step know about it). They were 100-250 ms main-thread reads each.
+- Pack card lists kept on disk (Collection.load_pool_cache/save_pool_cache, user://pack_lists.bin,
+  stamp: version, card count, cards.json mtime, folder). Router.prepare took ~11 s on the hot S22.
+  CardFinder._build: deck lists remembered per build and seen-sets instead of any() scans.
+- Duel crowd on the three lower phone levels: 180-triangle figures (were ~320). Start log line per crowd.
+- Graphics hint and restart note now say models' detail also changes after a restart (EN/ES).
+- Dev: PerfPass.draws_near prints TRISNEAR (triangles by owner, multimeshes too) and VPTRIS (every
+  SubViewport's triangles) with --gfx-ab.
+Not done: Academy still has ~12,800 nodes (9,600 MeshInstance3D from academy_builder); merging static
+meshes per material would cut draws and load time further.
