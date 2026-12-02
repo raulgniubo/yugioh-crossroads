@@ -175,7 +175,7 @@ func _build_environment() -> void:
 	# (0.97.5) A phone level without shadows draws none here either: this light cast them on every
 	# level, for the table and again for each live portrait (430,000 of a phone duel's 620,000
 	# triangles were shadows the level had turned off). Computers keep them as they were.
-	key.shadow_enabled = not Device.mobile() or int(Settings.gfx.get("shadows", 1)) > 0
+	key.shadow_enabled = int(Settings.gfx.get("shadows", 1)) > 0      # (0.97.9: computers too, Very Low has none)
 	add_child(key)
 	_key = key
 	for side in [-1, 1]:
@@ -4724,7 +4724,7 @@ func live_portrait(p: int, px: Vector2i) -> Texture2D:
 	vp.msaa_3d = Settings.small_view_msaa()
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	if Device.mobile():
+	if Device.mobile() or Settings.device_lite():
 		# (0.97.5) A phone draws the two live portraits every other frame: they still breathe and
 		# turn, at half the cost (they were two more pictures of the world in every frame).
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE

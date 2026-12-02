@@ -792,7 +792,7 @@ static func own_instance(name: String) -> Node3D:
 		# heavy mesh) is saved the first time and read as it is after that.
 		var most := ModelSlim.cap(0)
 		var tk := "place|" + p
-		var stamp := "%s|%d|%d|%d|%s" % [p, FileAccess.get_modified_time(p), TexFit.places_cap(), most, str(ProjectSettings.get_setting("application/config/version", ""))] if Device.mobile() else ""
+		var stamp := "%s|%d|%d|%d|%s" % [p, FileAccess.get_modified_time(p), TexFit.places_cap(), most, str(ProjectSettings.get_setting("application/config/version", ""))] if (Device.mobile() or TexFit.on()) else ""
 		var t0 := Time.get_ticks_usec()
 		src = Avatars._kept_read(tk, stamp) if stamp != "" else null
 		if src != null:
@@ -2271,7 +2271,7 @@ static func fplus_look() -> Dictionary:
 		_fp = {"amb": 1.0, "sun": 1.0, "fog": 1.0, "exp": 1.0, "sky": 1.0, "con": 1.0, "sat": 1.0}
 		if RenderingServer.get_current_rendering_method() == "forward_plus":
 			_fp = FPLUS_LOOK.duplicate()
-		elif Device.mobile() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		elif RenderingServer.get_current_rendering_method() == "gl_compatibility":
 			# (0.97.5) Android's OpenGL picture, next to a computer's: brighter and flatter (no light
 			# in the air, no shading in corners). A little less fill light and a little more contrast.
 			_fp = GL_PHONE_LOOK.duplicate()

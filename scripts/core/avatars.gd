@@ -2245,7 +2245,7 @@ func _own_kept(key: String, path: String, sharp: bool, made: Node = null) -> Dic
 		_tpl_drop(tk)
 		var t0 := Time.get_ticks_usec()
 		var cap := TexFit.people_cap(2048 if sharp else 1024)
-		var kept_stamp := _kept_stamp(key, path, sharp, cap) if Device.mobile() else ""
+		var kept_stamp := _kept_stamp(key, path, sharp, cap) if (Device.mobile() or TexFit.on()) else ""
 		var g: Node = _kept_read(tk, kept_stamp) if kept_stamp != "" else null
 		if g != null:
 			# (0.97.1) A phone or a tablet: the finished model from the last time, saved as it was.
@@ -2315,7 +2315,7 @@ var _kept_req := {}      # saved-copy file -> true while it is being read or wai
 
 
 func _kept_ahead(key: String, path: String, sharp: bool) -> bool:
-	if not Device.mobile():
+	if not Device.mobile() and not TexFit.on():
 		return false
 	var tk := "%s|%d" % [path, int(sharp)]
 	var file := _kept_file(tk)
@@ -3364,7 +3364,7 @@ func portrait_warm(key: String, motions: Array) -> void:
 ## The size every portrait is drawn at when it is not one of the few big ones. Bigger on High
 ## and Ultra, so a tile that zooms in on a face stays crisp.
 func stage_size() -> Vector2i:
-	if Device.mobile():
+	if Device.mobile() or Settings._level().has("stage"):      # (0.97.9: a computer on Very Low or Low too)
 		var st = Settings.device_pick("stage", [STAGE_SIZE.x, STAGE_SIZE.y])      # (0.97.3: by the phone's level)
 		return Vector2i(int(st[0]), int(st[1]))
 	return Vector2i(768, 960) if int(Settings.gfx.get("detail", 2)) >= 2 else STAGE_SIZE

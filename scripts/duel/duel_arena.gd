@@ -42,7 +42,7 @@ func _weld_in(holder: Node3D, moving: Dictionary) -> void:
 		if mi == null or moving.has(mi) or mi.mesh == null or mi.mesh.get_surface_count() != 1 or mi.get_child_count() > 0 or mi.get_script() != null or not mi.visible or mi.has_meta("keep") or mi.skeleton != NodePath("..") and mi.skin != null:
 			continue
 		var m: Material = mi.material_override if mi.material_override != null else mi.mesh.surface_get_material(0)
-		if Device.mobile() and m is ShaderMaterial and (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader == CityBuilder._surf_shader and mi.transparency <= 0.0:
+		if (Device.mobile() or Settings.device_lite()) and m is ShaderMaterial and (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader == CityBuilder._surf_shader and mi.transparency <= 0.0:
 			# (0.97.0) A phone or tablet: pieces painted with the world's surface shader (it works
 			# from where each point is in the world, so a welded piece looks the same) are welded
 			# too, per material. 96 posts and 28 blocks were each their own draw call.
@@ -52,7 +52,7 @@ func _weld_in(holder: Node3D, moving: Dictionary) -> void:
 			(groups[sk]["nodes"] as Array).append(mi)
 			continue
 		var bm := m as BaseMaterial3D
-		var glow_ok := Device.mobile() and bm != null and bm.emission_enabled
+		var glow_ok := (Device.mobile() or Settings.device_lite()) and bm != null and bm.emission_enabled
 		if bm == null or (bm.emission_enabled and not glow_ok) or bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.transparency > 0.0 or bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
 			continue
 		# Plain painted pieces differ only in their color: the color goes into the mesh, and they
@@ -1468,8 +1468,8 @@ func _crowd(center: Vector3, radius_from: float, radius_to: float, rows: int, ar
 	var spots: Array = []
 	# (0.96.4) A phone or tablet on Battery or Balanced seats about half: on a small screen the
 	# stands still read as full, and the crowd was most of a duel's triangles.
-	var empty := 0.5 if (Device.real_mobile() and int(Settings.gfx.get("people", 2)) <= 0) else 0.1
-	if Device.mobile() and int(Settings.gfx.get("people", 2)) < 0:
+	var empty := 0.5 if ((Device.real_mobile() or Settings.device_lite()) and int(Settings.gfx.get("people", 2)) <= 0) else 0.1
+	if int(Settings.gfx.get("people", 2)) < 0:
 		empty = 0.75      # (0.97.0: Very Low, a quarter of the seats)
 	for r in rows:
 		var rad := lerpf(radius_from, radius_to, float(r) / maxf(1.0, rows - 1.0))

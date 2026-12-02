@@ -24,6 +24,10 @@ static func cap(kind: int) -> int:
 		# (0.97.5) Computers: a place keeps up to 600,000 (the Academy's own main building came with
 		# 1.23 million; half of them look the same from the game's camera, even at 4K), and gets its
 		# plainer versions for far away. People stay as they come.
+		# (0.97.9) Very Low and Low go lighter (their preset's "tris"), as a phone does.
+		var dt = Settings._level().get("tris", []) if not Device.mobile() else []
+		if dt is Array and (dt as Array).size() > kind:
+			return int(dt[kind])
 		return COMPUTER_PLACE if kind == 0 else 0
 	var lv := Settings.level_at_start if Settings.level_at_start >= 0 else Settings.mobile_level
 	var t = Settings.MOBILE_LEVELS[clampi(lv, 0, Settings.MOBILE_LEVELS.size() - 1)].get("tris", [])

@@ -52,6 +52,28 @@ const BATTERY_TIP := "Tip: to make the battery last longer or keep the phone fro
 const HOT_TOAST := "The phone is getting hot. To keep it cooler and save battery, set the frame rate to 30 FPS in Settings > Graphics."
 const ENGINE_HINT := "How the phone's graphics chip is asked to draw. OpenGL is the standard: on the phones tried it runs smoother, heats the phone less and loads faster. Vulkan is there to compare. Now in use: %s."
 const ENGINE_NOTE := "The new engine is used from the next start: close the game and open it again."
+const DESK_ENGINE_HINT := "How the graphics card is asked to draw. Complete is the standard and the prettiest. Light skips the most expensive effects. OpenGL is the lightest, for a MacBook Air or a basic graphics card. Now in use: %s."
+const DESK_REST_HINT := "In duels and menus, while nothing moves and you are not using the mouse, keyboard or controller, the game drops to 30 FPS so the computer runs cooler and quieter. It changes right away."
+const PRESET_HINT := "Very Low is the fastest, Max the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it. Very Low and Low also use smaller pictures, lighter models and a shorter view; that part shows after you close the game and open it again."
+const PRESET_NOTE := "Close the game and open it again to see this preset in full: the pictures, the models and how far you see keep what the game started with."
+
+
+static func _note_box(text: String) -> PanelContainer:
+	var box := PanelContainer.new()
+	var sb := UITheme.panel_box(Color(1.0, 0.71, 0.18, 0.14), 12, Color(1.0, 0.71, 0.18, 0.55))
+	sb.content_margin_left = 20
+	sb.content_margin_right = 18
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	box.add_theme_stylebox_override("panel", sb)
+	var l := UITheme.label("⟳  " + Loc.t(text), 20, UITheme.ACCENT, UITheme.semi_font())
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(l)
+	return box
+
+
+static func _engine_name(m: String) -> String:
+	return {"forward_plus": "Complete", "mobile": "Light", "gl_compatibility": "OpenGL"}.get(m, m)
 
 
 static func _row(v: VBoxContainer, title: String, hint: String, control: Control) -> void:
@@ -853,12 +875,44 @@ static func _graphics_card(p: SidePanel) -> void:
 			(c as Callable).call()
 	sync.append(func():
 		preset.select(Settings.gfx_preset if Settings.gfx_preset >= 0 else Settings.GFX_PRESET_NAMES.size()))
+	var pnote := _note_box(PRESET_NOTE)
+	var rest := CheckButton.new()
 	preset.item_selected.connect(func(i):
 		if i < Settings.GFX_PRESET_NAMES.size():
 			Settings.set_gfx_preset(i)
+			if i <= 1 and not Settings.desk_rest:
+				Settings.desk_rest = true      # (0.97.9: Very Low and Low save power at rest too)
+				rest.set_pressed_no_signal(true)
 			Settings.save_settings()
+			if Settings.desk_restart_needed():
+				Router.toast(Loc.t(PRESET_NOTE), 6.0)
+		pnote.visible = Settings.desk_restart_needed()
 		refresh.call())
-	_row(g, "Preset", "Low is the fastest, Ultra the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it. Ground detail and people change the next time a place loads; the rest right away.", preset)
+	_row(g, "Preset", PRESET_HINT, preset)
+	pnote.visible = Settings.desk_restart_needed()
+	g.add_child(pnote)
+	# (0.97.9) The engine, as on Android: Complete (Forward+), Light (Mobile) or OpenGL.
+	var en := OptionButton.new()
+	en.add_item(Loc.t("Complete (standard)"), 0)
+	en.add_item(Loc.t("Light"), 1)
+	en.add_item(Loc.t("OpenGL (the lightest)"), 2)
+	en.select(maxi(0, Settings.DESK_ENGINES.find(Settings.engine_picked())))
+	var enote := _note_box(ENGINE_NOTE)
+	enote.visible = Settings.engine_picked() != RenderingServer.get_current_rendering_method()
+	en.item_selected.connect(func(i):
+		Settings.set_engine(Settings.DESK_ENGINES[i])
+		enote.visible = Settings.engine_picked() != RenderingServer.get_current_rendering_method()
+		if enote.visible:
+			Router.toast(Loc.t(ENGINE_NOTE), 6.0))
+	_row(g, "Graphics engine", Loc.t(DESK_ENGINE_HINT) % Loc.t(_engine_name(RenderingServer.get_current_rendering_method())), en)
+	g.add_child(enote)
+	rest.button_pressed = Settings.desk_rest
+	rest.toggled.connect(func(on):
+		Settings.desk_rest = on
+		Settings.set_idle(false)
+		StartLog.say("setting: save power at rest %s" % ("on" if on else "off"))
+		Settings.save_settings())
+	_row(g, "Save power at rest", DESK_REST_HINT, rest)
 	var pick := func(key: String, names: Array, title: String, hint: String):
 		var ob := OptionButton.new()
 		for i in names.size():

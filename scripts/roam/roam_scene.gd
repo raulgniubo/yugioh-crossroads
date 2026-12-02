@@ -80,8 +80,8 @@ var _rooms := {}                  # rooms you can walk into in this district (do
 ## (0.97.0) A phone: the world ends at the level's distance, fading into the haze before it,
 ## so nothing pops. Computers and tablets: as before (the camera sees 1.2 km).
 func _phone_far() -> void:
-	if _cam == null or not Device.mobile():
-		return
+	if _cam == null:
+		return      # (0.97.9: computers too; on High and up view_far() is 0 and nothing changes)
 	if not Settings.gfx_changed.is_connected(_phone_far):
 		Settings.gfx_changed.connect(_phone_far)     # (0.97.1) a new level shows its view right away
 	var far := Settings.view_far()

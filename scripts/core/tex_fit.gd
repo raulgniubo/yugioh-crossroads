@@ -31,6 +31,8 @@ static var read := 0            # small copies read from the disk this run
 
 
 static func on() -> bool:
+	if _on < 0 and not Device.mobile() and Settings.desk_level < 0:
+		return false      # (a computer: its preset is not read yet; decide once it is)
 	if _on < 0:
 		_on = 0
 		for a in OS.get_cmdline_user_args():
@@ -52,6 +54,14 @@ static func on() -> bool:
 				_on = 1
 				_cap_places = int(pic[0])
 				_cap_people = int(pic[1])
+		if _on == 0 and not Device.mobile():
+			# (0.97.9) A computer on Very Low or Low: smaller pictures, as on a phone (a MacBook Air or
+			# a basic graphics card shares a few GB with everything else). Medium and up: as they come.
+			var dpic = Settings._level().get("pic", [])
+			if dpic is Array and (dpic as Array).size() >= 2:
+				_on = 1
+				_cap_places = int(dpic[0])
+				_cap_people = int(dpic[1])
 	return _on == 1
 
 

@@ -2927,3 +2927,14 @@ Not done: Bluetooth (needs native code on both systems: an Android plugin and Co
 - NetDuel: free challenges play as the chosen duelists ("player" = yourself; the other's own duelist is
   "net:<id>") on the chosen field. Dev: NET_FREE=1 with --net-auto (checked: Kaiba vs Yugi started);
   --open=local / --open=multiplayer; --vs-test=challenge | answer | answer-anime.
+
+## 0.97.9: computers get the phones' savings (PC/Mac plan)
+- Presets are six now: Very Low, Low, Medium, High, Ultra, Max (`GFX_PRESET_NAMES`). Old saves move up one once (`graphics/six_presets`). `suggest_preset()` numbers moved up one too. High/Ultra/Max unchanged.
+- `Settings.DESKTOP_LITE` (one row per preset, same keys as `MOBILE_LEVELS`): VL far 110, pic 512/1024, lod 6, lite, card 384, stage 384x480, tris 150k/8k; Low far 170, pic 1024, lod 3, lite, tris 300k/16k; Medium far 260 only. `desk_level` = the preset the run started with (set at the end of `load_settings`); `_level()` returns that row on a computer, so `view_far`, `device_lod`, `device_lite`, `device_pick` now work on computers too.
+- Following them: TexFit (desktop branch, waits for `desk_level`), ModelSlim.cap, roam haze (`_phone_far` no longer phone-only), perf_pass small-thing distance and surface welding, duel crowd density, half-rate portraits, kept copies of people and places (when TexFit is on), portrait stage size.
+- For everyone: duel key light shadows follow the Shadows setting; the map screen rests the 3D world on all platforms; GL_PHONE_LOOK applies to any OpenGL run.
+- `desk_restart_needed()` drives the orange "close and reopen" note under Preset.
+- Engine on computers: `project_settings_override.windows/.macos/.linuxbsd` = user://engine.cfg; `Settings.set_engine("forward_plus"|"mobile"|"gl_compatibility")`, `engine_picked()`. Row "Graphics engine" with the restart note. Checked on Linux that the file switches the renderer at start.
+- Rest on computers: `desk_rest` (display/desk_rest), default on for Very Low/Low, turned on when picking those; any key, mouse motion or pad input wakes it.
+- Dev: `--preset=N` (computer preset for the run, also sets desk_level).
+- Measured (llvmpipe, OpenGL, Domino downtown): High 1302 draws / 1.35M tris / pictures 1354 MB / 1453 ms a frame -> Very Low 352 / 321k / 328 MB / 330 ms. Main menu (Forward+): High 520k tris, pictures 963 MB -> Very Low 233k, 277 MB.

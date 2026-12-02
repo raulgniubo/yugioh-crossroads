@@ -41,7 +41,7 @@ var _last_touch := 0
 
 
 func _rest_tick() -> void:
-	if not Device.mobile() or not Settings.idle_save:
+	if not (Settings.idle_save if Device.mobile() else Settings.desk_rest):
 		return
 	var sc := get_tree().current_scene
 	var quiet := false
@@ -201,7 +201,7 @@ func _stall_watch(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventJoypadButton or (event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask != 0):
+	if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouseButton or event is InputEventJoypadButton or (event is InputEventMouseMotion and ((event as InputEventMouseMotion).button_mask != 0 or not Device.mobile())) or (event is InputEventKey and not Device.mobile()) or event is InputEventJoypadMotion:
 		_last_touch = Time.get_ticks_msec()
 		if Settings._idle_on:
 			Settings.set_idle(false)

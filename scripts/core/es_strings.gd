@@ -9786,4 +9786,13 @@ const ES := {
 	"Rain": "Lluvia",
 	"Drops and splashes when it rains. Off, rain is a darker sky and its sound, and the game runs lighter.": "Gotas y salpicaduras cuando llueve. Apagada, la lluvia es solo el cielo más oscuro y su sonido, y el juego va más ligero.",
 	"Battery (30 FPS)": "Batería (30 FPS)",
+	"How the graphics card is asked to draw. Complete is the standard and the prettiest. Light skips the most expensive effects. OpenGL is the lightest, for a MacBook Air or a basic graphics card. Now in use: %s.": "Cómo se le pide a la tarjeta gráfica que dibuje. Completo es el normal y el más bonito. Ligero se salta los efectos más caros. OpenGL es el más ligero, para una MacBook Air o una tarjeta gráfica básica. Ahora en uso: %s.",
+	"In duels and menus, while nothing moves and you are not using the mouse, keyboard or controller, the game drops to 30 FPS so the computer runs cooler and quieter. It changes right away.": "En duelos y menús, mientras nada se mueve y no usas el ratón, el teclado ni el mando, el juego baja a 30 FPS para que la computadora vaya más fresca y silenciosa. Cambia al momento.",
+	"Very Low is the fastest, Max the prettiest. If the game feels slow, go down one step. The 3D resolution below stays as you set it. Very Low and Low also use smaller pictures, lighter models and a shorter view; that part shows after you close the game and open it again.": "Muy bajo es lo más rápido, Max lo más bonito. Si el juego va lento, baja un paso. La resolución 3D de abajo se queda como la pongas. Muy bajo y Bajo también usan imágenes más pequeñas, modelos más ligeros y una vista más corta; esa parte se ve después de cerrar el juego y abrirlo otra vez.",
+	"Close the game and open it again to see this preset in full: the pictures, the models and how far you see keep what the game started with.": "Cierra el juego y ábrelo otra vez para ver este ajuste completo: las imágenes, los modelos y lo lejos que ves se quedan como empezó el juego.",
+	"Complete (standard)": "Completo (el normal)",
+	"Light": "Ligero",
+	"OpenGL (the lightest)": "OpenGL (el más ligero)",
+	"OpenGL": "OpenGL",
+	"Save power at rest": "Ahorrar energía en reposo",
 }

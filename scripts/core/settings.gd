@@ -79,11 +79,12 @@ var pad_map := {}             # physical button index -> the button it acts as (
 ## of them by hand turns the preset into "Custom".
 signal gfx_changed
 
-const GFX_PRESET_NAMES := ["Low", "Medium", "High", "Ultra", "Max"]
+const GFX_PRESET_NAMES := ["Very Low", "Low", "Medium", "High", "Ultra", "Max"]
 ## Low runs on a modest laptop and still has glow and shadows. Ultra is everything on, drawn
 ## at a sensible size and brought up to the screen's. Max is Ultra at the screen's full size
 ## with nothing held back: for very strong machines, and for pictures.
 const GFX_PRESETS := [
+	{"res": 0, "aa": 0, "shadows": 0, "ao": false, "reflect": false, "glow": false, "fog": false, "gi": false, "detail": 0, "people": -1, "upscale": 1},
 	{"res": 0, "aa": 1, "shadows": 1, "ao": false, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 0, "people": 0, "upscale": 1},
 	{"res": 2, "aa": 1, "shadows": 2, "ao": true, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 1, "people": 1, "upscale": 1},
 	{"res": 3, "aa": 2, "shadows": 2, "ao": true, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 2, "people": 1, "upscale": 2},
@@ -144,7 +145,34 @@ func device_levels() -> Array:
 
 
 func _level() -> Dictionary:
-	return MOBILE_LEVELS[clampi(mobile_level, 0, MOBILE_LEVELS.size() - 1)] if mobile_level >= 0 else {}
+	if mobile_level >= 0:
+		return MOBILE_LEVELS[clampi(mobile_level, 0, MOBILE_LEVELS.size() - 1)]
+	if Device.mobile() or desk_level < 0:
+		return {}
+	return DESKTOP_LITE[clampi(desk_level, 0, DESKTOP_LITE.size() - 1)]
+
+
+## (0.97.9) A computer's lower presets get what made the phones light: a view that ends in a haze,
+## smaller pictures (cards, places, people), lighter copies of heavy models, plainer far versions
+## sooner, the plainer sky and crowd. Same keys as MOBILE_LEVELS; {} = everything as it comes.
+## The preset the game started with decides (pictures and models are read once), as on a phone.
+const DESKTOP_LITE := [
+	{"far": 110.0, "pic": [512, 1024], "lod": 6.0, "lite": true, "card": 384, "big": 640, "art": 512, "stage": [384, 480], "tris": [150000, 8000]},
+	{"far": 170.0, "pic": [1024, 1024], "lod": 3.0, "lite": true, "card": 512, "big": 0, "art": 0, "stage": [448, 560], "tris": [300000, 16000]},
+	{"far": 260.0, "pic": [], "lod": 1.5, "lite": false, "tris": [600000, 0]},
+	{}, {}, {},
+]
+var desk_level := -1      # the computer's preset this run started with (its DESKTOP_LITE row)
+## (0.97.9) A computer's "save power at rest" (on by default on Very Low and Low; a phone has idle_save).
+var desk_rest := false
+
+
+## True when the preset picked now would load pictures or models differently from this run's.
+func desk_restart_needed() -> bool:
+	if Device.mobile() or desk_level < 0:
+		return false
+	var now: Dictionary = DESKTOP_LITE[gfx_preset] if gfx_preset >= 0 and gfx_preset < DESKTOP_LITE.size() else {}
+	return JSON.stringify(now) != JSON.stringify(_level())
 
 
 ## (0.97.3) What a phone or a tablet's level says about picture sizes and the starting frame rate
@@ -152,28 +180,28 @@ func _level() -> Dictionary:
 ## portrait, "fps": where the frame rate starts). `fallback` on a computer, as always before.
 ## (A small screen shows a card a few centimetres wide: 256 is plenty on Very Low, as 720p is.)
 func device_pick(key: String, fallback):
-	if not Device.mobile() or mobile_level < 0:
+	if _level().is_empty():
 		return fallback
 	return _level().get(key, fallback)
 
 
 ## How far a world is drawn on this device at this level (0: as far as it goes).
 func view_far() -> float:
-	if not Device.mobile() or mobile_level < 0:
+	if _level().is_empty():
 		return 0.0
 	return float(_level().get("far", 0.0))
 
 
 ## How soon models switch to their plainer versions on this device (0: the usual rule).
 func device_lod() -> float:
-	if not Device.mobile() or mobile_level < 0:
+	if _level().is_empty():
 		return 0.0
 	return float(_level().get("lod", 0.0))
 
 
 ## The plainer surfaces (one layer of grain, no relief): the three lower levels.
 func device_lite() -> bool:
-	return Device.mobile() and mobile_level >= 0 and bool(_level().get("lite", false))
+	return bool(_level().get("lite", false))
 
 
 var mobile_level := -1
@@ -259,6 +287,31 @@ static func engine_gl_now() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
+## (0.97.9) A computer picks its engine too: "forward_plus" (Complete, the standard), "mobile"
+## (Light: the lighter Vulkan/Metal renderer) or "gl_compatibility" (OpenGL, the lightest: for a
+## MacBook Air or a basic graphics card). project.godot points Windows, macOS and Linux at the same
+## small file as Android, so the pick is read as the game starts: it shows from the next start.
+const DESK_ENGINES := ["forward_plus", "mobile", "gl_compatibility"]
+
+
+static func engine_picked() -> String:
+	var txt := FileAccess.get_file_as_string(ENGINE_FILE) if FileAccess.file_exists(ENGINE_FILE) else ""
+	for m in ["gl_compatibility", "mobile", "forward_plus"]:
+		if txt.contains('"%s"' % m):
+			return m
+	return "gl_compatibility" if OS.get_name() == "Android" else ("mobile" if Device.mobile() else "forward_plus")
+
+
+static func set_engine(m: String) -> void:
+	if not m in DESK_ENGINES:
+		return
+	StartLog.say("setting: graphics engine %s from the next start (now %s)" % [m, RenderingServer.get_current_rendering_method()])
+	var f := FileAccess.open(ENGINE_FILE, FileAccess.WRITE)
+	if f != null:
+		f.store_string("config_version=5\n\n[rendering]\n\nrenderer/rendering_method=\"%s\"\n" % m)
+		f.close()
+
+
 static func set_engine_gl(on: bool) -> void:
 	StartLog.say("setting: graphics engine %s from the next start (now %s)" % ["OpenGL" if on else "Vulkan", "OpenGL" if engine_gl_now() else "Vulkan"])
 	var f := FileAccess.open(ENGINE_FILE, FileAccess.WRITE)
@@ -290,13 +343,13 @@ static func mobile_fps_choices() -> Array:
 
 
 ## -1 = Custom, otherwise an index into GFX_PRESETS.
-var gfx_preset := 2
-var gfx: Dictionary = GFX_PRESETS[2].duplicate()
+var gfx_preset := 3
+var gfx: Dictionary = GFX_PRESETS[3].duplicate()
 ## Older saves and the --gfx= switch: 0 = Performance, 1 = High, 2 = Ultra.
 var graphics := 1:
 	set(v):
 		graphics = v
-		set_gfx_preset([0, 2, 3][clampi(v, 0, 2)])
+		set_gfx_preset([1, 3, 4][clampi(v, 0, 2)])
 
 
 ## (0.96.1) A preset sets the effects, never the 3D resolution: that is its own choice (Raul: "no
@@ -541,7 +594,7 @@ func tune_environment(e: Environment) -> void:
 ## A place to nudge one scene's light on the full renderer only (and to try values from the
 ## command line). With ShaderFix in place the defaults change nothing.
 static func fplus_env(e: Environment, amb := 1.0, fog := 1.0, exposure := 1.0) -> void:
-	if Device.mobile() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		# (0.97.5) Android's OpenGL picture: the same small step toward a computer's as the worlds
 		# get (CityBuilder.GL_PHONE_LOOK): less fill light, a touch darker, a touch more contrast.
 		var L: Dictionary = CityBuilder.GL_PHONE_LOOK
@@ -695,15 +748,15 @@ var first_language := false    # the very first start: ask which language before
 ## a smooth first minute matters more than the last bit of shine, and Settings is one click away.
 func suggest_preset() -> int:
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
-		return 0
+		return 1
 	var n := RenderingServer.get_video_adapter_name().to_lower()
 	var kind := RenderingServer.get_video_adapter_type()
 	if n.contains("apple"):
 		if n.contains("max") or n.contains("ultra"):
-			return 3
+			return 4
 		if n.contains("pro"):
-			return 2
-		return 2 if (n.contains("m3") or n.contains("m4") or n.contains("m5")) else 1
+			return 3
+		return 3 if (n.contains("m3") or n.contains("m4") or n.contains("m5")) else 2
 	var num := 0
 	var rx := RegEx.new()
 	rx.compile("(\\d{3,4})")
@@ -712,21 +765,21 @@ func suggest_preset() -> int:
 		num = int(hit.get_string(1))
 	if n.contains("rtx"):
 		var tier := num % 100
-		return 3 if (tier >= 70 or (num >= 3000 and tier >= 80)) and num >= 3000 else 2
+		return 4 if (tier >= 70 or (num >= 3000 and tier >= 80)) and num >= 3000 else 3
 	if n.contains("gtx"):
-		return 2 if num >= 1070 and num < 1600 else 1
+		return 3 if num >= 1070 and num < 1600 else 2
 	if n.contains("radeon") and n.contains("rx") and num > 0:
 		var t := num % 1000
 		if num >= 6000:
-			return 3 if t >= 800 or (num >= 9000 and t >= 70) else 2
-		return 1
+			return 4 if t >= 800 or (num >= 9000 and t >= 70) else 3
+		return 2
 	if n.contains("arc"):
-		return 2 if num >= 700 or n.contains("b5") else 1
+		return 3 if num >= 700 or n.contains("b5") else 2
 	if kind == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU or n.contains("intel") or n.contains("uhd") or n.contains("iris"):
-		return 0
+		return 1
 	if kind == RenderingDevice.DEVICE_TYPE_CPU or n.contains("llvmpipe") or n.contains("swiftshader"):
-		return 0
-	return 2 if kind == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else 1
+		return 1
+	return 3 if kind == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else 2
 
 
 func load_settings() -> void:
@@ -790,14 +843,17 @@ func load_settings() -> void:
 	pad_map = cfg.get_value("pad", "map", pad_map)
 	show_fps = cfg.get_value("display", "show_fps", show_fps)
 	idle_save = cfg.get_value("display", "idle_save", idle_save)
+	var dr = cfg.get_value("display", "desk_rest", null)
 	hold_fps = bool(cfg.get_value("display", "hold_fps", hold_fps))
 	_looks_first = bool(cfg.get_value("display", "looks_first", false))
 	if cfg.has_section_key("graphics", "preset"):
 		gfx_preset = int(cfg.get_value("graphics", "preset", gfx_preset))
+		if gfx_preset >= 0 and not bool(cfg.get_value("graphics", "six_presets", false)):
+			gfx_preset += 1      # (0.97.9: Very Low came in below Low; the old numbers move up one)
 		gfx = (GFX_PRESETS[clampi(gfx_preset, 0, GFX_PRESETS.size() - 1)] as Dictionary).duplicate()
 		gfx["res"] = clampi(int(cfg.get_value("graphics", "res", gfx["res"])), 0, RES_LINES.size() - 1)
 		if gfx_preset < 0:
-			gfx = (GFX_PRESETS[2] as Dictionary).duplicate()
+			gfx = (GFX_PRESETS[3] as Dictionary).duplicate()
 			for k in gfx.keys():
 				var v = cfg.get_value("graphics", k, gfx[k])
 				if typeof(v) == typeof(gfx[k]) or (typeof(v) in [TYPE_INT, TYPE_FLOAT] and typeof(gfx[k]) in [TYPE_INT, TYPE_FLOAT]):
@@ -869,6 +925,15 @@ func load_settings() -> void:
 			if a.begins_with("--mobile-gfx="):
 				lv = int(a.trim_prefix("--mobile-gfx="))      # (dev: a level for this run)
 		set_mobile_level(lv)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--preset=") and not Device.mobile():
+			set_gfx_preset(int(a.trim_prefix("--preset=")))      # (dev: a computer preset for this run)
+	# (0.97.9) What the pictures, models, view and crowd follow on a computer for this whole run:
+	# the preset it started with. Custom keeps everything as it comes.
+	desk_level = gfx_preset if gfx_preset >= 0 else 3
+	desk_rest = bool(dr) if dr != null else desk_level <= 1      # (on by default on Very Low and Low)
+	if not Device.mobile():
+		print("[settings] computer preset ", desk_level, " ", JSON.stringify(_level()))
 
 
 ## This computer, as far as the picture is concerned.
@@ -931,6 +996,8 @@ func save_settings() -> void:
 	cfg.set_value("display", "looks_first", true)
 	cfg.set_value("display", "hold_reset_0338", true)
 	cfg.set_value("graphics", "preset", gfx_preset)
+	cfg.set_value("graphics", "six_presets", true)
+	cfg.set_value("display", "desk_rest", desk_rest)
 	for k in gfx:
 		cfg.set_value("graphics", k, gfx[k])
 	cfg.set_value("display", "fps_cap", fps_cap)
@@ -966,7 +1033,10 @@ func apply_fps() -> void:
 ## (0.97.5) At rest (see Router._rest_tick): 30 FPS on a phone; back to the chosen rate otherwise.
 var rest_count := 0
 func set_idle(on: bool) -> void:
-	on = on and Device.mobile() and idle_save and mobile_fps > 30
+	if Device.mobile():
+		on = on and idle_save and mobile_fps > 30
+	else:
+		on = on and desk_rest and (fps_cap <= 0 or fps_cap > 30)
 	if on == _idle_on:
 		return
 	_idle_on = on
@@ -974,7 +1044,7 @@ func set_idle(on: bool) -> void:
 	if on:
 		rest_count += 1
 		if rest_count == 1:
-			StartLog.say("at rest: 30 FPS while nothing moves (the first touch brings %d back)" % mobile_fps)
+			StartLog.say("at rest: 30 FPS while nothing moves (the first touch brings %s back)" % (str(mobile_fps) if Device.mobile() else fps_name(fps_cap)))
 
 
 static func fps_name(cap: int) -> String:

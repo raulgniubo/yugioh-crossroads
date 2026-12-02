@@ -13241,8 +13241,9 @@ func _test_096() -> void:
 	# ---- the computer is still a computer
 	check(not Device.mobile() and not Device.phone() and not Device.real_mobile(), "the test machine is a computer")
 	check(Saves.data_home() == Saves.game_dir().path_join(Saves.DATA_NAME) or Saves.picked_home() != "", "with nothing picked, Crossroads Data is beside the game, as before")
-	check(Settings.GFX_PRESETS.size() == 5 and Settings.GFX_PRESET_NAMES == ["Low", "Medium", "High", "Ultra", "Max"], "the computer's graphics presets are the same five")
-	check(str(Settings.GFX_PRESETS[2]) == str({"res": 3, "aa": 2, "shadows": 2, "ao": true, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 2, "people": 1, "upscale": 2}), "and High is what it was")
+	check(Settings.GFX_PRESETS.size() == 6 and Settings.GFX_PRESET_NAMES == ["Very Low", "Low", "Medium", "High", "Ultra", "Max"], "the computer's graphics presets: Very Low came in below the five")
+	check(Settings.DESKTOP_LITE.size() == Settings.GFX_PRESETS.size(), "every computer preset has its light knobs (or none)")
+	check(str(Settings.GFX_PRESETS[3]) == str({"res": 3, "aa": 2, "shadows": 2, "ao": true, "reflect": false, "glow": true, "fog": false, "gi": false, "detail": 2, "people": 1, "upscale": 2}), "and High is what it was")
 	var packs: Node = get_node("/root/Packs")
 	var places: PackedStringArray = packs.places()
 	check(places.size() >= 2 and places[0] == Saves.game_dir() and places[1] == Saves.data_home(), "the base is looked for beside the game first, then in Crossroads Data")
@@ -13333,10 +13334,10 @@ func _test_096() -> void:
 	# (0.96.1) The resolution is its own choice: no preset moves it, and a preset is still found
 	# by its effects whatever the resolution.
 	Settings.gfx["res"] = 1
-	Settings.set_gfx_preset(3)
-	check(int(Settings.gfx["res"]) == 1 and Settings.gfx_preset == 3, "a preset keeps the 3D resolution you set")
+	Settings.set_gfx_preset(4)
+	check(int(Settings.gfx["res"]) == 1 and Settings.gfx_preset == 4, "a preset keeps the 3D resolution you set")
 	Settings.set_gfx("res", 4)
-	check(Settings.gfx_preset == 3, "and changing the resolution keeps the preset's name")
+	check(Settings.gfx_preset == 4, "and changing the resolution keeps the preset's name")
 	Settings.mobile_level = keep_level
 	Settings.gfx = keep_gfx
 	Settings.gfx_preset = keep_preset
@@ -13478,7 +13479,30 @@ func _test_096() -> void:
 		check(ResourceLoader.exists(IntroCinema.STILL_DIR + nm + ".jpg"), "the opening's picture of %s comes with the game" % nm)
 	check(not Avatars.baked_ready("kaiba") and Avatars._baked.is_empty(), "a computer keeps its portraits moving (no plain pictures)")
 	# ---- (0.97.0) a computer is untouched by the device levels
-	check(Settings.view_far() == 0.0 and Settings.device_lod() == 0.0 and not Settings.device_lite(), "a computer draws its worlds as far as they go, in full")
+	var keep_desk: int = Settings.desk_level
+	var keep_dp: int = Settings.gfx_preset
+	Settings.desk_level = 3
+	check(Settings.view_far() == 0.0 and Settings.device_lod() == 0.0 and not Settings.device_lite(), "a computer on High draws its worlds as far as they go, in full")
+	check(ModelSlim.cap(0) == ModelSlim.COMPUTER_PLACE and ModelSlim.cap(1) == 0, "and keeps its models as before")
+	# ---- (0.97.9) a computer on Very Low or Low gets what made the phones light
+	Settings.desk_level = 0
+	check(Settings.view_far() > 0.0 and Settings.device_lite() and Settings.device_lod() > 1.0, "Very Low on a computer: a shorter view, plainer surfaces, plainer far versions sooner")
+	check(ModelSlim.cap(0) < ModelSlim.COMPUTER_PLACE and ModelSlim.cap(1) > 0, "and lighter copies of heavy models")
+	check(int(Settings.device_pick("card", 512)) < 512 and Settings.device_pick("stage", [0, 0]) != [0, 0], "and smaller card faces and portraits")
+	Settings.desk_level = 1
+	check(Settings.view_far() > Settings.DESKTOP_LITE[0]["far"] and Settings.device_lite(), "Low sees farther than Very Low")
+	Settings.desk_level = 2
+	check(Settings.view_far() > 0.0 and not Settings.device_lite() and ModelSlim.cap(0) == ModelSlim.COMPUTER_PLACE, "Medium only stops the view a little sooner")
+	Settings.gfx_preset = 0
+	check(Settings.desk_restart_needed(), "a preset picked now that loads differently says the game needs opening again")
+	Settings.gfx_preset = 2
+	check(not Settings.desk_restart_needed(), "and the same one does not")
+	Settings.desk_level = keep_desk
+	Settings.gfx_preset = keep_dp
+	for t in [SettingsPanel.PRESET_HINT, SettingsPanel.PRESET_NOTE, SettingsPanel.DESK_ENGINE_HINT, SettingsPanel.DESK_REST_HINT, "Save power at rest", "Complete (standard)", "OpenGL (the lightest)", "Very Low"]:
+		check(EsStrings.ES.has(t), "the computer's new graphics line has its Spanish: %s" % t.left(30))
+	check(Settings.DESK_ENGINES == ["forward_plus", "mobile", "gl_compatibility"], "a computer picks among the three engines")
+	check(str(ProjectSettings.get_setting("application/config/project_settings_override.windows", "")) == Settings.ENGINE_FILE and str(ProjectSettings.get_setting("application/config/project_settings_override.macos", "")) == Settings.ENGINE_FILE, "Windows and Mac read the engine pick as they start")
 	check(Engine.max_physics_steps_per_frame == 8, "a computer catches up as many steps as the engine likes")
 	# ---- (0.97.1) a level picked on a device says when it needs the game opened again
 	check(EsStrings.ES.has(SettingsPanel.RESTART_NOTE) and EsStrings.ES.has(SettingsPanel.RESTART_TOAST), "the 'close the game and open it again' notice has its Spanish")

@@ -1387,7 +1387,7 @@ func _meets_step() -> void:
 				ready = false
 		if not ready:
 			continue
-		var fans := 4 if Settings.gfx_preset >= 2 else 2
+		var fans := 4 if Settings.gfx_preset >= 3 else 2
 		var d: Dictionary = duels.open_bout(a["fig"], b["fig"], [_short(str(a["id"])), _short(str(b["id"]))], [str(a["id"]), str(b["id"])], fans, float(m["fan_z"]),
 				_free_spot, func(w: int, watched: bool): _bout_done(key, w, watched))
 		_show = {"key": key, "a": a, "b": b, "d": d, "duels": duels, "mid": m["mid"]}

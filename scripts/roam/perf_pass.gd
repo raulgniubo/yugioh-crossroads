@@ -362,7 +362,7 @@ static func _prim_key(pm: PrimitiveMesh) -> String:
 ## (lamps at night, traffic lights, screens).
 static func _one_material(mi: MeshInstance3D, out: Dictionary) -> void:
 	var m: Material = mi.material_override
-	if m is ShaderMaterial and Device.mobile() and (m as ShaderMaterial).shader == CityBuilder._surf_shader and CityBuilder._surf_shader != null:
+	if m is ShaderMaterial and (Device.mobile() or Settings.device_lite()) and (m as ShaderMaterial).shader == CityBuilder._surf_shader and CityBuilder._surf_shader != null:
 		# (0.97.0, devices) The world's surface shader: one material per look (color, kind, tile), so
 		# that what shares it can be welded into one piece. Every surf() call made its own.
 		var sm := m as ShaderMaterial
@@ -485,9 +485,10 @@ static func _glows(g: GeometryInstance3D) -> bool:
 ## (0.97.1) On a phone or a tablet on one of the light levels, how far small things are drawn
 ## (1 on Very Low, more on Low and Medium); 0 elsewhere (computers, High, Ultra: as before).
 static func _phone_k() -> float:
-	if not Device.mobile() or not Settings.device_lite():
-		return 0.0
-	return [1.0, 1.25, 1.6][clampi(Settings.mobile_level, 0, 2)]
+	if not Settings.device_lite():
+		return 0.0      # (0.97.9: a computer on Very Low or Low too)
+	var lv := Settings.mobile_level if Device.mobile() else Settings.desk_level
+	return [1.0, 1.25, 1.6][clampi(lv, 0, 2)]
 
 
 static func _walk(n: Node, stats: Dictionary, k: float, in_person: bool) -> void:
@@ -914,7 +915,7 @@ static func _weldable(mi: MeshInstance3D, city: Node, touched := {}) -> bool:
 			return false
 	for si in mi.mesh.get_surface_count():
 		var mat: Material = mi.get_active_material(si)
-		if mat is ShaderMaterial and Device.mobile() and (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader == CityBuilder._surf_shader:
+		if mat is ShaderMaterial and (Device.mobile() or Settings.device_lite()) and (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader == CityBuilder._surf_shader:
 			continue      # (0.97.0, devices: the world's surface shader works from where a point is in the world: welding changes nothing)
 		if mat == null or not (mat is BaseMaterial3D):
 			return false      # (shaders of their own: water, windows, grass; they may be told things per piece)
