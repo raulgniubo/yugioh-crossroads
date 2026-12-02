@@ -47,6 +47,8 @@ static func _card(p: SidePanel, title: String, glyph: String, tint: Color, sub :
 ## A setting: its name and a short word on what it does on the left, the control on the right.
 const RESTART_NOTE := "To see this level in full, close the game and open it again. Until then the pictures keep the sharpness the game started with."
 const RESTART_TOAST := "Close the game and open it again to see this level in full."
+const BATTERY_TIP := "Tip: to make the battery last longer or keep the phone from getting hot, set the frame rate to 30 FPS. It changes right away."
+const HOT_TOAST := "The phone is getting hot. To keep it cooler and save battery, set the frame rate to 30 FPS in Settings > Graphics."
 const ENGINE_HINT := "How the phone's graphics chip is asked to draw. OpenGL is the standard: on the phones tried it runs smoother, heats the phone less and loads faster. Vulkan is there to compare. Now in use: %s."
 const ENGINE_NOTE := "The new engine is used from the next start: close the game and open it again."
 
@@ -778,6 +780,19 @@ static func _graphics_card(p: SidePanel) -> void:
 			Settings.set_mobile_fps(int(fps_list[i]))
 			Settings.save_settings())
 		_row(g, "Frame rate", "How smooth the game aims to be. 30 runs coolest and saves the most battery, 60 is smooth, 90 and 120 only show on screens that can. It changes right away.", fr)
+		# (0.97.3) A plain tip under the frame rate, for whoever wants the battery to last or the phone
+		# to stay cooler: 30 is there for that.
+		var tip := PanelContainer.new()
+		var tsb := UITheme.panel_box(Color(0.3, 0.7, 0.9, 0.12), 12, Color(0.3, 0.7, 0.9, 0.45))
+		tsb.content_margin_left = 20
+		tsb.content_margin_right = 18
+		tsb.content_margin_top = 10
+		tsb.content_margin_bottom = 10
+		tip.add_theme_stylebox_override("panel", tsb)
+		var tl := UITheme.label(Loc.t(BATTERY_TIP), 19, UITheme.TEXT, UITheme.semi_font())
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tip.add_child(tl)
+		g.add_child(tip)
 		var rs := OptionButton.new()
 		for i in Settings.RES_NAMES.size():
 			rs.add_item(Loc.t(Settings.RES_NAMES[i]), i)

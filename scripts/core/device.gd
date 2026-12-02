@@ -207,6 +207,11 @@ static var _battery = null
 static var _heat_tried := false
 
 
+## (0.97.3) The phone's heat as a number: 0 cool, 1 warm, 2 hot (chips slowed), 3 and up worse;
+## -1 when it cannot be read (not Android). Read with heat_text, which keeps it here.
+static var heat_level := -1
+
+
 static func heat_text() -> String:
 	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
 		return ""
@@ -221,6 +226,7 @@ static func heat_text() -> String:
 	if _power != null:
 		var st = _power.getCurrentThermalStatus()
 		if st != null:
+			heat_level = int(st)
 			bits.append("phone heat: %s" % (HEAT_WORDS[clampi(int(st), 0, HEAT_WORDS.size() - 1)]))
 		var saver = _power.isPowerSaveMode()
 		if saver != null and bool(saver):

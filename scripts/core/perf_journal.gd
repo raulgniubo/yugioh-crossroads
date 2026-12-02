@@ -37,6 +37,7 @@ static var _st_cpu := 0.0
 static var _st_gpu := 0.0
 static var _st_measuring := false
 static var _st_pipes := 0
+static var _hot_told := false
 static var _st_code := 0.0
 static var _st_code_worst := 0.0
 static var _st_phys := 0.0
@@ -197,6 +198,11 @@ static func _stat_frame(real: float, place: String) -> void:
 	var heat := Device.heat_text()
 	if heat != "":
 		line += " | " + heat
+	if Device.heat_level >= 2 and Settings.mobile_fps > 30 and not _hot_told:
+		# (0.97.3) Once a run: the phone says it is hot and slowing its chips. Say where 30 FPS is.
+		_hot_told = true
+		Router.toast(Loc.t(SettingsPanel.HOT_TOAST), 8.0)
+		StartLog.say("the phone got hot: told the player that 30 FPS keeps it cooler")
 	_add(line)
 	print(line)
 	_st_t = now
