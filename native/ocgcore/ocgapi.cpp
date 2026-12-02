@@ -358,6 +358,23 @@ bool fits(card* c, int kind) {
 }
 }
 
+uint32_t OCG_DuelTagHand(OCG_Duel ocg_duel, uint8_t team, uint32_t list, uint32_t* out, uint32_t max) {
+	auto* pduel = static_cast<duel*>(ocg_duel);
+	if(team > 1 || !pduel)
+		return 0;
+	auto& pl = pduel->game_field->player[team];
+	if(list >= pl.extra_lists_hand.size())
+		return 0;
+	auto& hand = pl.extra_lists_hand[list];
+	uint32_t n = 0;
+	for(auto* c : hand) {
+		if(out && n < max)
+			out[n] = c ? c->data.code : 0;
+		++n;
+	}
+	return n;
+}
+
 void OCG_DuelDeterminize(OCG_Duel ocg_duel, uint8_t team, const uint64_t* seed, uint32_t flags) {
 	auto* pduel = static_cast<duel*>(ocg_duel);
 	if(team > 1 || !seed)
@@ -447,6 +464,29 @@ void OCG_DuelDeterminize(OCG_Duel ocg_duel, uint8_t team, const uint64_t* seed, 
 				}
 				cards[t] = b;
 				cards[j] = a;
+			}
+		}
+	}
+	/* CROSSROADS (0.99.0), Tag Duels: the duelists waiting for their turn, on both teams. Nobody who is
+	   deciding now may know what they hold (not even their own partner), so each one's hand is dealt
+	   again from their own Deck. They are out of play: only the two lists and the cards' places change. */
+	for(int p = 0; p < 2; ++p) {
+		auto& pp = f.player[p];
+		for(size_t l = 0; l < pp.extra_lists_main.size() && l < pp.extra_lists_hand.size(); ++l) {
+			auto& hand = pp.extra_lists_hand[l];
+			auto& main = pp.extra_lists_main[l];
+			if(main.empty())
+				continue;
+			for(size_t i = 0; i < hand.size(); ++i) {
+				size_t j = rng.below(static_cast<uint32_t>(main.size()));
+				card* a = hand[i];
+				card* b = main[j];
+				if(!a || !b)
+					continue;
+				std::swap(hand[i], main[j]);
+				std::swap(a->current.location, b->current.location);
+				std::swap(a->current.sequence, b->current.sequence);
+				std::swap(a->current.position, b->current.position);
 			}
 		}
 	}

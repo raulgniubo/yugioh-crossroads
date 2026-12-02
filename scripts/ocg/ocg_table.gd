@@ -14,6 +14,7 @@ var s                      # the duel scene
 var d := OcgDuel.new()
 var cpu := OcgCpu.new()
 var me_cpu := OcgCpu.new() # (autoplay: the CPU plays your side too)
+var mate_cpu := OcgCpu.new() # (0.99.0, Tag Duels: your CPU partner's answer of last resort)
 var req = null             # the idle / battle question open for the player right now
 var acts := {}             # card uid -> [[label, answer], ...] for that question
 var pick := {}             # an on-board pick in progress: {"cands", "cancel", "sig"}; "many": taps toggle
@@ -44,6 +45,7 @@ func _auto(what: Callable) -> void:
 func _init(scene) -> void:
 	s = scene
 	cpu.blind = false
+	mate_cpu.blind = false
 
 
 ## Every duel is run by the rules engine. False only when its library did not load on this
@@ -80,6 +82,33 @@ var replay := {}
 ## answers over the line; the guest's table has no engine and plays the host's steps (see guest_loop).
 var net = null
 var net_guest := false
+## (0.99.0) Tag Duels: which of your team's two duelists you are (0: the one who takes the team's
+## first turn). The other one is your partner: a CPU here, or the other person online.
+var my_seat := 0
+var mate_net := false      # your partner is the person on the line (their answers come over it)
+var foe_net_seat := -1     # online, the seat of the other team a person plays (-1: none, or not a Tag Duel)
+
+
+## Is it you who is in play for your team right now? (Always, outside a Tag Duel.)
+func mine_now() -> bool:
+	return not d.tag or int(d.seat[ME]) == my_seat
+
+
+## Your own hand and Extra Deck, in play or waiting for your turn.
+func my_hand() -> Array:
+	return d.seat_lists(ME, my_seat).get("hand", []) if d.tag else s.state.players[ME].hand
+
+
+func my_extra() -> Array:
+	return d.seat_lists(ME, my_seat).get("extra", []) if d.tag else s.state.players[ME].extra
+
+
+## Your partner's cards you may not look at: their hand and their Extra Deck.
+func mate_private() -> Array:
+	if not d.tag:
+		return []
+	var l: Dictionary = d.seat_lists(ME, 1 - my_seat)
+	return (l.get("hand", []) as Array) + (l.get("extra", []) as Array) + (l.get("deck", []) as Array)
 var _wait_token := 0
 var _wait_coach := false
 var _replay_at := 0
@@ -210,9 +239,13 @@ func loop() -> void:
 				s.state._set_winner(DuelState.DRAW, "The duel could not go on.")
 				break
 			bytes = (cpu if p == AI else me_cpu).decide(d, true)
-		elif p == ME and not s._autoplay:
+		elif p == ME and not s._autoplay and mine_now():
 			bytes = await _ask(m)
-		elif p == AI and net != null:
+		elif p == ME and not s._autoplay and mate_net:
+			bytes = await _net_answer(m)      # (your partner is the other person)
+		elif p == ME and not s._autoplay:
+			bytes = await _cpu_answer(m, ME)      # (0.99.0, Tag: your CPU partner)
+		elif p == AI and net != null and (not d.tag or int(d.seat[AI]) == foe_net_seat):
 			if d.retries > 12:
 				s.state._set_winner(DuelState.DRAW, "The duel could not go on.")
 				break
@@ -340,7 +373,7 @@ func _net_answer(m: Dictionary):
 	s.get_tree().create_timer(1.2).timeout.connect(func():
 		if _wait_token == token and net.want >= 0:
 			_wait_coach = true
-			s.hud.set_coach(Loc.t("%s is thinking...") % str(s.state.players[AI].name)))
+			s.hud.set_coach(Loc.t("%s is thinking...") % str(s.state.players[int(m["p"])].name)))
 	var bytes = await net.wait_answer()
 	_wait_token = 0
 	if _wait_coach:
@@ -348,7 +381,7 @@ func _net_answer(m: Dictionary):
 		s.hud.set_coach("")
 	if bytes == null:
 		return null
-	var p := AI
+	var p := int(m["p"])
 	var t := int(m["t"])
 	if _is_destiny_offer(m):
 		_destiny_ask[p] = (bytes as PackedByteArray).size() >= 4 and (bytes as PackedByteArray).decode_s32(0) == 1
@@ -396,17 +429,17 @@ func _replay_answer(m: Dictionary):
 const BLIND_PICK := 0x7fff0001
 
 
-func _blind_cpu(m: Dictionary):
-	if int(m["t"]) != 15 or int(d.hints.get(AI, 0)) != BLIND_PICK:
+func _blind_cpu(m: Dictionary, who := AI):
+	if int(m["t"]) != 15 or int(d.hints.get(who, 0)) != BLIND_PICK:
 		return null
-	d.hints.erase(AI)
+	d.hints.erase(who)
 	var idx: Array = range((m["cards"] as Array).size())
 	idx.shuffle()
 	return OcgDuel.pick(idx.slice(0, maxi(1, int(m["min"]))))
 
 
-func _cpu_answer(m: Dictionary) -> PackedByteArray:
-	var blind = _blind_cpu(m)
+func _cpu_answer(m: Dictionary, who := AI) -> PackedByteArray:
+	var blind = _blind_cpu(m, who)
 	if blind != null:
 		await s._ai_wait(0.6)
 		return blind
@@ -416,18 +449,18 @@ func _cpu_answer(m: Dictionary) -> PackedByteArray:
 		_turn_asks = 0
 	_turn_asks += 1
 	if _is_destiny_offer(m):
-		_destiny_ask[AI] = true
+		_destiny_ask[who] = true
 		return OcgDuel.i32(1)
 	var command: bool = int(m["t"]) in [10, 11]
-	var reach: bool = _destiny_ask[AI] and int(m["t"]) == 15
-	_destiny_ask[AI] = false
+	var reach: bool = _destiny_ask[who] and int(m["t"]) == 15
+	_destiny_ask[who] = false
 	if level <= 0 or _turn_asks > 260:
 		# (a turn that will not end: the plainest answers close it)
 		if command and not s._autoplay:
 			await s._ai_wait(0.35)
 		if reach:
-			await _destiny_show(AI, 0)
-		return cpu.decide(d, _turn_asks > 260)
+			await _destiny_show(who, 0)
+		return (cpu if who == AI else mate_cpu).decide(d, _turn_asks > 260)
 	var cap := 0
 	var lv_now := level
 	if _turn_think > int(TURN_BUDGET[level]):
@@ -456,18 +489,18 @@ func _cpu_answer(m: Dictionary) -> PackedByteArray:
 			if command and not s._autoplay and Time.get_ticks_msec() - t0 < 300:
 				await s._ai_wait(0.3)
 			if reach:
-				await _destiny_show(AI, 0)
+				await _destiny_show(who, 0)
 			return ans
 		if not shown and Time.get_ticks_msec() - t0 > 900:
 			shown = true
-			s.hud.set_coach(Loc.t("%s is thinking...") % str(s.state.players[AI].name))
+			s.hud.set_coach(Loc.t("%s is thinking...") % str(s.state.players[who].name))
 		if Time.get_ticks_msec() - t0 > 20000 or s._finished:
 			break
 	if shown:
 		s.hud.set_coach("")
 	if reach:
-		await _destiny_show(AI, 0)
-	return cpu.decide(d)
+		await _destiny_show(who, 0)
+	return (cpu if who == AI else mate_cpu).decide(d)
 
 
 # ------------------------------------------------------------------ Destiny Draw
@@ -547,6 +580,14 @@ func _hidden(cards: Array) -> Array:
 			continue
 		if foe.hand.has(c) or ((foe.field.has(c) or foe.spells.has(c) or foe.field_spell == c) and not c.face_up):
 			out.append(c)
+	if d.tag:
+		# (your partner's hand and Extra Deck are theirs alone; and the other team's waiting duelist's)
+		var theirs: Array = mate_private()
+		var fb: Dictionary = d.bench[AI]
+		theirs = theirs + (fb.get("hand", []) as Array) + (fb.get("extra", []) as Array)
+		for c in cards:
+			if c != null and theirs.has(c) and not out.has(c):
+				out.append(c)
 	return out
 
 
@@ -1254,7 +1295,7 @@ func refresh() -> void:
 	board.set_extra_count(AI, st.players[AI].extra.size())
 	if not active():
 		hud.set_phase_buttons("", false, false)
-		hud.set_extra_button(st.players[ME].extra.size(), 0, false)
+		hud.set_extra_button(my_extra().size(), 0, false)
 		board.set_extra_count(ME, st.players[ME].extra.size(), 0)
 		board.set_gy_ready(0)
 		hud.set_playable([])
@@ -1657,7 +1698,7 @@ func on_extra_pressed() -> void:
 		# (0.98.3) Not your moment to Summon (a pick is open, or it is their turn): the Extra Deck is
 		# still yours to look through, read only.
 		var look: Array = []
-		for x in s.state.players[ME].extra:
+		for x in my_extra():
 			look.append([x, "", false])
 		if not look.is_empty():
 			s.hud.show_extra(look)
@@ -1891,8 +1932,8 @@ func resync() -> void:
 			board._cards.erase(uid)
 			if is_instance_valid(node):
 				node.queue_free()
-	# Your hand.
-	var mine: Array = st.players[ME].hand
+	# Your hand (in a Tag Duel it stays on your screen while your partner plays).
+	var mine: Array = my_hand()
 	for e in hud._hand.duplicate():
 		if not mine.has(e["inst"]):
 			hud.remove_hand_card(e["inst"])

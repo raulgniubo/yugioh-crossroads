@@ -272,6 +272,19 @@ func show_on_layers(mask: int) -> void:
 	_apply_layers(self)
 
 
+## (0.99.0) Off those layers again (a Tag Duel's duelist who steps out of the corner picture).
+func hide_on_layers(mask: int) -> void:
+	extra_layers &= ~mask
+	_strip_layers(self, mask)
+
+
+func _strip_layers(n: Node, mask: int) -> void:
+	if n is VisualInstance3D and not (n is Light3D):
+		(n as VisualInstance3D).layers &= ~mask
+	for c in n.get_children():
+		_strip_layers(c, mask)
+
+
 func _apply_layers(n: Node) -> void:
 	if n is VisualInstance3D and not (n is Light3D):
 		(n as VisualInstance3D).layers |= extra_layers

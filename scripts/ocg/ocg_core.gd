@@ -331,7 +331,7 @@ static func add_cards(handle: int, cards: Array) -> void:
 	b.put_u32(cards.size())
 	for c in cards:
 		b.put_u8(int(c[0]))
-		b.put_u8(0)
+		b.put_u8(int(c[5]) if c.size() > 5 else 0)      # (0.99.0, Tag Duels: 1 = the team's second list of cards)
 		b.put_u32(int(c[1]))
 		b.put_u8(int(c[0]))
 		b.put_u32(int(c[2]))
@@ -396,6 +396,14 @@ static func query(handle: int, mask: int) -> Array:
 
 static func counts(handle: int) -> Array:
 	var v = bytes_to_var(op(18, _h(handle)))
+	return v if v is Array else []
+
+
+## (0.99.0, Tag Duels) The card ids in the hand of a team's waiting duelist (engine team 0 or 1).
+static func tag_hand(handle: int, team: int) -> Array:
+	var b := _h(handle)
+	b.append(team)
+	var v = bytes_to_var(op(20, b))
 	return v if v is Array else []
 
 

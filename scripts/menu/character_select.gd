@@ -27,6 +27,7 @@ var _first_b: Button
 var _hand_b: Button
 var _gauntlet_b: Button
 var _match_pair: Array = []
+var _turbo_pair: Array = []
 var _fate_pair: Array = []
 ## Who and what may be played: "free" (any duelist, any deck), "own" (your own duelist and your own
 ## decks, as online used to be) or "anime" (the shows' duelists with their anime decks). `_vs_fl`: the
@@ -56,6 +57,134 @@ const CELL := Vector2(102, 124)
 
 var _me := "player"
 var _opp := "kaiba"
+## (0.99.0) Tag Duel, 2 against 2 (_run == 3): your partner and their second duelist, each a CPU
+## with the deck they are known for. Picked on the two small tiles over the big panels.
+var _mate := ""
+var _opp2 := ""
+var _tag_tiles := {}
+var _tag_head: Button
+var _run_paint: Callable
+
+
+func _tag_on() -> bool:
+	return _run == 3
+
+
+## Somebody for a Tag Duel seat who is not in the duel already (and whom you may pick).
+func _tag_free(taken: Array) -> String:
+	for k in Characters.ORDER:
+		if not taken.has(str(k)) and Characters.available(str(k)) and (Unlocks.opponent(str(k)) or not versus.is_empty()):
+			return str(k)
+	for k in Characters.ORDER:
+		if not taken.has(str(k)) and Characters.available(str(k)):
+			return str(k)
+	return "joey"
+
+
+## The four seats never hold the same duelist twice (your partner and the second rival give way).
+func _tag_fix() -> void:
+	if not _tag_on():
+		return
+	if _mate == "" or _mate == "player" or _mate in [_me, _opp]:
+		_mate = _tag_free([_me, _opp, _opp2])
+	if _opp2 == "" or _opp2 == "player" or _opp2 in [_me, _opp, _mate]:
+		_opp2 = _tag_free([_me, _opp, _mate])
+
+
+func _set_tag(on: bool) -> void:
+	_run = 3 if on else 0
+	_gauntlet = false
+	if on:
+		_tag_fix()
+		if _turbo_btn != null:
+			_turbo_btn.button_pressed = false
+		if _match_btn != null:
+			_match_btn.button_pressed = false
+		for pair in [_match_pair, _turbo_pair]:
+			if pair.size() == 2:
+				(pair[0] as Button).set_pressed_no_signal(true)
+				(pair[1] as Button).set_pressed_no_signal(false)
+	elif _picking in ["mate", "opp2"]:
+		_picking = "opp"
+	for pair in [_match_pair, _turbo_pair]:
+		if pair.size() == 2:
+			(pair[1] as Button).disabled = on      # (a Tag Duel is one duel at the table)
+	if _run_paint.is_valid():
+		_run_paint.call()
+	_refresh_pick()
+
+
+func _build_tag_tiles() -> void:
+	for side in ["mate", "opp2"]:
+		var host: Control = _slots["me" if side == "mate" else "opp"]["button"]
+		var b := Button.new()
+		b.position = Vector2(14, 92)
+		b.size = Vector2(134, 176)
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.clip_contents = true
+		b.visible = false
+		b.tooltip_text = "Choose your partner" if side == "mate" else "Choose their second duelist"
+		host.add_child(b)
+		var pic := TextureRect.new()
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.position = Vector2(-8, 22)
+		pic.size = Vector2(150, 188)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(pic)
+		var head := UITheme.label(Loc.t("PARTNER") if side == "mate" else Loc.t("2ND RIVAL"), 13, Color.WHITE, UITheme.semi_font())
+		head.position = Vector2(0, 3)
+		head.size = Vector2(134, 18)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(head)
+		var shade := ColorRect.new()
+		shade.color = Color(0, 0, 0, 0.62)
+		shade.position = Vector2(0, 148)
+		shade.size = Vector2(134, 28)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(shade)
+		var nm := UITheme.label("", 17, Color.WHITE, UITheme.title_font())
+		nm.position = Vector2(4, 151)
+		nm.size = Vector2(126, 22)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.clip_text = true
+		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(nm)
+		b.pressed.connect(func():
+			_picking = side
+			Sfx.play("card", -8.0)
+			_refresh_pick())
+		_tag_tiles[side] = {"button": b, "pic": pic, "name": nm, "key": ""}
+
+
+func _refresh_tag() -> void:
+	var on := _tag_on()
+	for side in _tag_tiles:
+		var t: Dictionary = _tag_tiles[side]
+		var b: Button = t["button"]
+		b.visible = on
+		if not on:
+			continue
+		var key: String = _mate if side == "mate" else _opp2
+		var info := Portraits.info(key)
+		var col: Color = info.get("color", UITheme.ACCENT)
+		var picking: bool = _picking == side
+		for st in ["normal", "hover", "pressed", "focus"]:
+			var sb := UITheme.panel_box(Color(col.darkened(0.55), 0.96), 12, Comic.YELLOW if picking else (col.lightened(0.3) if st == "hover" else Color(1, 1, 1, 0.55)))
+			sb.set_border_width_all(4 if picking else 2)
+			b.add_theme_stylebox_override(st, sb)
+		if str(t["key"]) != key:
+			t["key"] = key
+			(t["pic"] as TextureRect).texture = Portraits.get_portrait(key)
+			Avatars.warm(key)
+		elif (t["pic"] as TextureRect).texture == null:
+			(t["pic"] as TextureRect).texture = Portraits.get_portrait(key)
+		(t["name"] as Label).text = str(info.get("short", info.get("name", key))).to_upper()
+	if _tag_head != null and is_instance_valid(_tag_head):
+		_tag_head.modulate = Color(1.25, 1.25, 1.25) if on else Color.WHITE
+		(_tag_head.get_meta("foot") as Label).text = Loc.t("ON: tap to go back to 1 vs 1") if on else Loc.t("You and a partner against two")
 var _picking := "opp"
 var _era := ""
 var _difficulty := 1
@@ -204,6 +333,7 @@ func _ready() -> void:
 	_root.add_child(bar)
 	_build_picker()
 	_build_slots()
+	_build_tag_tiles()
 	_build_setup()
 	_build_tabs()
 	if versus.is_empty():
@@ -227,6 +357,14 @@ func _ready() -> void:
 	_refresh_all()
 	_enter()
 	_focus_opp.call_deferred()
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--fd-tag" and versus.is_empty():      # dev: Free Duel opens with Tag Duel on
+			get_tree().create_timer(0.5).timeout.connect(func(): _set_tag(true))
+		elif arg.begins_with("--fd-pick=") and versus.is_empty():      # dev: ... and choosing for that seat (mate, opp2)
+			var seat_pick := arg.trim_prefix("--fd-pick=")
+			get_tree().create_timer(0.9).timeout.connect(func():
+				_picking = seat_pick
+				_refresh_pick())
 	if not versus.is_empty():
 		_apply_versus()
 		for arg in OS.get_cmdline_user_args():
@@ -668,9 +806,10 @@ func _build_picker() -> void:
 	_pick_title = UITheme.label("", 20, UITheme.TEXT_DIM, UITheme.semi_font())
 	_pick_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(_pick_title)
-	for side in ["me", "opp"]:
+	for side in ["me", "mate", "opp", "opp2"]:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(140, 42)
+		b.visible = side in ["me", "opp"]
 		b.focus_mode = Control.FOCUS_NONE       # (Tab / Y switches it; arrows stay in the roster)
 		b.add_theme_font_size_override("font_size", 18)
 		b.pressed.connect(func():
@@ -685,11 +824,20 @@ func _refresh_picker() -> void:
 	if _pick_title == null:
 		return
 	_pick_title.text = Loc.t("You are picking:")
+	_pick_title.visible = not _tag_on()      # (four switches in a Tag Duel: no room for the words)
+	var seat_key := {"me": _me, "opp": _opp, "mate": _mate, "opp2": _opp2}
 	for side in _pick_btns:
 		var b: Button = _pick_btns[side]
 		var on: bool = side == _picking
-		var col: Color = Portraits.info(_me if side == "me" else _opp).get("color", UITheme.ACCENT)
-		b.text = ("●  " if on else "") + (Loc.t("My duelist") if side == "me" else Loc.t("My opponent"))
+		b.visible = side in ["me", "opp"] or (_tag_on() and versus.is_empty())
+		if not versus.is_empty() and side == "opp":
+			b.visible = false
+		b.custom_minimum_size.x = 116 if _tag_on() else 140
+		b.add_theme_font_size_override("font_size", 15 if _tag_on() else 18)
+		var col: Color = Portraits.info(str(seat_key[side])).get("color", UITheme.ACCENT)
+		b.text = ("●  " if on else "") + Loc.t({"me": "My duelist", "opp": "My opponent", "mate": "My partner", "opp2": "2nd rival"}[side])
+		if _tag_on() and side == "opp":
+			b.text = ("●  " if on else "") + Loc.t("1st rival")
 		var sb := UITheme._chip_box(col if on else Color(0.09, 0.13, 0.25, 0.94))
 		for st in ["normal", "hover", "pressed", "focus"]:
 			b.add_theme_stylebox_override(st, sb)
@@ -698,7 +846,7 @@ func _refresh_picker() -> void:
 		b.tooltip_text = "Choose who you play as" if side == "me" else "Choose who you duel against"
 	for side in _slots:
 		var pb: Control = _slots[side]["button"]
-		var on2: bool = side == _picking
+		var on2: bool = side == _picking or (side == "me" and _picking == "mate") or (side == "opp" and _picking == "opp2")
 		# The side being chosen stands forward at full color under a ribbon that says so; the
 		# other one steps back, smaller and dark.
 		var want_mod := Color.WHITE if on2 else Color(0.36, 0.38, 0.46)
@@ -719,6 +867,10 @@ func _refresh_picker() -> void:
 		rb.add_theme_stylebox_override("panel", rsb)
 		var rl: Label = _slots[side]["ribbon_l"]
 		rl.text = "▼   " + (Loc.t("PICKING YOUR DUELIST") if side == "me" else Loc.t("PICKING YOUR OPPONENT")) + "   ▼"
+		if _picking == "mate" and side == "me":
+			rl.text = "▼   " + Loc.t("PICKING YOUR PARTNER") + "   ▼"
+		elif _picking == "opp2" and side == "opp":
+			rl.text = "▼   " + Loc.t("PICKING THE 2ND RIVAL") + "   ▼"
 		rl.add_theme_color_override("font_color", Comic.INK if col2.get_luminance() > 0.45 else Color.WHITE)
 		(_slots[side]["tag_bg"] as Control).position.y = 52.0 if on2 else 16.0
 		(_slots[side]["medals_bg"] as Control).position.y = 52.0 if on2 else 16.0
@@ -768,6 +920,16 @@ func _build_extras() -> void:
 		Sfx.play("click")
 		knockout.emit())
 	# (0.97.8) Online moved out of Free Duel: the main menu's Multiplayer has it (with Local).
+	# (0.99.0) Tag Duel: a switch up here too, where it is seen.
+	_tag_head = _extra_button(Vector2(1168, 22), Vector2(208, 80), Color("5cf08a"), Loc.t("TAG DUEL") + "   ⇄", Loc.t("2 vs 2"), "", false)
+	_tag_head.set_meta("foot", _tag_head.get_child(_tag_head.get_child_count() - 1))
+	_tag_head.tooltip_text = Loc.t("A Tag Duel: you and a partner against two duelists. Each team shares its Life Points and its field; each duelist has their own Deck and hand, and the turns go round the four of you.")
+	_tag_head.pressed.connect(func():
+		if _starting:
+			return
+		Sfx.play("click")
+		_set_tag(not _tag_on()))
+	_refresh_tag()
 
 
 func _extra_button(at: Vector2, sz: Vector2, col: Color, head: String, mid: String, foot: String, filled := false) -> Button:
@@ -862,7 +1024,7 @@ var _grid_keys: Array = []
 
 
 func _cell_sig(key: String) -> String:
-	return "%s|%s|%s|%s" % [key == _me, key == _opp, _picking, Collection.medals(key)]
+	return "%s|%s|%s|%s|%s|%s" % [key == _me, key == _opp, _picking, Collection.medals(key), _tag_on() and key == _mate, _tag_on() and key == _opp2]
 
 
 func _refresh_grid() -> void:
@@ -944,7 +1106,7 @@ func _roster_card(key: String) -> Control:
 			b.tooltip_text += "\n%s  %s: %s" % ["★" if held[i] else "☆", Loc.t(str(Collection.MEDALS[i]["name"])), Loc.t(str(Collection.MEDALS[i]["how"]))]
 	var is_me := key == _me
 	var is_opp := key == _opp
-	var chosen := (is_me and _picking == "me") or (is_opp and _picking == "opp")
+	var chosen := (is_me and _picking == "me") or (is_opp and _picking == "opp") or (_tag_on() and ((key == _mate and _picking == "mate") or (key == _opp2 and _picking == "opp2")))
 	var col: Color = info.get("color", UITheme.ACCENT)
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var lit: bool = chosen or st == "hover" or st == "focus"
@@ -1018,6 +1180,10 @@ func _roster_card(key: String) -> Control:
 		badges.append(["YOU", UITheme.ACCENT])
 	if is_opp:
 		badges.append(["CPU", UITheme.DANGER])
+	if _tag_on() and key == _mate and not is_me:
+		badges.append(["TAG", UITheme.ACCENT])
+	if _tag_on() and key == _opp2 and not is_opp:
+		badges.append(["CPU", UITheme.DANGER])
 	var bx := 6.0
 	for bd in badges:
 		var chip := PanelContainer.new()
@@ -1083,6 +1249,23 @@ func _choose(key: String) -> void:
 			Sfx.play("card", -6.0)
 			_refresh_pick()
 			return
+	if _tag_on() and _picking in ["mate", "opp2"]:
+		# (0.99.0) A Tag Duel seat: your partner, or their second duelist. Nobody sits twice.
+		if key == "player":
+			Sfx.play("error", -8.0)
+			Router.toast(Loc.t("That seat is for another duelist: you are already in this duel."), 3.0)
+			return
+		if key in [_me, _opp] or (_picking == "mate" and key == _opp2) or (_picking == "opp2" and key == _mate):
+			Sfx.play("error", -8.0)
+			Router.toast(Loc.t("%s is already in this duel. Pick somebody else.") % str(Portraits.info(key).get("short", key)), 3.0)
+			return
+		if _picking == "mate":
+			_mate = key
+		else:
+			_opp2 = key
+		Sfx.play("card", -6.0)
+		_refresh_pick()
+		return
 	if key == "player":
 		# Tapping your own duelist always puts you back in the YOU seat, with your own deck.
 		_me = "player"
@@ -1106,6 +1289,8 @@ func _choose(key: String) -> void:
 ## After a pick: just the two big slots, the tiles that changed, and what depends on who is
 ## dueling. Nothing is rebuilt, so the tap answers at once.
 func _refresh_pick() -> void:
+	_tag_fix()
+	_refresh_tag()
 	_refresh_slots()
 	_refresh_picker()
 	_refresh_grid()
@@ -1385,6 +1570,8 @@ func _build_setup() -> void:
 			ob.button_pressed = (k == 1) == cb.button_pressed
 			gh.add_child(ob)
 			pair.append(ob)
+		if cb == _turbo_btn:
+			_turbo_pair = pair
 		if cb == _match_btn:
 			_match_pair = pair
 		elif cb == _fate_off_btn:
@@ -1407,7 +1594,7 @@ func _build_setup() -> void:
 	var paint := func():
 		lp_b.text = Loc.t("%d Life Points") % _lp
 		first_b.text = Loc.t(["Rock-paper-scissors", "I go first", "They go first"][_first + 1])
-		g_b.text = Loc.t(["Single opponent", "Gauntlet: 3 in a row", "Survival: endless"][_run])
+		g_b.text = Loc.t(["Single opponent", "Gauntlet: 3 in a row", "Survival: endless", "Tag Duel: 2 vs 2"][_run])
 		g_b.add_theme_color_override("font_color", UITheme.GOLD if _run > 0 else UITheme.TEXT)
 		hand_b.text = Loc.t("Hand of %d") % _hand_n
 	for rb in [lp_b, hand_b, first_b, g_b]:
@@ -1418,7 +1605,7 @@ func _build_setup() -> void:
 		rrow.add_child(rb)
 	lp_b.tooltip_text = "Starting Life Points for both duelists."
 	first_b.tooltip_text = "Who takes the first turn."
-	g_b.tooltip_text = "Single opponent, a Gauntlet of three in a row, or Survival: opponents keep coming until you lose. Your Life Points carry over."
+	g_b.tooltip_text = "Single opponent, a Gauntlet of three in a row, Survival (opponents keep coming until you lose; your Life Points carry over), or a Tag Duel: you and a partner against two."
 	hand_b.tooltip_text = "How many cards each duelist starts with."
 	lp_b.pressed.connect(func():
 		_lp = {4000: 8000, 8000: 16000, 16000: 4000}[_lp]
@@ -1430,9 +1617,12 @@ func _build_setup() -> void:
 		_hand_n = {5: 6, 6: 7, 7: 4, 4: 5}[_hand_n]
 		paint.call())
 	g_b.pressed.connect(func():
-		_run = (_run + 1) % 3
-		_gauntlet = _run > 0
+		_run = (_run + 1) % 4
+		_gauntlet = _run in [1, 2]
+		_set_tag(_run == 3)
+		_gauntlet = _run in [1, 2]
 		paint.call())
+	_run_paint = paint
 	paint.call()
 
 	# ---- the big DUEL! (and a random rival beside it), always on the floor of the column.
@@ -1906,6 +2096,10 @@ func _start_duel() -> void:
 		cfg["opponent_deck_full"] = true   # a deck you picked for them is the real one, aces included
 	if _first >= 0:
 		cfg["first"] = _first
+	if _tag_on():
+		cfg["tag"] = {"mate": _mate, "opp2": _opp2}
+		cfg["match"] = false
+		cfg["turbo"] = false
 	if _gauntlet:
 		# The duelist you picked first, then two more drawn from everyone else.
 		var others: Array = []

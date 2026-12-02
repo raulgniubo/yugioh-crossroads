@@ -29,7 +29,7 @@ static func game_version() -> String:
 ## The parts of a duel's settings that a replay needs to look the same: who, where, what kind.
 ## (Not what the duel was for: a replay gives no rewards and moves no story forward.)
 const CFG_KEEP := ["opponent", "opponent_name", "opponent_model", "opponent_deck", "opponent_deck_full", "opponent_coat", "player_char", "player_coat",
-	"player_deck", "difficulty", "cpu_level", "turbo", "lp", "my_lp", "opp_lp", "hand", "rare", "field", "arena", "music", "tod", "destiny", "destiny_opp"]
+	"player_deck", "difficulty", "cpu_level", "turbo", "lp", "my_lp", "opp_lp", "hand", "rare", "field", "arena", "music", "tod", "destiny", "destiny_opp", "tag"]
 
 static func clean_cfg(cfg: Dictionary) -> Dictionary:
 	var out := {}

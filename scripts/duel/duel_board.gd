@@ -2678,6 +2678,23 @@ func anim_hand_effect(p: int, inst) -> void:
 	await anim_spell_done(inst)
 
 
+## (0.99.0, Tag Duels) Your partner draws: a card back leaves the team's Deck toward them, unseen.
+func anim_draw_hidden(p: int, inst, deck_count: int) -> void:
+	var c := _new_card(inst)
+	c.set_pickable(false)
+	_cards.erase(inst.uid)      # (it never stands on the table)
+	c.transform = Transform3D(table_basis(p, false, true), deck_pos(p) + Vector3(0, deck_count * 0.006 + 0.02, 0))
+	set_deck_count(p, deck_count)
+	var side := 1.0 if p == 0 else -1.0
+	var to := Transform3D(table_basis(p, false, true), Vector3(MATE_AT.x * side, 1.4, side * (DUELIST_Z - 0.6)))
+	await _move(c, to, 0.16 if deal_fast else 0.26, 0.6)
+	var tw := create_tween()
+	tw.tween_method(c.set_alpha, 1.0, 0.0, Settings.t(0.08))
+	await tw.finished
+	if is_instance_valid(c):
+		c.queue_free()
+
+
 func anim_add_to_opp_hand(inst) -> void:
 	var c := _new_card(inst)
 	c.set_pickable(false)
@@ -4416,6 +4433,125 @@ func add_duelists(me_key: String, opp_key: String) -> void:
 		spot.position = Vector3(1.6 * side, 5.2, side * (DUELIST_Z - 2.6))
 		add_child(spot)
 		spot.look_at(Vector3(0, 1.3, side * DUELIST_Z))
+
+
+# ------------------------------------------------------------------ Tag Duels (0.99.0)
+## Each team's second duelist stands beside the one in play, a step back. When the team's turn comes
+## they trade places: the one coming in walks to the plate, the other steps aside. The corner picture
+## films whoever stands on the plate. On the light levels the one who waits is not drawn at all.
+var _mates := {}      # player -> RoamFigure (the one waiting)
+var _mkey := {}
+const MATE_AT := Vector3(2.7, 0.0, 0.9)      # beside and a little behind (mirrored for the far side)
+
+func _mate_pos(p: int) -> Vector3:
+	var side := 1.0 if p == 0 else -1.0
+	return Vector3(MATE_AT.x * side, 0.0, side * (DUELIST_Z + MATE_AT.z))
+
+
+func add_mates(me2: String, opp2: String) -> void:
+	if turbo:
+		return
+	for p in 2:
+		var key := me2 if p == 0 else opp2
+		if key == "" or _mates.has(p):
+			continue
+		var side := 1.0 if p == 0 else -1.0
+		var col: Color = theme["accent"] if p == 0 else theme["accent2"]
+		var fig := RoamFigure.new()
+		fig.position = _mate_pos(p)
+		fig.rotation.y = PI if p == 0 else 0.0
+		fig.scale = Vector3.ONE * 1.2
+		add_child(fig)
+		fig.setup(key, col, "", false)
+		fig.lively = false
+		fig.greets = false
+		var st := style_of(key)
+		if str(st) != "kind":
+			fig.stand_as("st_" + str(st))
+		if _focus.has(p):
+			fig.watch = _focus[p]
+			fig.watch_far = true
+		_mates[p] = fig
+		_mkey[p] = key
+		_mate_rest(fig)
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.78
+		tm.outer_radius = 0.86
+		ring.mesh = tm
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.albedo_color = Color(col, 0.7)
+		rm.emission_enabled = true
+		rm.emission = col
+		rm.emission_energy_multiplier = 1.4
+		ring.material_override = rm
+		ring.position = _mate_pos(p) + Vector3(0, 0.02, 0)
+		ring.scale = Vector3(1, 0.25, 1)
+		ring.visible = not Settings.device_lite()
+		add_child(ring)
+
+
+## The one who waits: drawn beside the plate, or (light levels) not drawn and not moving.
+func _mate_rest(fig: RoamFigure) -> void:
+	var lite: bool = Settings.device_lite()
+	fig.visible = not lite
+	fig.process_mode = Node.PROCESS_MODE_DISABLED if lite else Node.PROCESS_MODE_INHERIT
+
+
+func has_mate(p: int) -> bool:
+	return _mates.has(p) and is_instance_valid(_mates[p])
+
+
+func mate_key(p: int) -> String:
+	return str(_mkey.get(p, ""))
+
+
+## The team's two duelists trade places. `quick`: at once (before the duel starts).
+func tag_swap(p: int, quick := false) -> void:
+	if not has_mate(p) or not _has_fig(p):
+		return
+	var out: RoamFigure = _duelists[p]
+	var inn: RoamFigure = _mates[p]
+	var side := 1.0 if p == 0 else -1.0
+	var plate := Vector3(0, 0.0, side * DUELIST_Z)
+	var away := _mate_pos(p)
+	_duelists[p] = inn
+	_mates[p] = out
+	var k: String = str(_dkey.get(p, ""))
+	_dkey[p] = str(_mkey.get(p, ""))
+	_mkey[p] = k
+	_style[p] = style_of(str(_dkey[p]))
+	_pbone.erase(p)
+	_phead.erase(p)
+	inn.visible = true
+	inn.process_mode = Node.PROCESS_MODE_INHERIT
+	if _pview.has(p):
+		out.hide_on_layers(PORTRAIT_LAYER)
+		inn.show_on_layers(PORTRAIT_LAYER)
+	if _focus.has(p):
+		inn.watch = _focus[p]
+		inn.watch_far = true
+	if quick or Settings.device_lite():
+		inn.position = plate
+		out.position = away
+		_mate_rest(out)
+		return
+	var col: Color = theme["accent"] if p == 0 else theme["accent2"]
+	DuelFx.ring(self, plate + Vector3(0, 0.05, 0), col, 0.3, 2.0, 0.5, 0.07)
+	DuelFx.glow(self, plate + Vector3(0, 1.2, 0), col.lightened(0.4), 1.6, 0.35, 0.5, 2.0)
+	# They pass each other: the one coming in by the front, the other by the back.
+	var mid_in := (plate + away) / 2.0 + Vector3(0, 0, -0.7 * side)
+	var mid_out := (plate + away) / 2.0 + Vector3(0, 0, 0.7 * side)
+	var t := Settings.t(0.26)
+	var tw := create_tween().set_parallel()
+	tw.tween_property(inn, "position", mid_in, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(out, "position", mid_out, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.chain().tween_property(inn, "position", plate, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(out, "position", away, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	if is_instance_valid(out):
+		_mate_rest(out)
 
 
 ## How a duelist carries themselves (0.63.0): one of the five personalities. A named duelist has their

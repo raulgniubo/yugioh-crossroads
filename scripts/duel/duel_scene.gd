@@ -21,6 +21,21 @@ var _autoplay := "--autoplay" in OS.get_cmdline_user_args() or "--auto-story" in
 var _shows := not _autoplay or "--shows" in OS.get_cmdline_user_args()   # (dev: the big summon shows in autoplay too)
 var _opp_key := "kaiba"
 var _me_key := "player"
+## (0.99.0) A Tag Duel: {"keys": [[you, your partner], [their first, their second]], "names": the same shape}.
+## _me_key and _opp_key are always the two duelists in play: they change when a team tags.
+var _tag := {}
+var _tag_shots := 0
+
+
+## Is your partner the one in play for your team right now? (Their hand is theirs: not on your screen.)
+func _mate_now() -> bool:
+	return ocg != null and ocg.d.tag and not ocg.mine_now()
+
+
+## A card reaches your team's hand: onto your screen only when it is your own hand.
+func _hand_gets(card) -> void:
+	if not _mate_now():
+		hud.add_hand_card(card)
 var _pending_tributes := 0
 var _said_low := false
 var _won := false
@@ -335,6 +350,8 @@ func _start() -> void:
 			hud.set_chrome(true)
 	if _autoplay and cfg.has("first_turn"):
 		first = int(cfg["first_turn"])
+	if cfg.has("first") and int(cfg["first"]) in [0, 1] and _puzzle.is_empty() and ms.is_empty():
+		first = int(cfg["first"])      # (0.99.0: Free Duel's "I go first / They go first" skipped the opening game and then tossed a coin anyway)
 	if "--first=me" in OS.get_cmdline_user_args():
 		first = ME
 	state.defer_fx = true
@@ -401,6 +418,27 @@ func _start() -> void:
 			elif tune0 > 0 and not _autoplay:
 				speed0 = [tune0, 0]
 		var lay := {"turbo": state.turbo}
+		# (0.99.0) A Tag Duel: your partner and their second duelist, each with a Deck of their own.
+		var tg: Dictionary = cfg.get("tag", {})
+		if not tg.is_empty() and not state.turbo:
+			var mate_key := str(tg.get("mate", "joey"))
+			var opp2_key := str(tg.get("opp2", "bakura"))
+			var mate_deck := str(tg.get("mate_deck", Characters.get_char(mate_key).get("deck", "joey")))
+			var opp2_deck := str(tg.get("opp2_deck", Characters.get_char(opp2_key).get("deck", "bakura")))
+			SignatureDecks.cpu = true
+			var mate_list: Array = Array(CardData.deck_list(mate_deck))
+			var mate_extra: Array = Array(CardData.extra_list(mate_deck))
+			var opp2_plain := SignatureDecks.borrowed(str(DeckTiers.split(opp2_deck)[0]), opp2_key) and not bool(cfg.get("opponent_deck_full", false))
+			var opp2_list: Array = Array(CardData.legend_deck(opp2_deck, opp2_plain) if _ai_level >= 2 else CardData.deck_list(opp2_deck, opp2_plain))
+			var opp2_extra: Array = Array(CardData.extra_list(opp2_deck, opp2_plain))
+			SignatureDecks.cpu = false
+			if tg.has("mate_list"):      # (online: your partner is a person, with the deck they sent)
+				mate_list = (tg["mate_list"] as Array).duplicate()
+				mate_extra = (tg.get("mate_extra", []) as Array).duplicate()
+			var mate_name := str(tg.get("mate_name", Portraits.info(mate_key).get("name", mate_key)))
+			var opp2_name := str(tg.get("opp2_name", Characters.get_char(opp2_key).get("name", opp2_key)))
+			lay["tag"] = {"decks": [mate_list, opp2_list], "extras": [mate_extra, opp2_extra], "names": [mate_name, opp2_name]}
+			_tag = {"keys": [[_me_key, mate_key], [_opp_key, opp2_key]], "names": [[me_name, mate_name], [opp_name, opp2_name]]}
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--lay="):
 				# Dev: cards already in place, by name, from a JSON file:
@@ -447,6 +485,22 @@ func _start() -> void:
 	if not _opened:
 		board.add_duelists(_me_key, _opp_key)
 		_go_live()
+	if not ocg.d.tag:
+		_tag = {}
+	elif not _replay.is_empty():
+		# (a recorded Tag Duel: the names it was played under)
+		var rn: Array = (_replay["setup"]["lay"]["tag"] as Dictionary).get("names", ["", ""])
+		_tag["names"] = [[me_name, str(rn[0])], [opp_name, str(rn[1])]]
+	if not _tag.is_empty():
+		board.add_mates(str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1]))
+		Avatars.read_ahead([str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1])])
+		for tp in 2:
+			hud.tag_chip(tp, str(_tag["keys"][tp][1]), str(_tag["names"][tp][1]))
+			if int(ocg.d.seat[tp]) == 1:
+				# (the team that goes second starts with its second duelist in play: they answer
+				# during the first turn, and the team's first turn is the other one's)
+				await _tag_event(tp, 1, true)
+		_update_counts()
 	var fly := "--no-fly" not in OS.get_cmdline_user_args()
 	_bring_spirit()
 	if _opened:
@@ -666,6 +720,52 @@ func _start() -> void:
 
 func _speaker(p: int) -> String:
 	return _me_key if p == ME else _opp_key
+
+
+## (0.99.0) A team's two duelists trade places: the one coming in takes the corner panel, the plate
+## on the field and the team's voice; the other one goes to the small tile and waits.
+## `quiet`: before the duel starts, with no show.
+func _tag_event(p: int, seat: int, quiet := false) -> void:
+	if _tag.is_empty():
+		return
+	var key := str(_tag["keys"][p][seat])
+	var out_key := str(_tag["keys"][p][1 - seat])
+	if p == ME:
+		_me_key = key
+	else:
+		_opp_key = key
+	hud.set_seat(p, key, str(_tag["names"][p][seat]))
+	hud.tag_chip(p, out_key, str(_tag["names"][p][1 - seat]), not quiet)
+	if p == ME:
+		hud.set_hand_waiting(_mate_now())
+		_cancel_mode()
+	_update_counts()
+	if quiet or _autoplay or _finished:
+		board.tag_swap(p, true)
+		return
+	# The one going out hands over; the one coming in calls it.
+	var col: Color = Comic.SKY if p == ME else Color("ff7a8a")
+	Sfx.play_or("tag", "turn", -3.0)
+	var bye := Characters.line(out_key, "tag_out")
+	if bye != "" and randf() < 0.6:
+		hud.say(p, bye)
+		Voices.say_kind(out_key, "tag_out", Characters.last_en, p == ME)
+	board.tag_swap(p)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--tag-shots=") and _tag_shots < 5:      # dev: pictures of the swap and of what follows it
+			_tag_shots += 1
+			var path := "%s_%d" % [arg.trim_prefix("--tag-shots="), _tag_shots]
+			for when in [[0.5, "a"], [4.0, "b"], [9.0, "c"]]:
+				get_tree().create_timer(float(when[0])).timeout.connect(func():
+					get_viewport().get_texture().get_image().save_png("%s%s.png" % [path, str(when[1])])
+					print("TAG SHOT ", path, when[1]))
+	await hud.banner(Loc.t("TAG!"), col, false)
+	var hi := Characters.line(key, "tag_in")
+	if hi != "":
+		hud.say(p, hi)
+		Voices.say_kind(key, "tag_in", Characters.last_en, p == ME, true)
+		board.duelist_gesture(p, "intro")
+	_last_talk[p] = Time.get_ticks_msec() / 1000.0
 
 
 # ------------------------------------------------------------------ online duels (0.73.0)
@@ -1867,7 +1967,9 @@ func _play_event(ev: Dictionary) -> void:
 	_feed_event(ev, p)
 	match ev["type"]:
 		"turn":
-			var mine := p == ME
+			var mine := p == ME and not _mate_now()
+			var mates := p == ME and _mate_now()
+			hud.pill_who = Loc.t("PARTNER'S TURN") if mates else ""
 			_turn_seen = true
 			_my_summons_now = 0
 			_fate[p] = state.turn if _fate_draw(p) else -1
@@ -1896,8 +1998,8 @@ func _play_event(ev: Dictionary) -> void:
 				if _cut_log:
 					print("CUT p%d beat %.2f t=%d" % [p, beat, Time.get_ticks_msec()])
 				get_tree().create_timer(Settings.t(beat)).timeout.connect(func(): board.cam_release(0.35))
-			await hud.banner("YOUR TURN" if mine else Loc.t("%s'S TURN") % state.players[AI].name.to_upper(),
-					Comic.SKY if mine else Color("ff7a8a"), beat > 0.0, 0.27 if beat > 0.0 else -1.0)
+			await hud.banner("YOUR TURN" if mine else Loc.t("%s'S TURN") % state.players[p].name.to_upper(),
+					Comic.SKY if p == ME else Color("ff7a8a"), beat > 0.0, 0.27 if beat > 0.0 else -1.0)
 			if beat > 1.15:
 				await get_tree().create_timer(Settings.t(beat - 1.15)).timeout
 		"phase":
@@ -1918,14 +2020,27 @@ func _play_event(ev: Dictionary) -> void:
 					# (p, not state.current: the rules are already a step ahead of what is on screen)
 					_call(p, "end")
 					_act(p, "end")
+		"tag":
+			await _tag_event(p, int(ev.get("seat", 0)))
 		"draw":
+			if p == ME and _mate_now():
+				# (0.99.0, Tag) Your partner draws: a card back goes their way; what it is stays theirs.
+				if ev["card"] == _destiny_card:
+					_destiny_card = null
+				_update_counts()
+				Sfx.play("draw", -6.0)
+				board.deal_fast = state.turn <= 0
+				if _turn_seen and _beat_drew != state.turn:
+					_act(p, "draw")
+				await board.anim_draw_hidden(p, ev["card"], ev["deck"])
+				return
 			if _destiny_card != null and ev["card"] == _destiny_card:
 				# The show already took this card off the Deck: it just lands in the hand.
 				_destiny_card = null
 				_update_counts()
 				if p == ME:
 					board.set_deck_count(p, int(ev["deck"]))
-					hud.add_hand_card(ev["card"])
+					_hand_gets(ev["card"])
 				else:
 					board.deal_fast = true
 					await board.anim_draw(p, ev["card"], ev["deck"])
@@ -1956,7 +2071,7 @@ func _play_event(ev: Dictionary) -> void:
 			if p == ME and state.turn > 4 and int(ev["deck"]) <= 3:
 				_lumen("thin_deck")
 			if p == ME:
-				hud.add_hand_card(ev["card"])
+				_hand_gets(ev["card"])
 		"summon", "set":
 			_summoned_card = ev["card"]
 			_summoned_ms = Time.get_ticks_msec()
@@ -2122,7 +2237,7 @@ func _play_event(ev: Dictionary) -> void:
 			await board.anim_bounce(ev["card"])
 			if not ev.get("extra", false):
 				if p == ME:
-					hud.add_hand_card(ev["card"])
+					_hand_gets(ev["card"])
 				else:
 					await board.anim_add_to_opp_hand(ev["card"])
 		"gy_to_deck":
@@ -2289,7 +2404,7 @@ func _play_event(ev: Dictionary) -> void:
 		"search":
 			await board.anim_travel("search", p, ev["card"])
 			if p == ME:
-				hud.add_hand_card(ev["card"])
+				_hand_gets(ev["card"])
 			else:
 				await board.anim_add_to_opp_hand(ev["card"])
 			board.set_deck_count(p, ev["deck"])
@@ -2371,7 +2486,7 @@ func _play_event(ev: Dictionary) -> void:
 			board.remove_from_gy(ev["card"])
 			await board.anim_travel("gy_to_hand", p, ev["card"])
 			if p == ME:
-				hud.add_hand_card(ev["card"])
+				_hand_gets(ev["card"])
 			else:
 				await board.anim_add_to_opp_hand(ev["card"])
 		"mill":
@@ -2571,6 +2686,10 @@ func _feed_event(ev: Dictionary, p: int) -> void:
 
 func _update_counts() -> void:
 	board.sync_holos(state)
+	if not _tag.is_empty() and ocg != null:
+		for tp in 2:
+			var wc: Array = ocg.d.seat_counts(tp, 1 - int(ocg.d.seat[tp]))
+			hud.tag_chip_counts(tp, int(wc[1]), int(wc[0]))
 	for p in 2:
 		var ps := state.players[p]
 		hud.set_counts(p, ps.deck.size(), ps.hand.size(), ps.gy.size(), ps.banished.size())

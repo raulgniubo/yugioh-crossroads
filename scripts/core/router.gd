@@ -524,6 +524,10 @@ func _debug_args() -> void:
 			duel_config["opponent_coat"] = a.trim_prefix("--coat=")      # dev: the rival in a dorm jacket
 		elif a.begins_with("--my-coat="):
 			duel_config["player_coat"] = a.trim_prefix("--my-coat=")
+		elif a.begins_with("--tag="):
+			# dev: a Tag Duel, --tag=<your partner>,<their second duelist> (e.g. --tag=joey,bakura)
+			var tk := a.trim_prefix("--tag=").split(",")
+			duel_config["tag"] = {"mate": str(tk[0]), "opp2": str(tk[1]) if tk.size() > 1 else "bakura"}
 		elif a.begins_with("--opp="):
 			duel_config["opponent"] = a.substr(6)
 		elif a.begins_with("--me="):

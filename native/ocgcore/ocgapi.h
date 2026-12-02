@@ -51,6 +51,9 @@ OCGAPI void* OCG_DuelQueryField(OCG_Duel ocg_duel, uint32_t* length);
  * of the same owner that are just as hidden, so every public fact stays true.
  * flags: 1 hand, 2 face-down monsters, 4 Set Spells/Traps, 8 shuffle both Decks, 16 new random seed. */
 OCGAPI void OCG_DuelDeterminize(OCG_Duel ocg_duel, uint8_t hidden_team, const uint64_t* seed, uint32_t flags);
+/* CROSSROADS (0.99.0), Tag Duels: the hand of a team's waiting duelist (list 0 = the first one
+ * waiting). Writes up to `max` card codes to `out`; returns how many there are. */
+OCGAPI uint32_t OCG_DuelTagHand(OCG_Duel ocg_duel, uint8_t team, uint32_t list, uint32_t* out, uint32_t max);
 
 #undef OCGAPI
 #undef EXTERN_C

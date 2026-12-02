@@ -200,6 +200,115 @@ func set_portraits(a: String, b: String) -> void:
 		_portraits[i].texture = Portraits.get_portrait(portrait_keys[i], true)
 
 
+# ------------------------------------------------------------------ Tag Duels (0.99.0)
+## The team's duelist in play has the corner panel; the one who waits has a small tile by it: their
+## picture, their name and what they hold (cards in hand and in their Deck).
+var _tag_chips := [null, null]
+
+## The duelist now in play on side p: their name on the panel, their picture when it is a still one.
+func set_seat(p: int, key: String, shown_name: String) -> void:
+	player_names[p] = shown_name
+	_name_labels[p].text = shown_name.to_upper()
+	portrait_keys[p] = key
+	if _panels[p] == null or not (_panels[p] as DuelistPanel).live:
+		_portraits[p].texture = Portraits.get_portrait(key, true)
+
+
+## The tile of the one who waits on side p (made the first time, then only changed).
+func tag_chip(p: int, key: String, shown_name: String, pop := false) -> void:
+	var chip: PanelContainer = _tag_chips[p]
+	var col: Color = Comic.BLUE if p == 0 else Comic.RED
+	if chip == null or not is_instance_valid(chip):
+		chip = PanelContainer.new()
+		var sb := UITheme.panel_box(Color(0.04, 0.06, 0.13, 0.92), 14, Color(col.lightened(0.25), 0.85))
+		sb.content_margin_left = 6
+		sb.content_margin_right = 14
+		sb.content_margin_top = 5
+		sb.content_margin_bottom = 5
+		chip.add_theme_stylebox_override("panel", sb)
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.z_index = 2
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 9)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(h)
+		var clip := Control.new()
+		clip.custom_minimum_size = Vector2(46, 58)
+		clip.clip_contents = true
+		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(clip)
+		var pic := TextureRect.new()
+		pic.name = "Pic"
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.position = Vector2(-14, -6)
+		pic.size = Vector2(74, 92)      # (the head and shoulders of a picture framed for the hair)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip.add_child(pic)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -2)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(v)
+		var tagl := UITheme.label(Loc.t("PARTNER") if p == 0 else Loc.t("TAG"), 12, col.lightened(0.45), UITheme.semi_font())
+		v.add_child(tagl)
+		var nl := UITheme.label("", 17, Color.WHITE, UITheme.title_font())
+		nl.name = "Name"
+		nl.custom_minimum_size = Vector2(108, 0)
+		nl.clip_text = true
+		v.add_child(nl)
+		var cl := UITheme.label("", 13, UITheme.TEXT_DIM, UITheme.semi_font())
+		cl.name = "Counts"
+		v.add_child(cl)
+		var plate: DuelistPanel = _plates[p]
+		plate.add_child(chip)
+		# Yours: over the panel, right of your picture. Theirs: under their panel, clear of the TURN tab.
+		# (yours is narrow on purpose: Lumen floats just to its right, and the card reader ends just above it)
+		chip.position = Vector2(200, -112) if p == 0 else Vector2(232, DuelistPanel.SIZE.y + 8)
+		_tag_chips[p] = chip
+	(chip.find_child("Pic", true, false) as TextureRect).texture = Portraits.get_portrait(key)
+	(chip.find_child("Name", true, false) as Label).text = shown_name.to_upper()
+	chip.set_meta("key", key)
+	if pop:
+		chip.pivot_offset = chip.size / 2.0
+		chip.scale = Vector2(0.7, 0.7)
+		chip.modulate.a = 0.0
+		var tw := create_tween().set_parallel()
+		tw.tween_property(chip, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(chip, "modulate:a", 1.0, 0.15)
+
+
+## Your hand while your partner is the one in play: still on your screen, a shade darker, with a
+## line over it that says so (you cannot play from it until your own turn comes).
+var _hand_wait_label: Label = null
+
+func set_hand_waiting(on: bool) -> void:
+	_hand_root.modulate = Color(0.62, 0.66, 0.8) if on else Color.WHITE
+	if on and (_hand_wait_label == null or not is_instance_valid(_hand_wait_label)):
+		_hand_wait_label = UITheme.label(Loc.t("Your partner is playing. This is your hand, waiting for your turn."), 17, Color("9fd8ff"), UITheme.semi_font())
+		_hand_wait_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		_hand_wait_label.add_theme_constant_override("outline_size", 5)
+		_hand_wait_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_hand_wait_label.anchor_left = 0.5
+		_hand_wait_label.anchor_right = 0.5
+		_hand_wait_label.anchor_top = 1.0
+		_hand_wait_label.anchor_bottom = 1.0
+		_hand_wait_label.offset_left = -420
+		_hand_wait_label.offset_right = 420
+		_hand_wait_label.offset_top = -HAND_CARD.y * 0.72 - 44
+		_hand_wait_label.offset_bottom = -HAND_CARD.y * 0.72 - 18
+		_hand_wait_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_hand_wait_label)
+	if _hand_wait_label != null and is_instance_valid(_hand_wait_label):
+		_hand_wait_label.visible = on
+
+
+func tag_chip_counts(p: int, hand: int, deck: int) -> void:
+	var chip: PanelContainer = _tag_chips[p]
+	if chip != null and is_instance_valid(chip):
+		(chip.find_child("Counts", true, false) as Label).text = Loc.t("Hand %d · Deck %d") % [hand, deck]
+
+
 ## The live duelists in the corners (0.63.0): the size the board should draw each one at, and the
 ## switch from the still picture to the live one.
 var _panels := [null, null]
@@ -620,6 +729,7 @@ func _build_phase() -> void:
 var _pill: Control
 var _pill_phase := 0
 var _pill_mine := true
+var pill_who := ""
 var _pill_turn := 1
 var _pill_t := 0.0
 var _pill_pop := 0.0
@@ -647,6 +757,8 @@ func _draw_pill() -> void:
 	# The side's color on the leading edge.
 	c.draw_polyline(PackedVector2Array([pts[0], pts[3]]), col.lightened(0.25), 5.0, true)
 	var who: String = Loc.t("YOUR TURN") if _pill_mine else Loc.t("RIVAL'S TURN")
+	if pill_who != "":
+		who = pill_who      # (0.99.0, Tag Duels: your partner's turn)
 	var head := Loc.t("TURN %d") % _pill_turn
 	var f := Comic.chunky_font()
 	var sf := Comic.button_font()

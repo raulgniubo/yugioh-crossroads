@@ -271,6 +271,17 @@ static JV parse_msg(const uint8_t* p, size_t n) {
 	case 140: m.set("p", r.u8()); m.set("count", r.u8()); m.set("avail", r.u64()); break;
 	case 141: m.set("p", r.u8()); m.set("count", r.u8()); m.set("avail", r.u32()); break;
 	case 160: m.set("a", loc(r)); m.set("ht", r.u8()); m.set("v", r.u64()); break;
+	case 161: {   // (0.99.0) Tag Duel: the team's other duelist comes in (their Deck, Extra Deck and hand)
+		m.set("p", r.u8()); m.set("deck", r.u32()); m.set("extra_n", r.u32()); m.set("extra_p", r.u32());
+		uint32_t hn = r.u32(); m.set("top", r.u32());
+		JV h = JV::arr();
+		for(uint32_t i = 0; i < hn && !r.bad; ++i) { JV o = JV::obj(); o.set("code", r.u32()); o.set("pos", r.u32()); h.push(std::move(o)); }
+		m.set("hand", std::move(h));
+		JV e = JV::arr();
+		uint32_t en = (uint32_t)m.geti("extra_n");
+		for(uint32_t i = 0; i < en && !r.bad; ++i) { JV o = JV::obj(); o.set("code", r.u32()); o.set("pos", r.u32()); e.push(std::move(o)); }
+		m.set("extra", std::move(e));
+		break; }
 	case 165: m.set("p", r.u8()); m.set("ht", r.u8()); m.set("v", r.u64()); break;
 	case 170: m.set("code", r.u32()); break;
 	default: m.set("raw", (int64_t)n); break;
@@ -500,6 +511,17 @@ static std::vector<uint8_t> run_op(int code, const uint8_t* data, size_t size) {
 				pl.set("deck", q.u32()); pl.set("hand", q.u32()); pl.set("gy", q.u32()); pl.set("banished", q.u32()); pl.set("extra", q.u32()); q.u32();
 				res.push(std::move(pl));
 			}
+		}
+		encode(out, res);
+		break; }
+	case 20: {  // (0.99.0) Tag Duel: the cards in the hand of a team's waiting duelist: handle, team
+		Duel* d = find_duel(r.u32());
+		int team = r.u8();
+		JV res = JV::arr();
+		if(d && team >= 0 && team < 2) {
+			uint32_t codes[64];
+			uint32_t n = OCG_DuelTagHand(d->d, (uint8_t)team, 0, codes, 64);
+			for(uint32_t i = 0; i < n && i < 64; ++i) res.push(JV((int64_t)codes[i]));
 		}
 		encode(out, res);
 		break; }

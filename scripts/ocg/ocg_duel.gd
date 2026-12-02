@@ -54,6 +54,115 @@ var speed := [0, 0]
 var net_out := Callable()
 var blind := false
 
+## (0.99.0) Tag Duels: two duelists a team. A team shares its Life Points, its field and its Graveyard;
+## each duelist has their own Deck, Extra Deck and hand. The engine keeps the one in play in the
+## team's usual lists and the other one aside, and swaps them when the team's turn starts (message
+## 161). The mirror does the same: `bench[p]` holds the waiting duelist's cards.
+## Seats: 0 is the duelist who takes the team's first turn, 1 their partner. So the turns go
+## first team seat 0, second team seat 0, first team seat 1, second team seat 1. (In the engine the
+## team that goes second starts with its seat 1 in play, who answers during the very first turn.)
+var tag := false
+var seat := [0, 0]            # the duelist in play, per team
+var bench: Array = [{}, {}]   # per team: {"deck", "hand", "extra", "fresh"} of the one waiting
+var seat_names: Array = [["", ""], ["", ""]]
+var _hand0 := [5, 5]
+
+
+## How many cards a team's duelist holds: [Deck, hand, Extra Deck], in play or waiting.
+func seat_counts(p: int, which: int) -> Array:
+	var ps: DuelState.PlayerState = st.players[p]
+	if not tag or which == int(seat[p]):
+		return [ps.deck.size(), ps.hand.size(), ps.extra.size()]
+	var b: Dictionary = bench[p]
+	var dk: int = (b.get("deck", []) as Array).size()
+	var hn: int = (b.get("hand", []) as Array).size()
+	if bool(b.get("fresh", false)):
+		# (their opening hand was dealt aside by the engine: the mirror meets those cards when they come in)
+		var h := mini(int(_hand0[p]), dk)
+		return [dk - h, h, (b.get("extra", []) as Array).size()]
+	return [dk, hn, (b.get("extra", []) as Array).size()]
+
+
+## The cards of a team's duelist: {"deck", "hand", "extra"} (the live lists when they are in play).
+func seat_lists(p: int, which: int) -> Dictionary:
+	var ps: DuelState.PlayerState = st.players[p]
+	if not tag or which == int(seat[p]):
+		return {"deck": ps.deck, "hand": ps.hand, "extra": ps.extra}
+	return bench[p]
+
+
+## The opening hand of a team's waiting duelist (see advance): out of their Deck, into their hand.
+func _bench_hand(m: Dictionary) -> void:
+	var p := int(m.get("p", -1))
+	if p < 0 or p > 1 or not tag:
+		return
+	var b: Dictionary = bench[p]
+	if not bool(b.get("fresh", false)):
+		return
+	var deck: Array = b["deck"]
+	var hand: Array = b["hand"]
+	for code in m.get("codes", []):
+		var c = _by_id(deck, int(code))
+		if c == null and blind and not deck.is_empty():
+			c = deck[deck.size() - 1]      # (a card this side may not see: any one of theirs stands for it)
+		if c != null:
+			deck.erase(c)
+			hand.append(c)
+	b["fresh"] = false
+
+
+func _tag_swap(m: Dictionary, ev: Array) -> void:
+	var p := int(m["p"])
+	if p < 0 or p > 1 or not tag:
+		return
+	var ps: DuelState.PlayerState = st.players[p]
+	var b: Dictionary = bench[p]
+	var out := {"deck": ps.deck.duplicate(), "hand": ps.hand.duplicate(), "extra": ps.extra.duplicate(), "fresh": false}
+	var pool: Array = (b.get("hand", []) as Array).duplicate()
+	var deck: Array = (b.get("deck", []) as Array).duplicate()
+	var hand: Array = []
+	# The hand they come in with, as the engine has it (the first time, their opening hand).
+	for h in m.get("hand", []):
+		var code := int(h.get("code", 0))
+		var c = _by_id(pool, code)
+		if c != null:
+			pool.erase(c)
+		else:
+			c = _by_id(deck, code)
+			if c != null:
+				deck.erase(c)
+			elif not deck.is_empty() and blind:
+				c = deck.pop_back()
+			else:
+				c = _new_card(code, p)
+		hand.append(c)
+	deck.append_array(pool)
+	var want := int(m.get("deck", deck.size()))
+	while deck.size() > want and not deck.is_empty():
+		_limbo.append(deck.pop_back())
+	ps.deck.clear()
+	ps.hand.clear()
+	ps.extra.clear()
+	for c in deck:
+		ps.deck.append(c)
+	for c in hand:
+		ps.hand.append(c)
+	for c in b.get("extra", []):
+		ps.extra.append(c)
+	bench[p] = out
+	seat[p] = 1 - int(seat[p])
+	ps.name = str(seat_names[p][int(seat[p])]) if str(seat_names[p][int(seat[p])]) != "" else ps.name
+	if why != null:
+		why.names[p] = ps.name
+	print("TAG team %d: %s comes in (seat %d) with %d in hand, Deck %d, Extra %d" % [p, ps.name, int(seat[p]), ps.hand.size(), ps.deck.size(), ps.extra.size()])
+	# (before the turn it opens, so the one coming in is there to call it)
+	var at := ev.size()
+	for i in range(ev.size() - 1, -1, -1):
+		if str(ev[i].get("type", "")) == "turn" and int(ev[i].get("player", -1)) == p:
+			at = i
+			break
+	ev.insert(at, {"type": "tag", "player": p, "seat": int(seat[p])})
+
 func prepare(state: DuelState, decks: Array, extras: Array, names: Array, first: int, seed := -1, setup := {}) -> void:
 	st = state
 	swap = first == 1
@@ -68,10 +177,41 @@ func prepare(state: DuelState, decks: Array, extras: Array, names: Array, first:
 		rng.randomize()
 	_cards = []
 	turbo = bool(setup.get("turbo", false))
+	# (0.99.0) setup["tag"] = {"decks": [your partner's, their second duelist's], "extras": [..], "names": [..]}
+	var tg: Dictionary = setup.get("tag", {})
+	tag = not tg.is_empty()
+	bench = [{}, {}]
+	seat = [0, 0]
 	for t in 2:
 		var p := t ^ int(swap)
 		var ps: DuelState.PlayerState = st.players[p]
 		ps.name = str(names[p])
+		# The team that goes second starts with its seat 1 in play (the engine swaps a team's duelists
+		# when its turn starts, the first turn of the duel aside).
+		var main_seat := 1 if (tag and t == 1) else 0
+		var seat_decks: Array = [decks[p], (tg["decks"] as Array)[p]] if tag else [decks[p]]
+		var seat_extras: Array = [extras[p], (tg["extras"] as Array)[p]] if tag else [extras[p]]
+		if tag:
+			seat[p] = main_seat
+			seat_names[p] = [str(names[p]), str((tg.get("names", ["", ""]) as Array)[p])]
+			ps.name = str(seat_names[p][main_seat])
+			why.names[p] = ps.name
+			# The one who waits: their own Deck and Extra Deck, set aside (the engine's second list).
+			var side_deck: Array = (seat_decks[1 - main_seat] as Array).duplicate()
+			for i in range(side_deck.size() - 1, 0, -1):
+				var j := rng.randi_range(0, i)
+				var tmp = side_deck[i]
+				side_deck[i] = side_deck[j]
+				side_deck[j] = tmp
+			var bd: Array = []
+			var be: Array = []
+			for id in side_deck:
+				bd.append(_new_card(int(id), p))
+				_cards.append([t, int(id), OcgCore.LOC_DECK, OcgCore.POS_FD_DEF, 0, 1])
+			for id in seat_extras[1 - main_seat]:
+				be.append(_new_card(int(id), p))
+				_cards.append([t, int(id), OcgCore.LOC_EXTRA, OcgCore.POS_FD_DEF, 0, 1])
+			bench[p] = {"deck": bd, "hand": [], "extra": be, "fresh": true}
 		if turbo:
 			_cards.append([t, OcgCore.SPEED_WORLD, OcgCore.LOC_SZONE, OcgCore.POS_FU_ATK, 5])
 		var order := [2, 1, 3, 0, 4]       # (laid out from the middle, as a person would)
@@ -102,7 +242,7 @@ func prepare(state: DuelState, decks: Array, extras: Array, names: Array, first:
 		for id in (setup.get("gy", [[], []]) as Array)[p]:
 			ps.gy.append(_new_card(int(id), p))
 			_cards.append([t, int(id), OcgCore.LOC_GRAVE, OcgCore.POS_FU_ATK])
-		var main: Array = (decks[p] as Array).duplicate()
+		var main: Array = (seat_decks[main_seat] as Array).duplicate()
 		for i in range(main.size() - 1, 0, -1):
 			var j := rng.randi_range(0, i)
 			var tmp = main[i]
@@ -111,7 +251,7 @@ func prepare(state: DuelState, decks: Array, extras: Array, names: Array, first:
 		for id in main:
 			ps.deck.append(_new_card(int(id), p))
 			_cards.append([t, int(id), OcgCore.LOC_DECK, OcgCore.POS_FD_DEF])
-		for id in extras[p]:
+		for id in seat_extras[main_seat]:
 			ps.extra.append(_new_card(int(id), p))
 			_cards.append([t, int(id), OcgCore.LOC_EXTRA, OcgCore.POS_FD_DEF])
 	st.current = first
@@ -122,6 +262,7 @@ func prepare(state: DuelState, decks: Array, extras: Array, names: Array, first:
 ## Start the engine: Life Points and opening hands per player. False when the engine is not there.
 ## rules: {"flags": extra duel flags, "destiny": [may player 0, may player 1], "speed": [counters to start with]}
 func start(lp: Array, hand: Array, rules := {}) -> bool:
+	_hand0 = [int(hand[0]), int(hand[1])]
 	if playback:
 		for p in 2:
 			st.players[p].lp = int(lp[p])
@@ -142,7 +283,7 @@ func start(lp: Array, hand: Array, rules := {}) -> bool:
 	if bool(dz[0]) or bool(dz[1]):
 		var text := FileAccess.get_file_as_string("res://data/ocg/destiny.lua")
 		if text != "":
-			OcgCore.load_script(handle, "crossroads_destiny.lua", "CROSSROADS_DESTINY={[0]=%s,[1]=%s}\n%s" % [str(bool(dz[int(swap)])).to_lower(), str(bool(dz[1 - int(swap)])).to_lower(), text])
+			OcgCore.load_script(handle, "crossroads_destiny.lua", "CROSSROADS_TAG=%s\nCROSSROADS_DESTINY={[0]=%s,[1]=%s}\n%s" % [str(tag).to_lower(), str(bool(dz[int(swap)])).to_lower(), str(bool(dz[1 - int(swap)])).to_lower(), text])
 	OcgCore.add_cards(handle, _cards)
 	OcgCore.start(handle)
 	return true
@@ -213,6 +354,11 @@ func advance() -> Array:
 	if swap:
 		_norm(msgs)
 	var status := int(res.get("status", 0))
+	if tag and steps == 1:
+		# (0.99.0) The opening hands of the two duelists who wait: the engine deals them aside without
+		# a word, so they are read here and go down as a step of the duel (the tape and the line too).
+		for t in 2:
+			msgs.append({"t": 900, "p": t ^ int(swap), "codes": OcgCore.tag_hand(handle, t)})
 	var q := OcgCore.query(handle, SYNC_MASK)
 	var cn := OcgCore.counts(handle)
 	if net_out.is_valid():
@@ -572,6 +718,10 @@ func _one(m: Dictionary, ev: Array) -> void:
 			ev.append({"type": "turn", "player": st.current})
 		41:
 			_phase(int(m["phase"]), ev)
+		161:
+			_tag_swap(m, ev)
+		900:
+			_bench_hand(m)
 		50:
 			_move(m, ev)
 		53:
