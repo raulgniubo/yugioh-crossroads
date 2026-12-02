@@ -1454,8 +1454,21 @@ func _on_online() -> void:
 		b.custom_minimum_size = Vector2(520, 260)
 		var base_c := Color(0.03, 0.05, 0.11)
 		b.add_theme_stylebox_override("normal", UITheme.button_box(base_c.lerp(way[2], 0.12), way[2]))
-		b.add_theme_stylebox_override("hover", UITheme.button_box(base_c.lerp(way[2], 0.24), way[2]))
-		b.add_theme_stylebox_override("focus", UITheme.button_box(base_c.lerp(way[2], 0.24), way[2]))
+		var hov := UITheme.button_box(base_c.lerp(way[2], 0.34), (way[2] as Color).lightened(0.35))
+		hov.set_border_width_all(4)
+		b.add_theme_stylebox_override("hover", hov)
+		b.add_theme_stylebox_override("pressed", hov)
+		# (0.97.9) The focus ring is drawn ON TOP of the button: with a solid fill it hid the mouse's
+		# hover (LOCAL has the focus as the screen opens, so it never lit up). Now only an outline.
+		var foc := UITheme.button_box(Color(0, 0, 0, 0), (way[2] as Color).lightened(0.2))
+		foc.draw_center = false
+		foc.set_border_width_all(3)
+		b.add_theme_stylebox_override("focus", foc)
+		b.pivot_offset = b.custom_minimum_size / 2.0
+		b.mouse_entered.connect(func():
+			if not b.disabled:
+				b.create_tween().tween_property(b, "scale", Vector2(1.03, 1.03), 0.12))
+		b.mouse_exited.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.12))
 		b.add_theme_stylebox_override("disabled", UITheme.button_box(base_c, Color(1, 1, 1, 0.15)))
 		b.disabled = not bool(way[3])
 		h.add_child(b)
@@ -1479,8 +1492,8 @@ func _on_online() -> void:
 			Sfx.play("click")
 			close.call()
 			_open_multiplayer(local))
-		if local:
-			b.grab_focus.call_deferred()
+		if local and not Input.get_connected_joypads().is_empty():
+			b.grab_focus.call_deferred()      # (0.97.9: only with a controller; with a mouse it looked lit all the time)
 	var back := Button.new()
 	back.text = "◀  Back"
 	back.custom_minimum_size = Vector2(160, 52)
