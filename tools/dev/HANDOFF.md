@@ -2911,3 +2911,19 @@ From the S22's 0.97.3 logs (Medium, 60 FPS: duels at 20-28 fps, the phone very h
   --near-udp=41880,41881 (and 41872, 41881,41880), --net-auto=challenge / accept: found, hello,
   challenge, accept, deck, start, first steps (checked).
 Not done: Bluetooth (needs native code on both systems: an Android plugin and CoreBluetooth on iOS).
+
+## 0.97.7-0.97.8 (Dec 2, 2026): Multiplayer = Free Duel against a person, Local or Online
+- 0.97.7: the phone tile and screen are called Multiplayer / Local multiplayer ("No internet required").
+- 0.97.8: the main menu's MULTIPLAYER tile (every platform) asks LOCAL (Net.nearby, same Wi-Fi or a
+  hotspot) or ONLINE (Duel Groups; disabled on phones: no Crossroads Link there). MainMenu._on_online
+  is the chooser, _open_multiplayer(local) opens OnlineScreen. Free Duel no longer has its Online button.
+- A challenge is set up on CharacterSelect with `versus` = {peer, name, answer, fixed}: your duelist
+  (anyone: Unlocks ignored), any Free Duel deck, the field, LP, 1 duel / best of 3, Destiny Draw, and the
+  MULTIPLAYER RULES card: rule "free" (any duelist, any deck), "own" (your duelist, your decks) or
+  "anime" (show duelists with anime decks; sent as DeckTiers.anime_key), Forbidden/Limited on/off.
+  versus_done -> OnlineScreen._free_challenge -> Net.challenge(..., free, char, field, rule). The other
+  side's ChallengeCard shows the rule, field and their pick; "Choose my duelist and deck" opens the same
+  screen with the field and rules locked; ACCEPT! -> Net.accept(cid, deck, char).
+- NetDuel: free challenges play as the chosen duelists ("player" = yourself; the other's own duelist is
+  "net:<id>") on the chosen field. Dev: NET_FREE=1 with --net-auto (checked: Kaiba vs Yugi started);
+  --open=local / --open=multiplayer; --vs-test=challenge | answer | answer-anime.

@@ -1421,11 +1421,81 @@ func _on_deck_list() -> void:
 
 ## Every duel you played, to watch again (see Replays).
 ## Online (0.73.0): your Duel Group, the people in it, challenges.
+## (0.97.8) Multiplayer: first the way to play, Local (same Wi-Fi or a hotspot, no internet) or
+## Online (your Duel Group, computers for now); then the same screen and the same Free Duel setup.
 func _on_online() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0.01, 0.02, 0.05, 0.96)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.z_index = 100
+	add_child(shade)
+	_panel_open = true
+	var close := func():
+		if is_instance_valid(shade):
+			shade.queue_free()
+		_panel_open = false
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(cc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 22)
+	cc.add_child(v)
+	var t := UITheme.label("MULTIPLAYER", 56, Color.WHITE, UITheme.title_font())
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 26)
+	v.add_child(h)
+	var phone := Device.real_mobile() or Device.mobile()
+	for way in [["LOCAL", "Two players side by side: same Wi-Fi, or one phone's hotspot. No internet required.", Color("2de2e6"), true],
+			["ONLINE", "Your Duel Group, over the internet, each from their own computer." if not phone else "On computers for now. It comes to phones and tablets later.", UITheme.GOLD, not phone]]:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(520, 260)
+		var base_c := Color(0.03, 0.05, 0.11)
+		b.add_theme_stylebox_override("normal", UITheme.button_box(base_c.lerp(way[2], 0.12), way[2]))
+		b.add_theme_stylebox_override("hover", UITheme.button_box(base_c.lerp(way[2], 0.24), way[2]))
+		b.add_theme_stylebox_override("focus", UITheme.button_box(base_c.lerp(way[2], 0.24), way[2]))
+		b.add_theme_stylebox_override("disabled", UITheme.button_box(base_c, Color(1, 1, 1, 0.15)))
+		b.disabled = not bool(way[3])
+		h.add_child(b)
+		var bv := VBoxContainer.new()
+		bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bv.offset_left = 28
+		bv.offset_right = -28
+		bv.alignment = BoxContainer.ALIGNMENT_CENTER
+		bv.add_theme_constant_override("separation", 14)
+		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(bv)
+		var bt := UITheme.label(Loc.t(str(way[0])), 46, way[2] if bool(way[3]) else UITheme.TEXT_DIM, UITheme.title_font())
+		bt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bv.add_child(bt)
+		var bl := UITheme.label(Loc.t(str(way[1])), 20, UITheme.TEXT if bool(way[3]) else UITheme.TEXT_DIM)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bv.add_child(bl)
+		var local: bool = str(way[0]) == "LOCAL"
+		b.pressed.connect(func():
+			Sfx.play("click")
+			close.call()
+			_open_multiplayer(local))
+		if local:
+			b.grab_focus.call_deferred()
+	var back := Button.new()
+	back.text = "◀  Back"
+	back.custom_minimum_size = Vector2(160, 52)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): close.call())
+	v.add_child(back)
+	shade.gui_input.connect(func(e):
+		if e.is_action_pressed("ui_cancel"):
+			close.call())
+
+
+func _open_multiplayer(local: bool) -> void:
 	Router.busy()      # (a ring turns in the corner if this takes a moment)
 	var os := OnlineScreen.new()
-	# (0.97.6) Phones and tablets: Nearby Duel, two of them side by side (Wi-Fi or a hotspot).
-	os.near = Device.real_mobile() or Device.mobile()
+	os.near = local
 	os.z_index = 100
 	add_child(os)
 	_panel_open = true
@@ -1436,8 +1506,8 @@ func _on_online() -> void:
 
 
 func _online_line() -> String:
-	if Device.mobile():
-		return Loc.t("No internet required.")
+	if Device.mobile() or Net.groups.is_empty():
+		return Loc.t("Online or local.")
 	if Net.groups.is_empty():
 		return Loc.t("Play online with friends.")
 	return Loc.t("Group: %s") % str(Net.group().get("name", ""))      # (0.74.2: short, it has one line)
@@ -1609,7 +1679,7 @@ func _build_home() -> void:
 			["Open world", "FREE ROAM", "Five places to walk and duel.", Color("3fbf8a"), [_roam_picture()], _on_roam, ""]]],
 		[778.0, 104.0, [
 			["Four titles", "TOURNAMENTS", "Badges, brackets, trophies.", Color("ffd766"), ["res://assets/ui/story_title_newdomino.jpg"], _on_tournaments, "%d / %d" % [won, Tournament.DEFS.size()]],
-			["With friends", "MULTIPLAYER" if Device.mobile() else "ONLINE", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
+			["With friends", "MULTIPLAYER", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
 			["Your cards", "MY DECKS", "Build, rename, pick a deck.", Color("ff7ab8"), ["res://assets/ui/story_title_museum.jpg"], _on_deck, ""]]],
 	]
 	var grid: Array = [[cont]]

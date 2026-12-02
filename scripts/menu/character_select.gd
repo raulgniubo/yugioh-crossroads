@@ -11,6 +11,29 @@ signal start(config: Dictionary)
 signal closed
 signal knockout          # the Knockout button: the menu swaps this screen for the bracket
 signal online            # the Online button (0.73.0): the menu swaps this screen for the Online screen
+## (0.97.8) Multiplayer: the same screen to choose your side of a duel against a person.
+## versus = {peer, name, answer (bool), fixed (their challenge, when answering)}. DUEL! becomes
+## CHALLENGE! / ACCEPT! and versus_done gives {char, deck, field, lp, match, destiny}.
+signal versus_done(pick: Dictionary)
+var versus := {}
+var _header: Label
+var _theirs_card: Control
+var _dif_card: Control
+var _field_card: Control
+var _rules_card: Control
+var _rnd_btn: Button
+var _turbo_gv: Control
+var _first_b: Button
+var _hand_b: Button
+var _gauntlet_b: Button
+var _match_pair: Array = []
+var _fate_pair: Array = []
+## Who and what may be played: "free" (any duelist, any deck), "own" (your own duelist and your own
+## decks, as online used to be) or "anime" (the shows' duelists with their anime decks). `_vs_fl`: the
+## Forbidden/Limited list.
+var _vs_rule := "free"
+var _vs_fl := false
+var _vs_paint: Callable
 
 const W := 1920.0
 const H := 1080.0
@@ -157,6 +180,7 @@ func _ready() -> void:
 	top_back.pressed.connect(close)
 	_root.add_child(top_back)
 	var header := UITheme.label("FREE DUEL", 64, Color.WHITE, Comic.shout_font())
+	_header = header
 	header.position = Vector2(226, 22)
 	_root.add_child(header)
 	var bar := ColorRect.new()
@@ -168,7 +192,8 @@ func _ready() -> void:
 	_build_slots()
 	_build_setup()
 	_build_tabs()
-	_build_extras.call_deferred()      # (today's duel works out who is in it: after the first frame)
+	if versus.is_empty():
+		_build_extras.call_deferred()      # (today's duel works out who is in it: after the first frame)
 	_grid = GridContainer.new()
 	# Ten across, three rows: the roster owns the bottom left and never reaches the setup
 	# column on the right.
@@ -188,6 +213,8 @@ func _ready() -> void:
 	_refresh_all()
 	_enter()
 	_focus_opp.call_deferred()
+	if not versus.is_empty():
+		_apply_versus()
 
 
 ## The tile of whoever is picked gets the keyboard / controller focus, so arrows start there.
@@ -717,19 +744,7 @@ func _build_extras() -> void:
 			return
 		Sfx.play("click")
 		knockout.emit())
-	# Online: duel the people in your Duel Group.
-	var on_n := 0
-	for p in Net.people():
-		if bool(p["online"]):
-			on_n += 1
-	var o := _extra_button(Vector2(1176, 22), Vector2(190, 80), Color("2de2e6"), Loc.t("ONLINE") + "   ▶",
-			Loc.t("Play online"), (Loc.t("%d online") % on_n) if on_n > 0 else Loc.t("With your group"), true)
-	o.tooltip_text = Loc.t("Duel the people in your Duel Group, each from your own computer. Opens the Online screen.")
-	o.pressed.connect(func():
-		if _starting:
-			return
-		Sfx.play("click")
-		online.emit())
+	# (0.97.8) Online moved out of Free Duel: the main menu's Multiplayer has it (with Local).
 
 
 func _extra_button(at: Vector2, sz: Vector2, col: Color, head: String, mid: String, foot: String, filled := false) -> Button:
@@ -892,7 +907,7 @@ func _fit_slot(pt: TextureRect, key: String) -> void:
 func _roster_card(key: String) -> Control:
 	var info := Portraits.info(key)
 	var has_deck := key == "player" or Characters.available(key)
-	var met := Unlocks.opponent(key)
+	var met := Unlocks.opponent(key) or not versus.is_empty()      # (Multiplayer: everyone, as nothing is won)
 	var ok := has_deck and met
 	var b := Button.new()
 	b.custom_minimum_size = CELL
@@ -1026,18 +1041,36 @@ func _roster_card(key: String) -> Control:
 
 
 func _choose(key: String) -> void:
+	if not versus.is_empty():
+		_picking = "me"      # (Multiplayer: the other side is a person, who picks for themselves)
+		if _vs_rule == "own" and key != "player":
+			Sfx.play("error", -8.0)
+			Router.toast(Loc.t("This duel is with your own duelist and your own decks."), 3.0)
+			return
+		if _vs_rule == "anime":
+			var picks := _anime_picks(key)
+			if picks.is_empty():
+				Sfx.play("error", -8.0)
+				Router.toast(Loc.t("Anime decks only: pick a duelist from the shows."), 3.0)
+				return
+			_me = key
+			if not picks.has(_my_deck):
+				_my_deck = str(picks[0])
+			Sfx.play("card", -6.0)
+			_refresh_pick()
+			return
 	if key == "player":
 		# Tapping your own duelist always puts you back in the YOU seat, with your own deck.
 		_me = "player"
 		_my_deck = Collection.active_deck()
 		if not CardData.has_deck(_my_deck):
 			_my_deck = "echo"
-		_picking = "opp"
+		_picking = "opp" if versus.is_empty() else "me"
 	elif _picking == "me":
 		_me = key
 		if key != "player":
 			_my_deck = Characters.get_char(key)["deck"]
-		_picking = "opp"
+		_picking = "opp" if versus.is_empty() else "me"
 	else:
 		_opp = key
 		if _their_deck == "" or _their_deck.begins_with("@"):
@@ -1212,6 +1245,7 @@ func _build_setup() -> void:
 
 	# ---- THEIR DECK: three versions of it as cards, or one of your own decks.
 	var theirs := _glass_card(v, "THEIR DECK")
+	_theirs_card = theirs.get_parent()
 	var th_head := theirs.get_node("Head") as HBoxContainer
 	_their_other = OptionButton.new()
 	_their_other.add_theme_font_size_override("font_size", 14)
@@ -1240,6 +1274,7 @@ func _build_setup() -> void:
 
 	# ---- THE FIELD: every arena as a small picture, in a row you scroll sideways.
 	var fld := _glass_card(v, "FIELD")
+	_field_card = fld.get_parent()
 	_field_name = UITheme.label("", 15, UITheme.TEXT, UITheme.semi_font())
 	_field_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_field_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1257,6 +1292,7 @@ func _build_setup() -> void:
 
 	# ---- DIFFICULTY and what a win pays.
 	var dif := _glass_card(v, "DIFFICULTY")
+	_dif_card = dif.get_parent()
 	_reward = UITheme.label("", 15, UITheme.GOLD, UITheme.semi_font())
 	_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	(dif.get_node("Head") as HBoxContainer).add_child(_reward)
@@ -1286,6 +1322,7 @@ func _build_setup() -> void:
 
 	# ---- RULES: how the duel is played, then the house rules (each button steps through its choices).
 	var rul := _glass_card(v, "RULES")
+	_rules_card = rul.get_parent()
 	_match_btn = CheckButton.new()
 	_turbo_btn = CheckButton.new()
 	_fate_off_btn = CheckButton.new()
@@ -1305,6 +1342,8 @@ func _build_setup() -> void:
 		gv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		gv.add_theme_constant_override("separation", 2)
 		rules.add_child(gv)
+		if cb == _turbo_btn:
+			_turbo_gv = gv
 		gv.add_child(UITheme.label(Loc.t(str(grp[1])), 13, UITheme.TEXT_DIM, UITheme.semi_font()))
 		var gh := HBoxContainer.new()
 		gh.add_theme_constant_override("separation", 4)
@@ -1322,6 +1361,10 @@ func _build_setup() -> void:
 			ob.button_pressed = (k == 1) == cb.button_pressed
 			gh.add_child(ob)
 			pair.append(ob)
+		if cb == _match_btn:
+			_match_pair = pair
+		elif cb == _fate_off_btn:
+			_fate_pair = pair
 		for k in 2:
 			(pair[k] as Button).pressed.connect(func():
 				cb.button_pressed = k == 1
@@ -1334,6 +1377,9 @@ func _build_setup() -> void:
 	var first_b := Button.new()
 	var g_b := Button.new()
 	var hand_b := Button.new()
+	_first_b = first_b
+	_hand_b = hand_b
+	_gauntlet_b = g_b
 	var paint := func():
 		lp_b.text = Loc.t("%d Life Points") % _lp
 		first_b.text = Loc.t(["Rock-paper-scissors", "I go first", "They go first"][_first + 1])
@@ -1377,6 +1423,7 @@ func _build_setup() -> void:
 	for st in ["hover", "focus"]:
 		rnd.add_theme_stylebox_override(st, UITheme.panel_box(Color(0.08, 0.11, 0.22, 0.95), 16, UITheme.ACCENT))
 	rnd.pressed.connect(_random_opponent)
+	_rnd_btn = rnd
 	row.add_child(rnd)
 	_go = Button.new()
 	_go.text = "DUEL!"
@@ -1792,6 +1839,9 @@ func _refresh_all() -> void:
 func _start_duel() -> void:
 	if _starting:
 		return
+	if not versus.is_empty():
+		_versus_go()
+		return
 	# (0.94.0) A deck with Speed Spells in it is for Turbo Duels: it is not started at a table.
 	var turbo_on: bool = _turbo_btn != null and _turbo_btn.button_pressed
 	if not turbo_on and (_my_deck == "custom" or _my_deck.begins_with("slot:")) and Collection.has_speed(CardData.deck_list(_my_deck)):
@@ -1885,3 +1935,210 @@ func close() -> void:
 	await tw.finished
 	closed.emit()
 	queue_free()
+
+
+# ------------------------------------------------------------------ multiplayer (0.97.8)
+
+## The screen as one side of a duel against a person: you choose your duelist and your deck (any of
+## Free Duel's: no cards to own, no prizes); the one who challenges also chooses the field and the
+## rules, and the one who answers sees them as they were set.
+func _apply_versus() -> void:
+	var answering := bool(versus.get("answer", false))
+	var fixed: Dictionary = versus.get("fixed", {})
+	_header.text = Loc.t("MULTIPLAYER")
+	_picking = "me"
+	for c in [_theirs_card, _dif_card, _rnd_btn, _turbo_gv, _first_b, _hand_b, _gauntlet_b]:
+		if c != null:
+			(c as Control).visible = false
+	if _turbo_btn != null:
+		_turbo_btn.button_pressed = false
+	_gauntlet = false
+	_run = 0
+	# Their side: a card that says who it is.
+	var ob: Control = _slots["opp"]["button"]
+	ob.disabled = true
+	if _pick_btns.has("opp"):
+		(_pick_btns["opp"] as Control).visible = false
+	var cover := PanelContainer.new()
+	cover.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.02, 0.04, 0.1, 0.94), 18, Color("2de2e6")))
+	cover.position = Vector2(628, 116)      # (where their panel rests, not where it is sliding in from)
+	cover.size = PANEL_SIZE
+	cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(cover)
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_theme_constant_override("separation", 10)
+	cover.add_child(cv)
+	var face := TextureRect.new()
+	face.custom_minimum_size = Vector2(0, 230)
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var their_char := str(fixed.get("char", ""))
+	face.texture = Portraits.get_portrait(their_char if answering and their_char != "" and their_char != "player" else "net:" + str(versus.get("peer", "")), true)
+	if face.texture != null:
+		cv.add_child(face)
+	var nm := UITheme.label(str(versus.get("name", "")).to_upper(), 34, Color.WHITE, UITheme.title_font())
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(nm)
+	var line := Loc.t("Chooses their own duelist and deck.")
+	if answering:
+		var who := Loc.t("their own duelist") if their_char in ["", "player"] else str(Characters.get_char(their_char).get("name", their_char))
+		line = Loc.t("Plays as %s, with %s.") % [who, str(fixed.get("deck_name", ""))]
+	var ll := UITheme.label(line, 18, Color("2de2e6"))
+	ll.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cv.add_child(ll)
+	if answering:
+		_vs_rule = str(fixed.get("rule", "anime" if bool(fixed.get("anime", false)) else "free"))
+		_vs_fl = bool(fixed.get("fl", false))
+	_build_vs_rules(answering)
+	_vs_fit_rule()
+	if answering:
+		# The field and the rules are the challenger's: shown, not changed.
+		_field = str(fixed.get("field", "auto"))
+		if _field != "auto" and not FieldThemes.THEMES.has(_field):
+			_field = "auto"
+		_lp = int(fixed.get("lp", 8000))
+		var is_match := str(fixed.get("mode", "single")) == "match"
+		if _match_btn != null:
+			_match_btn.button_pressed = is_match
+		if _match_pair.size() == 2:
+			(_match_pair[0] as Button).set_pressed_no_signal(not is_match)
+			(_match_pair[1] as Button).set_pressed_no_signal(is_match)
+		var dd := bool(fixed.get("destiny", true))
+		if _fate_off_btn != null:
+			_fate_off_btn.button_pressed = not dd
+		if _fate_pair.size() == 2:
+			(_fate_pair[0] as Button).set_pressed_no_signal(dd)
+			(_fate_pair[1] as Button).set_pressed_no_signal(not dd)
+		for c in [_field_card, _rules_card]:
+			if c != null:
+				_lock(c as Control)
+		_refresh_all()
+	_go.text = Loc.t("ACCEPT!") if answering else Loc.t("CHALLENGE!")
+	_go.add_theme_font_size_override("font_size", 52)
+	_go.tooltip_text = ""
+
+
+func _lock(c: Control) -> void:
+	c.modulate = Color(1, 1, 1, 0.75)
+	for n in c.find_children("*", "BaseButton", true, false):
+		(n as BaseButton).disabled = true
+
+
+## (Anime decks only) This duelist's anime decks, as this screen names them ("yugi@anime1").
+func _anime_picks(key: String) -> Array:
+	var out: Array = []
+	if key == "player":
+		return out
+	var base := _base_of(key)
+	for v in DeckTiers.versions_of(base):
+		if str(v) in DeckTiers.ANIME_VERSIONS and DeckTiers.anime_key(base, str(v)) != "" and CardData.has_deck(DeckTiers.anime_key(base, str(v))):
+			out.append(DeckTiers.with_version(base, str(v)))
+	return out
+
+
+## (Multiplayer) A rule was changed: your side is put back inside it.
+func _vs_fit_rule() -> void:
+	if _vs_rule == "own" and _me != "player":
+		_choose("player")
+	elif _vs_rule == "anime" and _anime_picks(_me).is_empty():
+		for a in Net.anime_decks():
+			if not _anime_picks(str(a[0])).is_empty():
+				_me = str(a[0])
+				_my_deck = str(_anime_picks(_me)[0])
+				break
+	elif _vs_rule == "anime" and not _anime_picks(_me).has(_my_deck):
+		_my_deck = str(_anime_picks(_me)[0])
+	_refresh_pick()
+
+
+## The MULTIPLAYER card: the rule for duelists and decks, and the Forbidden/Limited list.
+func _build_vs_rules(answering: bool) -> void:
+	var holder := _theirs_card.get_parent() if _theirs_card != null else null
+	if holder == null:
+		return
+	var card := _glass_card(holder, "MULTIPLAYER RULES")
+	holder.move_child(card.get_parent(), _theirs_card.get_index())
+	var r1 := HBoxContainer.new()
+	r1.add_theme_constant_override("separation", 6)
+	card.add_child(r1)
+	var r2 := HBoxContainer.new()
+	r2.add_theme_constant_override("separation", 6)
+	card.add_child(r2)
+	var note := UITheme.label("", 13, UITheme.TEXT_DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	card.add_child(note)
+	var rule_bs := {}
+	for rk in [["free", "Any duelist, any deck"], ["own", "Own duelist and decks"], ["anime", "Anime decks only"]]:
+		var b := Button.new()
+		b.text = Loc.t(str(rk[1]))
+		b.toggle_mode = true
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 14)
+		_pick_style(b)
+		r1.add_child(b)
+		rule_bs[rk[0]] = b
+		var key := str(rk[0])
+		b.pressed.connect(func():
+			_vs_rule = key
+			_vs_paint.call()
+			_vs_fit_rule())
+	var fl_bs: Array = []
+	for k in 2:
+		var b2 := Button.new()
+		b2.text = Loc.t(["Forbidden/Limited: off", "Forbidden/Limited: on"][k])
+		b2.toggle_mode = true
+		b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b2.add_theme_font_size_override("font_size", 14)
+		_pick_style(b2)
+		r2.add_child(b2)
+		fl_bs.append(b2)
+		b2.pressed.connect(func():
+			_vs_fl = k == 1
+			_vs_paint.call())
+	_vs_paint = func():
+		for rk2 in rule_bs:
+			(rule_bs[rk2] as Button).set_pressed_no_signal(rk2 == _vs_rule)
+		(fl_bs[0] as Button).set_pressed_no_signal(not _vs_fl)
+		(fl_bs[1] as Button).set_pressed_no_signal(_vs_fl)
+		note.text = Loc.t({"free": "Both pick any duelist and any deck in the game. No cards to own.",
+			"own": "Both play as their own duelist, with one of their own decks.",
+			"anime": "Both play as a duelist from the shows, with one of the decks they had in the anime."}[_vs_rule])
+	_vs_paint.call()
+	if answering:
+		_lock(card.get_parent())
+
+
+func _versus_go() -> void:
+	if _vs_rule == "own" and _me != "player":
+		Router.toast(Loc.t("This duel is with your own duelist and your own decks."), 3.0)
+		return
+	var send_deck := _my_deck
+	if _vs_rule == "anime":
+		var ver := _version_in(_me, _my_deck)
+		send_deck = DeckTiers.anime_key(_base_of(_me), ver) if ver in DeckTiers.ANIME_VERSIONS else ""
+		if send_deck == "" or not Net.anime_pick_ok(_me, send_deck):
+			Sfx.play("error", -6.0)
+			Router.toast(Loc.t("Anime decks only: pick a duelist from the shows and one of their anime decks."), 4.0)
+			return
+	if _vs_fl:
+		var bad := Net.deck_problem(Net.deck_lists(_my_deck), true)
+		if bad != "":
+			Sfx.play("error", -6.0)
+			Router.toast(bad, 5.0)
+			return
+	if (_my_deck == "custom" or _my_deck.begins_with("slot:")) and Collection.has_speed(CardData.deck_list(_my_deck)):
+		Sfx.play("error", -6.0)
+		Router.toast(Loc.t("That is a Turbo deck (it carries Speed Spells). Pick another deck."), 4.0)
+		return
+	if CardData.deck_list(_my_deck).size() < 40:
+		Sfx.play("error", -6.0)
+		Router.toast(Loc.t("That deck has fewer than 40 cards. Pick another deck."), 4.0)
+		return
+	_starting = true
+	Sfx.play("summon", -4.0)
+	versus_done.emit({"char": _me, "deck": send_deck, "field": _field, "lp": _lp, "rule": _vs_rule, "fl": _vs_fl,
+		"match": _match_btn != null and _match_btn.button_pressed,
+		"destiny": not (_fate_off_btn != null and _fate_off_btn.button_pressed)})

@@ -100,6 +100,14 @@ func begin() -> void:
 		"player_deck": str(opts["deck"]), "anime": anime,
 		"opponent_deck": "", "lp": int(opts.get("lp", 8000)), "match": str(opts.get("mode", "single")) == "match",
 		"field": "auto", "destiny": bool(opts.get("destiny", Settings.destiny_draw))}
+	if bool(opts.get("free", false)):
+		# (0.97.8) Multiplayer's Free Duel: each plays as the duelist they chose (yourself: "player";
+		# them as themselves: their own look), on the field the challenger chose.
+		var mc := str(opts.get("char", ""))
+		var tc := str(opts.get("their_char", ""))
+		cfg["player_char"] = mc if mc != "" else "player"
+		cfg["opponent"] = tc if tc != "" and tc != "player" else "net:" + peer
+		cfg["field"] = str(opts.get("field", "auto"))
 	if str(opts.get("mode", "")) == "match" and game == 1:
 		Router.match_state = {"wins": [0, 0], "game": 1, "last_loser": -1, "net": true}
 	Router.duel_config = cfg

@@ -663,7 +663,9 @@ func _on_message(c: NetConn, msg: Dictionary) -> void:
 			if auto == "":
 				ChallengeCard.show_for(msg)
 			if auto == "accept":
-				if bool(msg.get("anime", false)):
+				if bool(msg.get("free", false)) and not bool(msg.get("anime", false)):
+					get_tree().create_timer(0.5).timeout.connect(func(): accept(str(msg["cid"]), "yugi", "yugi"))
+				elif bool(msg.get("anime", false)):
 					var a: Array = anime_decks()[int(OS.get_environment("NET_ANIME_ME")) if OS.get_environment("NET_ANIME_ME") != "" else 0]
 					get_tree().create_timer(0.5).timeout.connect(func(): accept(str(msg["cid"]), str(a[1]), str(a[0])))
 				else:
@@ -888,6 +890,7 @@ func challenge(id: String, opts: Dictionary) -> bool:
 	var ok := send_to(id, {"k": "challenge", "cid": cid, "mode": str(opts.get("mode", "single")), "fl": bool(opts.get("fl", true)),
 		"lp": int(opts.get("lp", 8000)), "destiny": bool(opts.get("destiny", Settings.destiny_draw)),
 		"anime": bool(opts.get("anime", false)), "char": str(opts.get("char", "")),
+		"free": bool(opts.get("free", false)), "field": str(opts.get("field", "auto")), "rule": str(opts.get("rule", "")),
 		"deck_name": str(deck_lists(str(opts["deck"]))["name"]), "score": self_addrs})
 	if not ok:
 		challenge_out = {}
@@ -918,12 +921,14 @@ func accept(cid: String, deck_key: String, my_char := "") -> void:
 		decline(str(other), "busy")
 	ch["deck"] = deck_key
 	var anime := bool(ch.get("anime", false))
+	var free := bool(ch.get("free", false))      # (0.97.8: Multiplayer's Free Duel: any duelist, any deck, a field)
+	var with_char := anime or free
 	challenge_out = {"cid": cid, "to": str(ch["from"]), "opts": {"deck": deck_key, "mode": ch["mode"], "fl": ch["fl"], "lp": ch["lp"],
-		"destiny": bool(ch.get("destiny", false)), "anime": anime, "char": my_char if anime else "",
-		"their_char": str(ch.get("char", "")) if anime else ""}, "accepted": true}
+		"destiny": bool(ch.get("destiny", false)), "anime": anime, "free": free, "field": str(ch.get("field", "auto")) if free else "auto",
+		"char": my_char if with_char else "", "their_char": str(ch.get("char", "")) if with_char else ""}, "accepted": true}
 	set_status("busy")
 	send_to(str(ch["from"]), {"k": "accept", "cid": cid, "score": self_addrs, "deck_name": str(deck_lists(deck_key)["name"]),
-		"char": my_char if anime else "", "deck_key": deck_key if anime else ""})
+		"char": my_char if with_char else "", "deck_key": deck_key if with_char else ""})
 
 
 ## They said yes. The host is the one with the easier connection (more ways in); the challenger
@@ -939,6 +944,9 @@ func _on_accepted(msg: Dictionary) -> void:
 			answered.emit({"cid": msg["cid"], "from": them, "why": "rule"})
 			return
 		o["their_char"] = str(msg.get("char", ""))
+	elif bool(o.get("free", false)):
+		o["their_char"] = str(msg.get("char", ""))
+		o["their_deck_name"] = str(msg.get("deck_name", ""))
 	var mine := self_addrs
 	var theirs := int(msg.get("score", 0))
 	var host := me_id if mine >= theirs else them
@@ -1024,6 +1032,10 @@ func _auto_challenge(id: String) -> void:
 		# (dev: the "Anime decks only" rule, with the pick at that index of anime_decks())
 		var a: Array = anime_decks()[int(OS.get_environment("NET_ANIME"))]
 		challenge(id, {"deck": str(a[1]), "mode": mode, "fl": false, "lp": 8000, "anime": true, "char": str(a[0])})
+		return
+	if OS.get_environment("NET_FREE") != "":
+		# (dev: Multiplayer's Free Duel: Kaiba with his own deck on Domino's pier)
+		challenge(id, {"deck": "kaiba", "mode": mode, "fl": false, "lp": 8000, "free": true, "char": "kaiba", "field": "domino", "rule": "free"})
 		return
 	challenge(id, {"deck": _auto_deck(), "mode": mode, "fl": false, "lp": 8000})
 

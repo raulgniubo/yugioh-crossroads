@@ -113,6 +113,15 @@ func _ready() -> void:
 	if near:
 		_groups_b.visible = false
 	_refresh(true)
+	for a in OS.get_cmdline_user_args():
+		if a == "--vs-test=challenge":      # dev: the Multiplayer setup, as the one who challenges
+			_free_challenge.call_deferred("xroads-near-test")
+		elif a.begins_with("--vs-test=answer"):      # dev: as the one who answers (anime rule with =answer-anime)
+			var cs := CharacterSelect.new()
+			cs.versus = {"peer": "xroads-near-test", "name": "Mako", "answer": true, "fixed": {"char": "kaiba", "deck_name": "Kaiba's deck", "field": "domino",
+				"lp": 4000, "mode": "match", "destiny": false, "rule": "anime" if a.ends_with("anime") else "free", "fl": true}}
+			cs.z_index = 120
+			add_child.call_deferred(cs)
 	modulate.a = 0.0
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.18)
 	back.grab_focus()
@@ -639,7 +648,7 @@ func _person_row(p: Dictionary) -> Control:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", 19)
 	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(TEAL, 0.18), TEAL))
-	b.pressed.connect(func(): _challenge_dialog(id))
+	b.pressed.connect(func(): _free_challenge(id))      # (0.97.8: on computers too, the same setup as Multiplayer)
 	h.add_child(b)
 	_rows[id] = {"dot": dot, "status": st, "bars": bars, "ms": ms, "button": b}
 	_update_row(id, p)
@@ -751,6 +760,27 @@ func _close_modal() -> void:
 	if _modal != null and is_instance_valid(_modal):
 		_modal.queue_free()
 	_modal = null
+
+
+## (0.97.8) Multiplayer: a challenge is set up on the Free Duel screen (your duelist, any deck, the
+## field and the rules); the other person answers on the same screen with their own side.
+func _free_challenge(id: String) -> void:
+	var p := Net.person(id)
+	var cs := CharacterSelect.new()
+	cs.versus = {"peer": id, "name": str(p.get("name", "")), "answer": false}
+	cs.z_index = 50
+	add_child(cs)
+	cs.closed.connect(func(): pass)
+	cs.versus_done.connect(func(pick: Dictionary):
+		var opts := {"deck": str(pick["deck"]), "mode": "match" if bool(pick["match"]) else "single", "fl": bool(pick.get("fl", false)), "lp": int(pick["lp"]),
+			"destiny": bool(pick["destiny"]), "free": true, "char": str(pick["char"]), "field": str(pick["field"]),
+			"rule": str(pick.get("rule", "free")), "anime": str(pick.get("rule", "free")) == "anime"}
+		cs.queue_free()
+		if Net.challenge(id, opts):
+			StartLog.say("multiplayer: challenged %s as %s with %s on %s" % [str(p.get("name", "")), str(pick["char"]), str(pick["deck"]), str(pick["field"])])
+			_waiting(id)
+		else:
+			Router.toast(Loc.t("They could not be reached. Try again in a moment."), 4.0))
 
 
 func _challenge_dialog(id: String) -> void:

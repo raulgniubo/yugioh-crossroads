@@ -81,10 +81,23 @@ func _ready() -> void:
 		Loc.t("Destiny Draw: on") if bool(ch.get("destiny", false)) else Loc.t("Destiny Draw: off"),
 		Loc.t("Their deck: %s") % str(ch.get("deck_name", ""))]
 	var anime := bool(ch.get("anime", false))
+	var free := bool(ch.get("free", false))
 	if anime:
 		lines.append(Loc.t("Anime decks only: you play as a duelist from the shows, with one of their anime decks"))
+	if free:
+		# (0.97.8) Multiplayer's Free Duel: who they play as, and where.
+		var tc := str(ch.get("char", ""))
+		lines = [Loc.t("Free Duel"), mode, Loc.t("%d Life Points") % int(ch.get("lp", 8000)),
+			Loc.t("Destiny Draw: on") if bool(ch.get("destiny", false)) else Loc.t("Destiny Draw: off"),
+			Loc.t("They play as %s, with %s") % [Loc.t("their own duelist") if tc in ["", "player"] else str(Characters.get_char(tc).get("name", tc)), str(ch.get("deck_name", ""))],
+			Loc.t({"free": "Any duelist, any deck", "own": "Own duelist and decks", "anime": "Anime decks only"}.get(str(ch.get("rule", "free")), "Any duelist, any deck")),
+			Loc.t("Forbidden/Limited list: on") if bool(ch.get("fl", false)) else Loc.t("Forbidden/Limited list: off"),
+			Loc.t("Field: %s") % (Loc.t("Their era's arena") if str(ch.get("field", "auto")) == "auto" else Loc.t(str(FieldThemes.THEMES.get(str(ch.get("field", "")), {}).get("name", ch.get("field", "")))))]
 	for l in lines:
 		v.add_child(UITheme.label("•  " + str(l), 19, UITheme.TEXT))
+	if free:
+		_free_answer(v, ch)
+		return
 	var fl := UITheme.label("•  " + (Loc.t("Forbidden/Limited list: on") if bool(ch.get("fl", true)) else Loc.t("Forbidden/Limited list: OFF (any card, 3 copies)")), 19,
 			UITheme.TEXT if bool(ch.get("fl", true)) else UITheme.GOLD, null if bool(ch.get("fl", true)) else UITheme.semi_font())
 	v.add_child(fl)
@@ -161,3 +174,43 @@ func _close() -> void:
 	var tw := create_tween()
 	tw.tween_property(get_child(0), "modulate:a", 0.0, 0.15)
 	tw.tween_callback(queue_free)
+
+
+## (0.97.8) A Multiplayer challenge: Choose your side opens the Free Duel screen to pick your duelist
+## and your deck (the field and the rules are theirs), and ACCEPT! there says yes.
+func _free_answer(v: VBoxContainer, ch: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	var ok := Button.new()
+	ok.text = "Choose my duelist and deck"
+	ok.custom_minimum_size = Vector2(0, 58)
+	ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok.add_theme_font_size_override("font_size", 20)
+	ok.add_theme_stylebox_override("normal", UITheme.button_box(Color(TEAL, 0.25), TEAL))
+	ok.pressed.connect(func():
+		_gone = true
+		var p := Net.person(str(ch.get("from", "")))
+		var cs := CharacterSelect.new()
+		cs.versus = {"peer": str(ch.get("from", "")), "name": str(p.get("name", "")), "answer": true, "fixed": ch}
+		cs.z_index = 120
+		get_tree().root.add_child(cs)
+		cs.closed.connect(func():
+			Net.decline(str(ch["cid"])))
+		cs.versus_done.connect(func(pick: Dictionary):
+			StartLog.say("multiplayer: accepted as %s with %s" % [str(pick["char"]), str(pick["deck"])])
+			Net.accept(str(ch["cid"]), str(pick["deck"]), str(pick["char"]))
+			cs.queue_free())
+		_close())
+	row.add_child(ok)
+	var no := Button.new()
+	no.text = "Decline"
+	no.custom_minimum_size = Vector2(170, 58)
+	no.pressed.connect(func():
+		Net.decline(str(ch["cid"]))
+		_close())
+	row.add_child(no)
+	_left = UITheme.label("", 14, UITheme.TEXT_DIM)
+	v.add_child(_left)
+	Sfx.play("draw", -2.0)
+	ok.grab_focus()
