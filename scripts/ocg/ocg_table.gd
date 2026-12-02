@@ -568,6 +568,8 @@ func _on_field(c) -> bool:
 
 func _ask(m: Dictionary):
 	var t := int(m["t"])
+	if t != 26:
+		_backing = -1      # (0.98.4: taking materials back only goes on while the same pick goes on)
 	var was: bool = s._flow
 	match t:
 		10, 11:
@@ -792,7 +794,7 @@ func _ask_cards(m: Dictionary, tribute := false):
 
 
 var _live := false
-var _backing := false      # (0.98.3) Cancel pressed with materials chosen: they are being taken back
+var _backing := -1      # (0.98.3) Cancel pressed with materials chosen: how many are left to take back (-1: not backing)
 
 func _live_end() -> void:
 	_live = false
@@ -821,12 +823,15 @@ func _ask_unselect(m: Dictionary):
 	var can_cancel := int(m["cancel"]) != 0
 	if cards.is_empty() and chosen.is_empty():
 		return OcgDuel.i32(-1)
-	if _backing:
+	if _backing >= 0 and chosen.size() != _backing:
+		_backing = -1      # (0.98.4: not the pick that was being taken back: it stuck and took back every material after)
+	if _backing >= 0:
 		# (0.98.3) Backing out of a Summon you had started (its materials): the chosen ones go back one
 		# by one, and once none is left the Summon is called off, as long as the rules allow it there.
 		if not chosen.is_empty():
+			_backing = chosen.size() - 1
 			return OcgDuel.pick_one(cards.size() + chosen.size() - 1)
-		_backing = false
+		_backing = -1
 		if can_cancel:
 			_live_end()
 			return OcgDuel.i32(-1)
@@ -861,7 +866,7 @@ func _ask_unselect(m: Dictionary):
 		got = await s.hud.ask_cards(text, cards, {"live": true, "chosen": chosen, "finish": finish,
 				"cancel": Loc.t("Cancel") if ((can_cancel and not finish) or backable) else "", "hidden": _hidden(cards), "labels": labels})
 	if got == null and backable and not (can_cancel and not finish):
-		_backing = true
+		_backing = chosen.size() - 1
 		return OcgDuel.pick_one(cards.size() + chosen.size() - 1)
 	if got == null or (got is String):
 		return OcgDuel.i32(-1) if (finish or can_cancel) else OcgDuel.pick_one(0)
@@ -1739,33 +1744,14 @@ func cancel() -> bool:
 signal _picked(card)
 
 func _pick_on_board(cards: Array, text: String, can_cancel: bool, word := "SELECT"):
-	# (0.98.3) A tap chooses the card and shows it on the left; Confirm sends it (tapping another
-	# changes the choice). Before, the first tap was the answer: on an iPad a card could not be read first.
-	pick = {"cands": cards, "cancel": can_cancel, "many": true, "sig": func(c): _picked.emit(c)}
-	var sel = null
-	var got = null
-	while true:
-		s.board.show_picks(cards, [sel] if sel != null else [], word, "CHOSEN")
-		s.hud.show_prompt(text, true, "Confirm", "Cancel" if can_cancel else "", sel != null)
-		_auto_steps += 1
-		var step := _auto_steps
-		_auto(func():
-			if step != _auto_steps or pick.is_empty():
-				return
-			_picked.emit("ok" if sel != null else (null if (can_cancel and randf() < 0.15) else cards.pick_random())))
+	# (0.98.4: back to a tap being the answer on the table, as Raul asked; the tap still shows the card)
+	pick = {"cands": cards, "cancel": can_cancel, "sig": func(c): _picked.emit(c)}
+	s.board.show_picks(cards, [], word)
+	s.hud.show_prompt(text, false, "", "Cancel" if can_cancel else "")
+	_auto(func(): _picked.emit(null if (can_cancel and randf() < 0.15) else cards.pick_random()))
+	var got = await _picked
+	while got is String:      # (a stray Confirm: there is nothing to confirm here)
 		got = await _picked
-		if got == null:
-			break
-		if got is String:
-			if sel != null:
-				got = sel
-				break
-			Sfx.play("error", -10.0)
-			continue
-		sel = null if got == sel else got
-		if sel != null:
-			s.hud.inspect(sel, _hidden([sel]).has(sel))
-		Sfx.play("card", -10.0, 1.2)
 	pick = {}
 	s.board.clear_picks()
 	s.hud.hide_prompt()

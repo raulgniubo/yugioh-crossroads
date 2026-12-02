@@ -2964,3 +2964,8 @@ Not done: Bluetooth (needs native code on both systems: an Android plugin and Co
 - "Your opponent randomly picks": native/custom/utility.lua overrides Group.RandomSelect: a random pick among the OTHER player's cards becomes a Select for the picker with hint 0x7fff0001 (OcgTable.BLIND_PICK): shown face down, shuffled; the CPU answers at random (`_blind_cpu`). Own-card random picks stay the engine's. (Power Tool Dragon.)
 - Pause screen: kept last among the HUD's children so it also gets the clicks (a question that came up behind it took them).
 - Free Duel: era keys (Q/E, shoulders) ignored for the first second (it opened on Duel Monsters on the iPad); logged.
+
+## 0.98.4 (blocker fix)
+- `_backing` is now a count (-1 off): it stops on any other question (`_ask` with t != 26) or when the chosen count is not the expected one. In 0.98.3 it stuck on after a Cancel and took back every material chosen later (Synchro impossible).
+- Single table picks answer on the tap again (Raul: that part was fine); the tap still shows the card. Only the Cancel while choosing materials stays.
+- Extra Deck / pile lists: the card reader is moved last among the HUD's children and catches touches while a list is open (scrolling its text closed the list on the iPad).

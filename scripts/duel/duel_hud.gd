@@ -421,6 +421,8 @@ func show_piles(p: int) -> void:
 				_pile_z = _inspect_panel.z_index
 				_pile_lifted = true
 			_inspect_panel.z_index = 73
+			move_child(_inspect_panel, -1)      # (0.98.3: drawn over the list AND first to get the touch: scrolling its text closed the list)
+			_inspect_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		var room := vs.x - left - 20.0
 		var k := minf(1.0, minf(room / maxf(panel.size.x, 1.0), (vs.y - 40.0) / maxf(panel.size.y, 1.0)))
 		panel.scale = Vector2(k, k)
@@ -446,6 +448,7 @@ func hide_piles() -> void:
 		_pile_lifted = false
 		if _inspect_panel != null and is_instance_valid(_inspect_panel):
 			_inspect_panel.z_index = _pile_z
+			_inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func set_lp(p: int, lp: int, delta: int) -> void:
@@ -973,6 +976,8 @@ func show_extra(options: Array) -> void:
 		left = _inspect_panel.get_global_rect().end.x + 18.0
 		_inspect_z = _inspect_panel.z_index
 		_inspect_panel.z_index = 73
+		move_child(_inspect_panel, -1)      # (0.98.3: drawn over the list AND first to get the touch: scrolling its text closed the list)
+		_inspect_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var room := vs.x - left - 20.0
 	# should it still not fit (a small window), it is made smaller as a whole, never cut off
 	var k := minf(1.0, minf(room / maxf(panel.size.x, 1.0), (vs.y - 40.0) / maxf(panel.size.y, 1.0)))
@@ -1011,6 +1016,7 @@ func hide_extra() -> void:
 		_extra_panel = null
 		if _inspect_panel != null and is_instance_valid(_inspect_panel):
 			_inspect_panel.z_index = _inspect_z
+			_inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 ## A sweeping band across the screen for phase changes.
