@@ -159,7 +159,7 @@ func _refresh_tag() -> void:
 	for mode in _mode_segs:
 		var b: Button = _mode_segs[mode]
 		var on: bool = mode == now
-		var col := Color("5cf08a") if mode != "" else UITheme.ACCENT
+		var col := Color("ffc23a")      # (0.99.0: gold for whichever is on, like the rest of the gold marks)
 		for st in ["normal", "hover", "pressed", "focus"]:
 			var sb := UITheme.button_box(col if on else (Color(1, 1, 1, 0.08) if st == "hover" else Color(0, 0, 0, 0)), Color(0, 0, 0, 0), 20)
 			b.add_theme_stylebox_override(st, sb)
@@ -501,11 +501,15 @@ func _process(delta: float) -> void:
 
 
 ## Two tinted halves split by a slash, in each duelist's color.
+const WARM := Color("ff8a3a")
+const COOL := Color("2f86ff")
+
 func _draw_backdrop() -> void:
 	var o := _root.position if _root else Vector2.ZERO
 	var teams := _teams()
-	var a: Color = Portraits.info(_seat_key(str(teams[0][teams[0].size() - 1]))).get("color", UITheme.ACCENT)
-	var b: Color = Portraits.info(_seat_key(str(teams[1][0]))).get("color", UITheme.DANGER)
+	# (0.99.0) Your side in warm evening light, theirs in cold blue, the world showing through both.
+	var a: Color = WARM
+	var b: Color = COOL
 	var mid := o.x + W / 2.0
 	var top := o.y + STAGE_TOP - 4.0
 	var bot := o.y + STAGE_TOP + SEAT_H
@@ -513,24 +517,28 @@ func _draw_backdrop() -> void:
 	# The stage: two halves washed in each team's color, split by a slash of light.
 	var lp := PackedVector2Array([Vector2(0, top), Vector2(mid + 80, top), Vector2(mid - 80, bot), Vector2(0, bot)])
 	var rp := PackedVector2Array([Vector2(mid + 80, top), Vector2(right, top), Vector2(right, bot), Vector2(mid - 80, bot)])
-	_backdrop.draw_polygon(lp, PackedColorArray([Color(a.darkened(0.6), 0.42), Color(a.darkened(0.25), 0.5), Color(a.darkened(0.7), 0.62), Color(a.darkened(0.8), 0.6)]))
-	_backdrop.draw_polygon(rp, PackedColorArray([Color(b.darkened(0.25), 0.5), Color(b.darkened(0.6), 0.42), Color(b.darkened(0.8), 0.6), Color(b.darkened(0.7), 0.62)]))
+	_backdrop.draw_polygon(lp, PackedColorArray([Color(a.darkened(0.55), 0.34), Color(a.darkened(0.3), 0.3), Color(a.darkened(0.75), 0.55), Color(a.darkened(0.85), 0.6)]))
+	_backdrop.draw_polygon(rp, PackedColorArray([Color(b.darkened(0.3), 0.3), Color(b.darkened(0.55), 0.34), Color(b.darkened(0.85), 0.6), Color(b.darkened(0.75), 0.55)]))
 	_backdrop.draw_line(Vector2(0, top), Vector2(right, top), Color(1, 1, 1, 0.12), 1.5)
 	_backdrop.draw_line(Vector2(0, bot), Vector2(right, bot), Color(1, 1, 1, 0.12), 1.5)
-	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color(1, 1, 1, 0.85), 3.0, true)
+	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color("e0b85a", 0.35), 12.0, true)
+	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color("ffd47a"), 3.0, true)
 	# A lit disc under each duelist's feet; the seat being chosen glows brightest.
 	for side in _slots:
 		var pb: Control = _slots[side]["button"]
 		if not pb.visible:
 			continue
-		var col: Color = Portraits.info(_seat_key(side)).get("color", UITheme.ACCENT)
+		var col: Color = Color("ffb347") if side in teams[0] else Color("43d9ff")
 		var c := o + pb.position + Vector2(pb.size.x / 2.0, FLOOR_Y + 2.0)
 		var rx := minf(pb.size.x * 0.36, 170.0)
 		var on: bool = side == _picking
 		_backdrop.draw_set_transform(c, 0.0, Vector2(1.0, 0.2))
-		_backdrop.draw_circle(Vector2.ZERO, rx * 1.15, Color(col, 0.16))
-		_backdrop.draw_circle(Vector2.ZERO, rx, Color(col.darkened(0.3), 0.5 if on else 0.34))
-		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col.lightened(0.35), 1.0 if on else 0.55), 8.0 if on else 5.0, true)
+		_backdrop.draw_circle(Vector2.ZERO, rx * 1.3, Color(col, 0.1))
+		_backdrop.draw_circle(Vector2.ZERO, rx * 1.12, Color(col, 0.14))
+		_backdrop.draw_circle(Vector2.ZERO, rx, Color(col.darkened(0.45), 0.55 if on else 0.42))
+		_backdrop.draw_arc(Vector2.ZERO, rx * 0.8, 0.0, TAU, 64, Color(col, 0.35), 3.0, true)
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col, 0.35), 18.0, true)
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col.lightened(0.45), 1.0 if on else 0.8), 6.0 if on else 4.0, true)
 		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -710,8 +718,8 @@ func _teams() -> Array:
 	if not _tag_on():
 		return [["me"], ["opp"]]
 	if _net_tag_mode == "coop":
-		return [["opp", "me"], ["mate", "opp2"]]
-	return [["mate", "me"], ["opp", "opp2"]]
+		return [["me", "opp"], ["mate", "opp2"]]
+	return [["me", "mate"], ["opp", "opp2"]]
 
 
 func _seat_rect(side: String) -> Rect2:
@@ -924,7 +932,7 @@ func _refresh_slots() -> void:
 			if rec[0] + rec[1] > 0:
 				rec_bits.append(Loc.t("%d W  %d L") % [rec[0], rec[1]])
 			if rec[0] < 3 and not Collection.decks_owned.has(str(info.get("deck", ""))):
-				rec_bits.append(Loc.t("unlocks in %d wins") % (3 - rec[0]))
+				rec_bits.append(Loc.t("Win %d more for their Deck") % (3 - rec[0]))
 			var held: Array = Collection.medals(key)
 			var mtext := ""
 			for i in 3:
@@ -946,13 +954,15 @@ func _refresh_slots() -> void:
 		_card_pic(sl["ace"], ace)
 		var active: bool = side == _picking
 		(sl["glow"] as TextureRect).modulate = Color(col.lightened(0.1), 0.95 if active else 0.6)
-		var tsb := UITheme.button_box(col if active else Color(1, 1, 1, 0.88), Color(0, 0, 0, 0), 8)
+		var rival: bool = side in _teams()[1]
+		var tag_col: Color = Color("43d9ff") if rival else (Color("ffc23a") if active else Color(0.9, 0.92, 0.96))
+		var tsb := UITheme.button_box(tag_col, Color(0, 0, 0, 0), 8)
 		tsb.content_margin_left = 12
 		tsb.content_margin_right = 12
 		tsb.content_margin_top = 2
 		tsb.content_margin_bottom = 2
 		(sl["tag_bg"] as PanelContainer).add_theme_stylebox_override("panel", tsb)
-		var tcol: Color = (Comic.INK if col.get_luminance() > 0.45 else Color.WHITE) if active else Color(0.02, 0.04, 0.08)
+		var tcol: Color = Color(0.02, 0.04, 0.08)
 		(sl["tag"] as Label).add_theme_color_override("font_color", tcol)
 		(sl["tag_icon"] as TextureRect).modulate = tcol
 		(sl["tag"] as Label).text = _seat_word(side)
@@ -1073,7 +1083,7 @@ func _refresh_picker() -> void:
 		var on2: bool = side == _picking and pb.visible
 		# The seat being chosen is lit, a ribbon over it says so; the others are a shade darker.
 		pb.create_tween().tween_property(pb, "modulate", Color.WHITE if on2 or side == _picking else Color(0.8, 0.82, 0.9), 0.18)
-		var col2: Color = Portraits.info(_seat_key(side)).get("color", UITheme.ACCENT)
+		var col2: Color = Color("43d9ff") if side in _teams()[1] else Color("ffc23a")      # (0.99.0: the team's light, not the duelist's own color)
 		var rb: PanelContainer = sl["ribbon"]
 		rb.visible = on2
 		var rsb := StyleBoxFlat.new()
@@ -1933,14 +1943,14 @@ func _build_setup() -> void:
 	row.add_child(_rules_chip)
 	# The field: its picture (they are good to look at), its name on it; a tap opens them all.
 	_field_chip = Button.new()
-	_field_chip.custom_minimum_size = Vector2(250, 72)
+	_field_chip.custom_minimum_size = Vector2(290, 76)
 	_field_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_field_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_field_chip.tooltip_text = Loc.t("Choose the field")
 	for st in ["normal", "pressed"]:
-		_field_chip.add_theme_stylebox_override(st, UITheme.button_box(Color(0.03, 0.05, 0.1, 0.9), Color(1, 1, 1, 0.28), 12))
+		_field_chip.add_theme_stylebox_override(st, _bar_box(false))
 	for st in ["hover", "focus"]:
-		_field_chip.add_theme_stylebox_override(st, UITheme.button_box(Color(0.03, 0.05, 0.1, 0.9), UITheme.ACCENT, 12))
+		_field_chip.add_theme_stylebox_override(st, _bar_box(true))
 	_field_chip.pressed.connect(func(): _open_pop("field", Loc.t("FIELD")))
 	var fmask := Panel.new()
 	var fmsb := StyleBoxFlat.new()
@@ -1950,7 +1960,7 @@ func _build_setup() -> void:
 	fmask.add_theme_stylebox_override("panel", fmsb)
 	fmask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 	fmask.position = Vector2(2, 2)
-	fmask.size = Vector2(246, 68)
+	fmask.size = Vector2(286, 72)
 	fmask.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_field_chip.add_child(fmask)
 	var fpic := TextureRect.new()
@@ -1974,11 +1984,11 @@ func _build_setup() -> void:
 	fshade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fmask.add_child(fshade)
 	var fic := UIIcons.rect("arena", 16.0, Color.WHITE)
-	fic.position = Vector2(12, 47)
+	fic.position = Vector2(12, 51)
 	_field_chip.add_child(fic)
 	var fname := UITheme.label("", 15, Color.WHITE, UITheme.semi_font())
-	fname.position = Vector2(34, 44)
-	fname.size = Vector2(184, 22)
+	fname.position = Vector2(34, 48)
+	fname.size = Vector2(220, 22)
 	fname.clip_text = true
 	fname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	fname.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -1986,7 +1996,7 @@ func _build_setup() -> void:
 	fname.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_field_chip.add_child(fname)
 	var far := UITheme.label("▾", 18, Color.WHITE)
-	far.position = Vector2(226, 42)
+	far.position = Vector2(264, 46)
 	far.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	far.add_theme_constant_override("outline_size", 5)
 	far.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2102,13 +2112,14 @@ func _build_setup() -> void:
 	rnd.icon = UIIcons.tex("dice", 36)
 	rnd.add_theme_constant_override("icon_max_width", 18)
 	rnd.add_theme_constant_override("h_separation", 8)
-	rnd.custom_minimum_size = Vector2(150, 44)
+	rnd.custom_minimum_size = Vector2(190, 54)
 	rnd.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rnd.add_theme_font_size_override("font_size", 18)
-	rnd.add_theme_font_size_override("font_size", 16)
-	rnd.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.72), Color(1, 1, 1, 0.16), 22))
+	rnd.add_theme_font_size_override("font_size", 19)
+	rnd.add_theme_constant_override("icon_max_width", 24)
+	rnd.add_theme_stylebox_override("normal", _bar_box(false))
 	for st in ["hover", "focus", "pressed"]:
-		rnd.add_theme_stylebox_override(st, UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 22))
+		rnd.add_theme_stylebox_override(st, _bar_box(true))
 	rnd.pressed.connect(_random_opponent)
 	_rnd_btn = rnd
 	row.add_child(rnd)
@@ -2117,7 +2128,7 @@ func _build_setup() -> void:
 	_go.icon = UIIcons.tex("duel", 72)
 	_go.add_theme_constant_override("icon_max_width", 38)
 	_go.add_theme_constant_override("h_separation", 12)
-	_go.custom_minimum_size = Vector2(320, 66)
+	_go.custom_minimum_size = Vector2(360, 76)
 	_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_go.add_theme_font_size_override("font_size", 50)
 	_go.add_theme_font_override("font", Comic.shout_font())
@@ -2310,30 +2321,37 @@ func _paint_chips() -> void:
 		((_dif_card as Button).get_meta("line") as Label).text = Loc.t(Settings.LEVEL_NAMES[maxi(1, _difficulty) - 1])
 
 
+## The bottom bar's boxes: dark, a little rounded, a warm edge that lights up gold.
+func _bar_box(lit: bool) -> StyleBoxFlat:
+	var sb := UITheme.button_box(Color(0.04, 0.06, 0.12, 0.86) if not lit else Color(0.08, 0.1, 0.2, 0.95), Color("e0b85a", 0.42) if not lit else Color("ffc23a"), 12)
+	sb.set_border_width_all(2)
+	return sb
+
+
 ## A chip of the bottom bar: a small heading over a line, and ▾ (it opens a panel).
 func _bar_chip(head: String, _w: float, act: Callable, icon := "") -> Button:
 	# (0.99.0 revamp: a slim pill, "Difficulty  Normal ▾", as wide as what it says)
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(120, 44)
+	b.custom_minimum_size = Vector2(120, 54)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.72), Color(1, 1, 1, 0.16), 22))
+	b.add_theme_stylebox_override("normal", _bar_box(false))
 	for st in ["hover", "focus", "pressed"]:
-		b.add_theme_stylebox_override(st, UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 22))
+		b.add_theme_stylebox_override(st, _bar_box(true))
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.position = Vector2(18, 0)
 	b.add_child(hb)
 	if icon != "":
-		var ic := UIIcons.rect(icon, 18.0, UITheme.ACCENT)
+		var ic := UIIcons.rect(icon, 22.0, Color("ffc23a"))
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hb.add_child(ic)
-	var hl := UITheme.label(Loc.t(head).capitalize() if Loc.t(head) == Loc.t(head).to_upper() else Loc.t(head), 15, UITheme.TEXT_DIM, UITheme.semi_font())
+	var hl := UITheme.label(Loc.t(head).capitalize() if Loc.t(head) == Loc.t(head).to_upper() else Loc.t(head), 17, UITheme.TEXT_DIM, UITheme.semi_font())
 	hl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(hl)
-	var ll := UITheme.label("", 17, Color.WHITE, UITheme.semi_font())
+	var ll := UITheme.label("", 19, Color.WHITE, UITheme.semi_font())
 	ll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(ll)
@@ -2342,7 +2360,7 @@ func _bar_chip(head: String, _w: float, act: Callable, icon := "") -> Button:
 	ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(ar)
 	hb.resized.connect(func():
-		hb.size.y = 44
+		hb.size.y = 54
 		b.custom_minimum_size.x = hb.size.x + 36)
 	b.set_meta("line", ll)
 	b.pressed.connect(act)

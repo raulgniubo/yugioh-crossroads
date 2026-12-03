@@ -47,6 +47,7 @@ var _light: OmniLight3D
 var _mat: ShaderMaterial
 var _glitch := 0.0
 var _glitch_in := 5.0
+var tears := true                # false beside your duelist: there the tear read as a glitch, not a story beat
 var _hop := 0.0
 var _spin := 0.0
 var _speed := 0.0
@@ -575,7 +576,8 @@ func _process(delta: float) -> void:
 		if Vector2(to.x, to.z).length() > 0.25 and fly < 0.25:
 			rotation.y = lerp_angle(rotation.y, atan2(to.x, to.z), clampf(delta * 5.0, 0.0, 1.0))
 	# The tear.
-	_glitch_in -= delta
+	if tears:
+		_glitch_in -= delta
 	if _glitch_in < 0.0:
 		_glitch_in = randf_range(6.0, 16.0)
 		_glitch = 0.14
@@ -696,6 +698,7 @@ static func floating(host: Node, px := 300) -> Array:
 	l.size = 1.0
 	l.rotation.y = 0.35
 	l.picture = true      # (beside your duelist too: a blank card kept crossing her face)
+	l.tears = false
 	vp.add_child(l)
 	var cam := Camera3D.new()
 	cam.fov = 30.0

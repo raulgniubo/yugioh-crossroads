@@ -613,37 +613,59 @@ func _build_phase() -> void:
 	_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pill.draw.connect(_draw_pill)
 	box.add_child(_pill)
+	# (0.99.0) The buttons and the switch share one card under the pill: tighter, and one thing to read.
+	_phase_card = PanelContainer.new()
+	var csb := UITheme.panel_box(Color(0.035, 0.055, 0.12, 0.88), 16, Color(1, 1, 1, 0.14))
+	csb.set_border_width_all(2)
+	csb.content_margin_left = 14
+	csb.content_margin_right = 14
+	csb.content_margin_top = 14
+	csb.content_margin_bottom = 10
+	_phase_card.add_theme_stylebox_override("panel", csb)
+	box.add_child(_phase_card)
+	_phase_vb = VBoxContainer.new()
+	_phase_vb.add_theme_constant_override("separation", 10)
+	_phase_card.add_child(_phase_vb)
 	_btn_battle = Button.new()
 	_btn_battle.text = "Battle Phase"
-	_btn_battle.custom_minimum_size = Vector2(336, 58)
+	_btn_battle.custom_minimum_size = Vector2(0, 52)
 	UITheme.paint_button(_btn_battle, UITheme.ACCENT)
 	_btn_battle.pressed.connect(func(): phase_button.emit("battle"))
-	box.add_child(_btn_battle)
+	_btn_battle.icon = UIIcons.tex("swords", 52)
+	_btn_battle.expand_icon = false
+	_btn_battle.add_theme_constant_override("icon_max_width", 26)
+	_btn_battle.add_theme_constant_override("h_separation", 12)
+	_phase_vb.add_child(_btn_battle)
 	_btn_end = Button.new()
 	_btn_end.text = "End Turn"
-	_btn_end.custom_minimum_size = Vector2(336, 58)
+	_btn_end.custom_minimum_size = Vector2(0, 52)
 	_btn_end.pressed.connect(func(): phase_button.emit("end"))
-	box.add_child(_btn_end)
+	_btn_end.icon = UIIcons.tex("turn_end", 52)
+	_btn_end.add_theme_constant_override("icon_max_width", 26)
+	_btn_end.add_theme_constant_override("h_separation", 12)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		_btn_end.add_theme_color_override(k, Color("e0b85a"))
+	_phase_vb.add_child(_btn_end)
 	_btn_extra = Button.new()
 	_btn_extra.text = "Extra Deck"
-	_btn_extra.custom_minimum_size = Vector2(336, 50)
+	_btn_extra.custom_minimum_size = Vector2(0, 46)
 	_btn_extra.add_theme_color_override("font_color", Color("ffd23a"))
 	_btn_extra.pressed.connect(func(): extra_pressed.emit())
 	_btn_extra.visible = false
-	box.add_child(_btn_extra)
+	_phase_vb.add_child(_btn_extra)
 	# Each phase of either turn is a chance to use Set cards and Quick-Play Spells. This switches
 	# those reminders off for players who only want to be asked about attacks, summons and chains.
+	var ask_bg := VBoxContainer.new()
+	ask_bg.add_theme_constant_override("separation", 6)
+	var sep := ColorRect.new()
+	sep.color = Color(1, 1, 1, 0.12)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ask_bg.add_child(sep)
 	var ask_row := HBoxContainer.new()
 	ask_row.add_theme_constant_override("separation", 6)
-	var ask_bg := PanelContainer.new()
-	var asb := Comic.box(Color(0.035, 0.055, 0.12, 0.8), 10, 0.0, 0, 0)
-	asb.content_margin_left = 14
-	asb.content_margin_right = 8
-	asb.content_margin_top = 4
-	asb.content_margin_bottom = 4
-	ask_bg.add_theme_stylebox_override("panel", asb)
 	ask_bg.add_child(ask_row)
-	box.add_child(ask_bg)
+	_phase_vb.add_child(ask_bg)
 	_ask_bg = ask_bg
 	var ask := CheckButton.new()
 	ask.text = "Ask me at every chance"
@@ -663,7 +685,7 @@ func _build_phase() -> void:
 	info.custom_minimum_size = Vector2(34, 34)
 	info.add_theme_font_size_override("font_size", 18)
 	for st in [["normal", 0.12], ["hover", 0.3], ["pressed", 0.3], ["focus", 0.12]]:
-		var isb := UITheme.button_box(Color(UITheme.ACCENT, float(st[1])), Color(UITheme.ACCENT, 0.7), 17)
+		var isb := UITheme.button_box(Color(UITheme.ACCENT, float(st[1])), Color(UITheme.ACCENT, 0.7), 9)
 		isb.set_content_margin_all(2)
 		info.add_theme_stylebox_override(str(st[0]), isb)
 	info.add_theme_color_override("font_color", UITheme.ACCENT)
@@ -694,6 +716,8 @@ func _build_phase() -> void:
 
 
 var _pill: Control
+var _phase_card: PanelContainer
+var _phase_vb: VBoxContainer
 var _pill_phase := 0
 var _pill_mine := true
 var pill_who := ""
@@ -729,9 +753,10 @@ func _draw_pill() -> void:
 	var head := Loc.t("TURN %d") % _pill_turn
 	var f := Comic.chunky_font()
 	var sf := Comic.button_font()
-	var hw := sf.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-	c.draw_string(sf, Vector2(40, 36), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UITheme.ACCENT)
-	c.draw_string(sf, Vector2(40 + hw + 12, 36), "·  " + who, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.8))
+	# (0.99.0) Whose turn is the bright part; the number is quieter.
+	c.draw_string(sf, Vector2(40, 36), head + "  ·  ", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.72))
+	var dw := sf.get_string_size(head + "  ·  ", HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	c.draw_string(sf, Vector2(40 + dw, 36), who, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, UITheme.ACCENT if _pill_mine else Color("ff8a9a"))
 	var nm: String = Loc.t(PHASE_NAMES[_pill_phase]).to_upper()
 	var size := 40
 	while size > 22 and f.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > 226.0:
@@ -825,8 +850,8 @@ func enable_turbo() -> void:
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chips.add_child(chip)
 		_speed_chips.append(chip)
-	_phase_box.add_child(_btn_speed)
-	_phase_box.move_child(_btn_speed, 4)
+	_phase_vb.add_child(_btn_speed)
+	_phase_vb.move_child(_btn_speed, 2)
 
 
 func set_speed(p: int, value: int, delta := 0) -> void:
@@ -1279,7 +1304,8 @@ func vs_intro(left: Dictionary, right: Dictionary) -> void:
 
 # ------------------------------------------------------------------ inspector
 
-var _inspect_chips: HFlowContainer
+var _inspect_chips: VBoxContainer
+var _inspect_tab: Label
 var _inspect_note: Label
 var _inspect_atk: Label
 var _inspect_def: Label
@@ -1287,55 +1313,116 @@ var _inspect_stat_row: HBoxContainer
 
 
 func _build_inspector() -> void:
+	# (0.99.0) Raul's layout: the card on the left with what it is stacked beside it, ATK and DEF in
+	# one bar, then its text under an EFFECT tab, left-aligned and brighter so it reads easily.
 	_inspect_panel = PanelContainer.new()
-	_inspect_panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.042, 0.0676, 0.145, 0.92), 20, Color(UITheme.ACCENT, 0.25)))
+	var psb := UITheme.panel_box(Color(0.035, 0.055, 0.12, 0.94), 18, Color("e0b85a", 0.55))
+	psb.set_border_width_all(2)
+	psb.corner_detail = 1      # (cut corners, like the duel plates)
+	psb.content_margin_left = 16
+	psb.content_margin_right = 16
+	psb.content_margin_top = 14
+	psb.content_margin_bottom = 14
+	_inspect_panel.add_theme_stylebox_override("panel", psb)
 	_inspect_panel.anchor_top = 0.5
 	_inspect_panel.anchor_bottom = 0.5
 	_inspect_panel.offset_left = 30
-	_inspect_panel.offset_right = 390
-	_inspect_panel.offset_top = -420
-	# (0.63.1: it ends above your duelist's head now that the corner shows them live and taller)
-	_inspect_panel.offset_bottom = 208
+	_inspect_panel.offset_right = 420
+	_inspect_panel.offset_top = -395      # (under the three lines of the duel log, top left)
+	# (0.63.1: it ends above your duelist's head now that the corner shows them live and taller;
+	# 0.99.0: the open corners stand taller still, so it ends higher, well clear of their heads)
+	_inspect_panel.offset_bottom = 155
 	_inspect_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_inspect_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 10)
 	_inspect_panel.add_child(v)
-	# The card's name rides a slanted bar in the color of its frame.
+	# The name: a slanted badge in the color of the card's frame, then the name, over a gold line.
+	var head := PanelContainer.new()
+	var hsb := StyleBoxFlat.new()
+	hsb.bg_color = Color(0.07, 0.1, 0.2, 0.9)
+	hsb.border_color = Color("e0b85a", 0.85)
+	hsb.border_width_bottom = 2
+	hsb.border_width_right = 2
+	hsb.set_corner_radius_all(10)
+	hsb.corner_radius_top_left = 0
+	hsb.corner_radius_bottom_left = 0
+	hsb.corner_detail = 1
+	hsb.content_margin_left = 6
+	hsb.content_margin_right = 10
+	hsb.content_margin_top = 4
+	hsb.content_margin_bottom = 4
+	head.add_theme_stylebox_override("panel", hsb)
+	v.add_child(head)
+	var hr := HBoxContainer.new()
+	hr.add_theme_constant_override("separation", 12)
+	head.add_child(hr)
 	_inspect_head = PanelContainer.new()
 	_inspect_head.add_theme_stylebox_override("panel", _head_box(Comic.BLUE))
-	v.add_child(_inspect_head)
-	_inspect_name = Comic.label("", 25, Color.WHITE, 7)
+	_inspect_head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hr.add_child(_inspect_head)
+	_inspect_head.add_child(UIIcons.rect("cards", 24))
+	_inspect_name = Comic.label("", 27, Color.WHITE, 4)
 	_inspect_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_inspect_name.custom_minimum_size = Vector2(290, 0)
-	_inspect_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_inspect_head.add_child(_inspect_name)
+	_inspect_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect_name.custom_minimum_size = Vector2(250, 0)
+	_inspect_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hr.add_child(_inspect_name)
+	# The card, and beside it what it is.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	v.add_child(top)
 	_inspect_tex = TextureRect.new()
-	_inspect_tex.custom_minimum_size = Vector2(320, 250)
+	_inspect_tex.custom_minimum_size = Vector2(176, 256)
 	_inspect_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_inspect_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	v.add_child(_inspect_tex)
-	_inspect_chips = HFlowContainer.new()
-	_inspect_chips.add_theme_constant_override("h_separation", 6)
-	_inspect_chips.add_theme_constant_override("v_separation", 6)
-	_inspect_chips.alignment = FlowContainer.ALIGNMENT_CENTER
-	v.add_child(_inspect_chips)
-	_inspect_stat_row = HBoxContainer.new()
-	_inspect_stat_row.add_theme_constant_override("separation", 10)
-	_inspect_stat_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(_inspect_stat_row)
-	_inspect_atk = _stat_box("ATK", Color("ff6b6b"))
-	_inspect_def = _stat_box("DEF", Color("6bc8ff"))
+	top.add_child(_inspect_tex)
+	_inspect_chips = VBoxContainer.new()
+	_inspect_chips.add_theme_constant_override("separation", 10)
+	_inspect_chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect_chips.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_inspect_chips.alignment = BoxContainer.ALIGNMENT_BEGIN      # (from the top, level with the card)
+	top.add_child(_inspect_chips)
+	# ATK / DEF in one bar: a red-edged half and a blue-edged half.
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	v.add_child(bar)
+	_inspect_stat_row = bar
+	_inspect_stat_row.set_meta("bar", bar)
+	_inspect_atk = _stat_box("ATK", Color("ff6b6b"), true)
+	_inspect_def = _stat_box("DEF", Color("6bc8ff"), false)
 	_inspect_stats = UITheme.label("", 1, Color.TRANSPARENT)
 	_inspect_stats.visible = false
 	v.add_child(_inspect_stats)      # (it was never put anywhere: one stray label left behind by every duel)
+	# EFFECT: a gold tab and a line.
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 10)
+	v.add_child(tab_row)
+	_inspect_tab = Comic.label("", 19, Color("1a1408"), 0)
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color("e0b85a")
+	tsb.skew = Vector2(-0.25, 0)
+	tsb.set_corner_radius_all(3)
+	tsb.content_margin_left = 16
+	tsb.content_margin_right = 18
+	tsb.content_margin_top = 1
+	tsb.content_margin_bottom = 1
+	_inspect_tab.add_theme_stylebox_override("normal", tsb)
+	tab_row.add_child(_inspect_tab)
+	var line := ColorRect.new()
+	line.color = Color("e0b85a", 0.6)
+	line.custom_minimum_size = Vector2(0, 2)
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tab_row.add_child(line)
 	# The panel keeps its size whatever the card says (it used to grow over your duelist, and
 	# still cut long texts off). The text has the room that is left and scrolls: the mouse
 	# wheel, wherever the pointer is.
 	_inspect_scroll = ScrollContainer.new()
 	_inspect_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_inspect_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_inspect_scroll.custom_minimum_size = Vector2(320, 132)
+	_inspect_scroll.custom_minimum_size = Vector2(340, 80)
 	_inspect_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	v.add_child(_inspect_scroll)
 	var tv := VBoxContainer.new()
@@ -1343,23 +1430,25 @@ func _build_inspector() -> void:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_inspect_scroll.add_child(tv)
-	_inspect_text = UITheme.label("", 15, UITheme.TEXT_DIM)
+	_inspect_text = UITheme.label("", 18, Color.WHITE)
 	_inspect_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_inspect_text.custom_minimum_size = Vector2(304, 0)
-	_inspect_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_inspect_text.custom_minimum_size = Vector2(330, 0)
+	_inspect_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspect_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_inspect_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(_inspect_text)
 	# (what is under an Xyz Monster, Lumen's bonds)
-	_inspect_note = UITheme.label("", 15, Color("ffcf6b"), UITheme.semi_font())
+	_inspect_note = UITheme.label("", 16, Color("ffcf6b"), UITheme.semi_font())
 	_inspect_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_inspect_note.custom_minimum_size = Vector2(304, 0)
-	_inspect_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_inspect_note.custom_minimum_size = Vector2(330, 0)
+	_inspect_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_inspect_note.visible = false
 	_inspect_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(_inspect_note)
 	_inspect_more = UITheme.label("", 13, Color(UITheme.ACCENT, 0.9), UITheme.semi_font())
 	_inspect_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_inspect_more.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_inspect_more.visible = false      # (0.99.0: the scroll bar beside the text says it now, and the room goes to the text)
 	v.add_child(_inspect_more)
 	_inspect_panel.modulate.a = 0.0
 
@@ -1401,35 +1490,74 @@ func _head_box(col: Color) -> StyleBoxFlat:
 	return sb
 
 
-func _stat_box(title: String, col: Color) -> Label:
+func _stat_box(title: String, col: Color, left: bool) -> Label:
 	var box := PanelContainer.new()
-	var sb := UITheme.button_box(Color(Comic.INK, 0.7), col, 12)
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Comic.INK, 0.75)
+	sb.border_color = Color(col, 0.85)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	if left:
+		sb.border_width_right = 0
+		sb.corner_radius_top_right = 0
+		sb.corner_radius_bottom_right = 0
+	else:
+		sb.border_width_left = 0
+		sb.corner_radius_top_left = 0
+		sb.corner_radius_bottom_left = 0
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
 	box.add_theme_stylebox_override("panel", sb)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(h)
+	if not left:
+		var slash := UITheme.label("/", 34, Color(1, 1, 1, 0.3), UITheme.title_font())
+		slash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		h.add_child(slash)
 	var t := UITheme.label(title, 18, col, UITheme.semi_font())
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(t)
-	var n := UITheme.label("0", 40, Color.WHITE, UITheme.title_font())
-	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var n := Comic.label("0", 34, Color.WHITE, 3)
+	n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(n)
 	_inspect_stat_row.add_child(box)
 	return n
 
 
-func _chip(text: String, col: Color) -> void:
-	var l := UITheme.label(text, 15, col.lightened(0.45), UITheme.semi_font())
-	var sb := UITheme.button_box(Color(Comic.INK, 0.6), Color(col, 0.9), 10)
+const ATTR_ICONS := {"FIRE": "flame", "WATER": "drop", "WIND": "wind", "EARTH": "rock", "LIGHT": "sun", "DARK": "moon", "DIVINE": "sun"}
+
+## One line of what the card is: an icon and a word, in a rounded outline beside the card.
+func _chip(text: String, col: Color, icon := "spark", lit := false) -> void:
+	var box := PanelContainer.new()
+	var sb := UITheme.button_box(Color(Comic.INK, 0.6), Color(col, 0.95) if lit else Color(1, 1, 1, 0.32), 12)
+	sb.set_border_width_all(3 if lit else 2)
+	if lit:
+		sb.shadow_color = Color(col, 0.45)
+		sb.shadow_size = 8
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
-	sb.content_margin_top = 3
-	sb.content_margin_bottom = 3
-	l.add_theme_stylebox_override("normal", sb)
-	_inspect_chips.add_child(l)
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	box.add_theme_stylebox_override("panel", sb)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	box.add_child(h)
+	var ic := UIIcons.rect(icon, 28, col)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(ic)
+	# One long word (CONTRAEFECTO) gets smaller letters rather than breaking in the middle.
+	var one_word := not (" " in text)
+	var l := Comic.label(text.to_upper(), 19 if (not one_word or text.length() <= 9) else 15, Color.WHITE, 3)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF if one_word else TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(l)
+	_inspect_chips.add_child(box)
 
 
 var _inspect_shown = null
@@ -1464,7 +1592,9 @@ func inspect(inst, hidden := false) -> void:
 		_inspect_tex.texture = Cards.duel_back(int(inst.owner))
 		_inspect_head.add_theme_stylebox_override("panel", _head_box(HEAD_COLORS["hidden"]))
 		_inspect_name.text = "Face-down card"
-		_inspect_stat_row.visible = false
+		_chip(Loc.t("Face-down"), Color("8fb8ff"), "cards")
+		_inspect_tab.text = Loc.t("Effect").to_upper()
+		(_inspect_stat_row.get_meta("bar") as Control).visible = false
 		_inspect_text.text = "You don't know what this is yet."
 		return
 	var d: Dictionary = inst.data
@@ -1479,13 +1609,19 @@ func inspect(inst, hidden := false) -> void:
 		var lv_print := int(d.get("level", 0))
 		var lv_now: int = int(inst.level()) if inst.has_method("level") else lv_print
 		if lv_now != lv_print and lv_now > 0:
-			_chip(Loc.t("%s %d (was %d)") % [Loc.t(lv_word), lv_now, lv_print], Color("7dffa0") if lv_now > lv_print else Color("ff8a8a"))
+			_chip(Loc.t("%s %d (was %d)") % [Loc.t(lv_word), lv_now, lv_print], Color("7dffa0") if lv_now > lv_print else Color("ff8a8a"), "star")
 		else:
-			_chip("%s %d" % [Loc.t(lv_word), lv_print], Color("ffd23a"))
-		_chip(str(d.get("attribute", "")), Cards.ATTRIBUTE_COLORS.get(d.get("attribute", ""), [Color.GRAY, Color.GRAY])[1])
-		_chip(str(d.get("race", "")), UITheme.ACCENT)
-		_chip(frame.capitalize() + (" Tuner" if d.get("tuner", false) else ""), Color("b0b8c8"))
-		_inspect_stat_row.visible = true
+			_chip("%s %d" % [Loc.t(lv_word), lv_print], Color("ffd23a"), "star")
+		var attr := str(d.get("attribute", ""))
+		_chip(Loc.t(attr), Cards.ATTRIBUTE_COLORS.get(attr, [Color.GRAY, Color("d8c8ff")])[1].lightened(0.15), str(ATTR_ICONS.get(attr, "spark")))
+		_chip(Loc.t(str(d.get("race", ""))), Color("b98cff"), "claw")
+		var tuner: bool = d.get("tuner", false)
+		if tuner:
+			_chip(Loc.t("Tuner"), Color("43d9ff"), "signal", true)
+		else:
+			_chip(Loc.t(frame.capitalize()), {"normal": Color("e8c26a"), "effect": Color("ff9a4a"), "fusion": Color("c58cff"), "ritual": Color("6fa8ff"), "synchro": Color("e6ecf5"), "xyz": Color("aab4d8")}.get(frame, Color("b0b8c8")), "layers")
+		_inspect_tab.text = Loc.t("Description").to_upper() if frame == "normal" else Loc.t("Effect").to_upper()
+		(_inspect_stat_row.get_meta("bar") as Control).visible = true
 		_inspect_atk.text = CardData.stat_text(d.get("atk", 0))      # (whole numbers: it showed "3300.0")
 		_inspect_def.text = CardData.stat_text(d.get("def", 0))
 		var txt := str(d.get("desc", ""))
@@ -1512,17 +1648,22 @@ func inspect(inst, hidden := false) -> void:
 			_inspect_note.visible = true
 	else:
 		var is_trap: bool = str(d.get("kind", "")) == "trap"
-		var st_names := {"quick": "Quick-Play Spell", "cont": "Continuous Spell", "field": "Field Spell", "equip": "Equip Spell",
-				"ritual": "Ritual Spell", "ctrap": "Continuous Trap", "counter": "Counter Trap"}
+		# (0.99.0) Two lines, like a monster's: what it is (Spell / Trap), then what kind.
 		var sk := SpellRules.kind(inst)
 		if is_trap and sk == "cont":
 			sk = "ctrap"      # (0.96.4) a Continuous Trap the rules engine plays read "Continuous Spell"
-		_chip(str(st_names.get(sk, "Trap" if is_trap else "Spell")), Color("ff4dd2") if is_trap else Color("2de2a0"))
+		var kinds := {"quick": ["Quick-Play", "bolt"], "cont": ["Continuous", "loop"], "ctrap": ["Continuous", "loop"],
+				"field": ["Field", "arena"], "equip": ["Equip", "swords"], "ritual": ["Ritual", "flame"], "counter": ["Counter", "back"]}
+		var kcol := Color("ff6fd8") if is_trap else Color("2de2a0")
+		_chip(Loc.t("Trap" if is_trap else "Spell"), kcol, "trap" if is_trap else "wand")
+		var sub: Array = kinds.get(sk, ["Normal", "cards"])
+		_chip(Loc.t(str(sub[0])), kcol.lightened(0.35), str(sub[1]))
+		_inspect_tab.text = Loc.t("Effect").to_upper()
 		if speed_need.is_valid() and not is_trap:
 			var need: int = speed_need.call(inst)
 			if need > 0:
-				_chip(Loc.t("Speed Spell  ·  needs %d") % need, Color("ff8a3a"))
-		_inspect_stat_row.visible = false
+				_chip(Loc.t("Speed Spell  ·  needs %d") % need, Color("ff8a3a"), "flame")
+		(_inspect_stat_row.get_meta("bar") as Control).visible = false
 		var body := str(d.get("text", d.get("desc", "")))
 		if body == "":
 			body = str(CardData.EXT.get(int(inst.id), {}).get("desc", ""))
@@ -2106,8 +2247,8 @@ func show_spirit(tex: Texture2D) -> void:
 	_spirit_pic.anchor_right = 0.0
 	_spirit_pic.anchor_top = 1.0
 	_spirit_pic.anchor_bottom = 1.0
-	_spirit_pic.offset_left = DuelistPanel.SIZE.x + 20.0 + (_plates[0] as DuelistPanel).wide      # (a Tag Duel's wider corner: she floats past it)
-	_spirit_pic.offset_right = DuelistPanel.SIZE.x + 240.0 + (_plates[0] as DuelistPanel).wide
+	_spirit_pic.offset_left = DuelistPanel.SIZE.x - 30.0 + (_plates[0] as DuelistPanel).wide      # (a Tag Duel's wider corner: she floats past it)
+	_spirit_pic.offset_right = DuelistPanel.SIZE.x + 190.0 + (_plates[0] as DuelistPanel).wide
 	_spirit_pic.offset_top = -(DuelistPanel.SIZE.y + 40.0)
 	_spirit_pic.offset_bottom = -(DuelistPanel.SIZE.y + 40.0) + 220.0
 	_spirit_pic.pivot_offset = Vector2(110, 110)
@@ -2731,6 +2872,98 @@ func show_actions(at: Vector2, options: Array, above := false) -> void:
 		if c is Button and not c.disabled:
 			c.grab_focus()
 			break
+
+
+## (0.99.0) The phase moves (right-click the table, or hold a finger on it): one dark card with a
+## row per move, its icon, a line between, its name and what happens next. Raul's design.
+## options: [[action_id, label, enabled, icon, what happens next], ...]
+func show_phase_menu(at: Vector2, options: Array) -> void:
+	for c in _menu.get_children():
+		_menu.remove_child(c)
+		c.queue_free()
+	var card := PanelContainer.new()
+	var csb := UITheme.panel_box(Color(0.06, 0.075, 0.11, 0.97), 18, Color(1, 1, 1, 0.22))
+	csb.set_border_width_all(2)
+	csb.set_content_margin_all(10)
+	csb.shadow_color = Color(0, 0, 0, 0.45)
+	csb.shadow_size = 14
+	card.add_theme_stylebox_override("panel", csb)
+	_menu.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	card.add_child(v)
+	var first: Button = null
+	for o in options:
+		var id: String = o[0]
+		var on: bool = o[2]
+		var b := Button.new()
+		b.disabled = not on
+		b.focus_mode = Control.FOCUS_ALL
+		b.custom_minimum_size = Vector2(380, 84)
+		var plain := StyleBoxFlat.new()
+		plain.bg_color = Color(0, 0, 0, 0)
+		plain.set_corner_radius_all(12)
+		var lit := StyleBoxFlat.new()
+		lit.bg_color = Color("2a4a72", 0.55)
+		lit.border_color = Color("6fa8e8", 0.7)
+		lit.set_border_width_all(2)
+		lit.set_corner_radius_all(12)
+		var down := lit.duplicate()
+		down.bg_color = Color("2a4a72", 0.85)
+		for st in [["normal", plain], ["hover", lit], ["focus", lit], ["pressed", down], ["disabled", plain]]:
+			b.add_theme_stylebox_override(str(st[0]), st[1])
+		var row := HBoxContainer.new()
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 18
+		row.offset_right = -18
+		row.add_theme_constant_override("separation", 18)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(row)
+		var ic := UIIcons.rect(str(o[3]) if o.size() > 3 else "spark", 34, Color("e0b85a") if on else Color(1, 1, 1, 0.3))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+		var bar := ColorRect.new()
+		bar.color = Color(1, 1, 1, 0.14)
+		bar.custom_minimum_size = Vector2(2, 46)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(bar)
+		var words := VBoxContainer.new()
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override("separation", 0)
+		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(words)
+		var title := UITheme.label(str(o[1]), 26, Color.WHITE if on else Color(1, 1, 1, 0.42), UITheme.title_font())
+		words.add_child(title)
+		var sub := UITheme.label(str(o[4]) if on and o.size() > 4 else Loc.t("Not possible right now"), 17, Color("8fb8f0") if on else Color(1, 1, 1, 0.38), UITheme.semi_font())
+		words.add_child(sub)
+		b.custom_minimum_size.x = maxf(380.0, maxf(title.get_minimum_size().x, sub.get_minimum_size().x) + 18 + 34 + 18 + 2 + 18 + 18 + 8)
+		b.pressed.connect(func():
+			Sfx.play("click", -6.0, 1.1)
+			hide_actions()
+			action_chosen.emit(id))
+		b.mouse_entered.connect(func():
+			if not b.disabled:
+				Sfx.play("blip", -18.0, 1.3)
+				b.grab_focus())
+		v.add_child(b)
+		if on and first == null:
+			first = b
+	_menu.visible = true
+	_menu.reset_size()
+	var sz := _menu.get_combined_minimum_size()
+	var vs := get_viewport_rect().size
+	_menu.position = Vector2(clampf(at.x + 16.0, 10, vs.x - sz.x - 10), clampf(at.y - sz.y / 2.0, 10, vs.y - sz.y - 10))
+	_menu.pivot_offset = Vector2(0, sz.y / 2.0)
+	_menu.scale = Vector2(0.9, 0.9)
+	_menu.modulate.a = 0.0
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_menu, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_menu, "modulate:a", 1.0, 0.08)
+	Sfx.play("hover", -8.0, 1.3)
+	if first != null:
+		first.grab_focus()
 
 
 func _menu_pop(b: Button, to: float) -> void:
@@ -3498,7 +3731,7 @@ var _opp_row: HBoxContainer
 ## Nobody is playing: the buttons of a live duel make room for the replay's controls.
 func replay_controls(bar: Control) -> void:
 	replay_mode = true
-	for n in [_btn_battle, _btn_end, _ask_bg, _btn_speed]:
+	for n in [_btn_battle, _btn_end, _ask_bg, _btn_speed, _phase_card]:
 		if n != null and is_instance_valid(n):
 			(n as Control).visible = false
 	_phase_box.add_child(bar)
@@ -3615,20 +3848,154 @@ func favorite_toggle(path: String, watch := false) -> Control:
 
 
 func show_pause() -> void:
-	var v := _overlay_panel("PAUSED", "", Color.WHITE)
-	var first := _overlay_button(v, "Resume", "resume")
-	_overlay_button(v, "Settings", "settings")
+	# (0.99.0) Raul's pause: one framed card, PAUSE under a gold "II", a row per choice with its
+	# icon, and the admin moves under their own heading.
+	_clear_overlay()
+	_overlay = Control.new()
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_overlay.z_index = 75   # over the hand cards and every menu: a pause covers the whole table
+	add_child(_overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.02, 0.05, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.add_child(center)
+	var card := PanelContainer.new()
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(0.05, 0.07, 0.12, 0.97)
+	csb.border_color = Color("6f8fc0", 0.55)
+	csb.set_border_width_all(2)
+	csb.border_width_bottom = 3
+	csb.set_corner_radius_all(26)
+	csb.corner_detail = 1      # (cut corners)
+	csb.content_margin_left = 34
+	csb.content_margin_right = 34
+	csb.content_margin_top = 26
+	csb.content_margin_bottom = 30
+	csb.shadow_color = Color(0, 0, 0, 0.5)
+	csb.shadow_size = 24
+	card.add_theme_stylebox_override("panel", csb)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	var head := _pause_heading(v, Loc.t("PAUSED"), 44)
+	head.insert_icon("pause")
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 4)
+	v.add_child(spacer)
+	var first := _pause_row(v, Loc.t("Resume"), "resume", "play", "gold")
+	_pause_row(v, Loc.t("Settings"), "settings", "gear", "")
 	if not replay_mode:
-		_overlay_button(v, "Surrender", "surrender")
+		_pause_row(v, Loc.t("Surrender"), "surrender", "flag", "red")
 	if not replay_mode and not Router.duel_config.get("net", false):
 		# (0.85.0) The opponent did something odd: write down the table so it can be looked at later.
-		_overlay_button(v, "Report this play", "report_play")
+		_pause_row(v, Loc.t("Report this play"), "report_play", "warn", "")
+	_pause_row(v, Loc.t("Main Menu"), "menu", "home", "")
 	# Admin mode: end the duel either way on the spot (for testing what comes after it).
 	if Saves.admin and not replay_mode and not Router.duel_config.get("net", false):
-		_overlay_button(v, "Admin: win this duel", "admin_win")
-		_overlay_button(v, "Admin: lose this duel", "admin_lose")
-	_overlay_button(v, "Main Menu", "menu")
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(0, 6)
+		v.add_child(gap)
+		_pause_heading(v, "ADMIN", 22, Color("e0b85a"))
+		_pause_row(v, Loc.t("Win this duel"), "admin_win", "trophy", "")
+		var lose := _pause_row(v, Loc.t("Lose this duel"), "admin_lose", "trophy", "red")
+		var x := UITheme.label("✕", 19, Color("ff4d5e"), UITheme.title_font())
+		x.position = Vector2(64, 34)
+		x.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lose.add_child(x)
+	_overlay.modulate.a = 0.0
+	card.pivot_offset = card.get_combined_minimum_size() / 2.0
+	card.scale = Vector2(0.94, 0.94)
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_overlay, "modulate:a", 1.0, 0.2)
+	tw.tween_property(card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	first.grab_focus()
+
+
+## A heading between two thin gold lines.
+func _pause_heading(v: VBoxContainer, text: String, size: int, col := Color.WHITE) -> PauseHeading:
+	var h := PauseHeading.new()
+	h.build(text, size, col)
+	v.add_child(h)
+	return h
+
+
+class PauseHeading extends HBoxContainer:
+	var _mid: HBoxContainer
+	func build(text: String, size: int, col: Color) -> void:
+		add_theme_constant_override("separation", 18)
+		alignment = BoxContainer.ALIGNMENT_CENTER
+		for side in 2:
+			var line := ColorRect.new()
+			line.color = Color("e0b85a", 0.55)
+			line.custom_minimum_size = Vector2(90, 2)
+			line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(line)
+			if side == 0:
+				_mid = HBoxContainer.new()
+				_mid.add_theme_constant_override("separation", 14)
+				add_child(_mid)
+				_mid.add_child(Comic.label(text, size, col, 4 if size > 30 else 2))
+	func insert_icon(icon: String) -> void:
+		var ic := UIIcons.rect(icon, 40, Color("e0b85a"))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_mid.add_child(ic)
+		_mid.move_child(ic, 0)
+
+
+## One choice of the pause card: icon, a thin line, the words. `tone`: "gold" (the first), "red", or "".
+func _pause_row(v: VBoxContainer, text: String, action: String, icon: String, tone: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = Vector2(500, 68)
+	var base := Color("6a2230") if tone == "red" else (Color("4a3a18") if tone == "gold" else Color("1b2c48"))
+	var edge := Color("c0505e") if tone == "red" else (Color("e0b85a") if tone == "gold" else Color("4f6f9f"))
+	var mk := func(bg: Color, border: Color, w: int) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(w)
+		sb.set_corner_radius_all(12)
+		sb.skew = Vector2(-0.06, 0)
+		return sb
+	var normal: StyleBoxFlat = mk.call(Color(base, 0.55), Color(edge, 0.6), 2)
+	var lit: StyleBoxFlat = mk.call(Color(base.lightened(0.12), 0.8), Color("ffd27a"), 3)
+	lit.shadow_color = Color("e0b85a", 0.3)
+	lit.shadow_size = 8
+	var down: StyleBoxFlat = mk.call(Color(base.lightened(0.2), 0.9), Color("ffd27a"), 3)
+	for st in [["normal", normal], ["hover", lit], ["focus", lit], ["pressed", down]]:
+		b.add_theme_stylebox_override(str(st[0]), st[1])
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 40
+	row.offset_right = -20
+	row.add_theme_constant_override("separation", 26)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	var ic := UIIcons.rect(icon, 34, Color.WHITE)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var bar := ColorRect.new()
+	bar.color = Color(1, 1, 1, 0.18)
+	bar.custom_minimum_size = Vector2(2, 38)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(bar)
+	var l := Comic.label(text, 28, Color.WHITE, 3)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	b.custom_minimum_size.x = maxf(500.0, l.get_minimum_size().x + 40 + 34 + 26 + 2 + 26 + 30)
+	b.pressed.connect(func(): pause_action.emit(action))
+	b.mouse_entered.connect(func(): b.grab_focus())
+	v.add_child(b)
+	return b
 
 
 func hide_overlay() -> void:

@@ -84,7 +84,21 @@ func _init(p: int) -> void:
 	_lp_tag = UITheme.label("LP", 22, Color(0.72, 0.76, 0.86, 0.9), UITheme.title_font())
 	_lp_tag.size_flags_vertical = Control.SIZE_SHRINK_END
 	_lp_tag.add_theme_constant_override("line_spacing", 0)
-	fate = UITheme.label("★", 18, Color("ffd76a"), UITheme.semi_font())
+	fate = UITheme.label("★", 20, Color("ffd76a"), UITheme.semi_font())
+	# (0.99.0) A small gold badge on the plate's top edge, clear of the words and the Life Points.
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(0.03, 0.04, 0.1, 0.95)
+	fsb.border_color = Color("e0b85a")
+	fsb.set_border_width_all(2)
+	fsb.set_corner_radius_all(16)
+	fsb.content_margin_left = 6
+	fsb.content_margin_right = 6
+	fsb.content_margin_top = 0
+	fsb.content_margin_bottom = 1
+	fate.add_theme_stylebox_override("normal", fsb)
+	fate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fate.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	fate.custom_minimum_size = Vector2(32, 32)
 	fate.visible = false
 	fate.mouse_filter = Control.MOUSE_FILTER_STOP
 	fate.mouse_default_cursor_shape = Control.CURSOR_HELP
@@ -140,9 +154,12 @@ func _lay() -> void:
 	_team_icon.position = Vector2(x0, y + 35)
 	_team.text = (Loc.t("YOUR TEAM") if side == 0 else Loc.t("RIVAL TEAM")) if duo else (Loc.t("YOU") if side == 0 else Loc.t("OPPONENT"))
 	_team.position = Vector2(x0 + 28, y + 32)
-	fate.position = Vector2(x0 + 34 + _team.get_combined_minimum_size().x, y + 30)
+	fate.position = Vector2(r.position.x + 34.0, y - 16.0)
 	_lp_row.position = Vector2(x0, y + 19)
 	_lp_row.size = Vector2(inner, 54)
+	# The word only where it has room: in a one-on-one corner "RIVAL" ran into "LP" (the mark says it).
+	var lp_w := _lp_row.get_combined_minimum_size().x
+	_team.visible = x0 + 28.0 + _team.get_combined_minimum_size().x + 22.0 < x0 + inner - lp_w
 	_bar_bg.position = Vector2(x0, y + LP_H - 20)
 	_bar_bg.scale = Vector2(inner / BAR_W, 1.0)
 	queue_redraw()

@@ -885,6 +885,14 @@ func _tag_event(p: int, seat: int, quiet := false) -> void:
 			var path := "%s_%d" % [arg.trim_prefix("--tag-shots="), _tag_shots]
 			for when in [[0.5, "a"], [4.0, "b"], [9.0, "c"]]:
 				get_tree().create_timer(float(when[0])).timeout.connect(func():
+					if when[1] == "b" and "--phase-menu" in OS.get_cmdline_user_args():
+						_open_phase_menu(Vector2(700, 520))      # (dev: the phase moves in the picture)
+						await get_tree().create_timer(0.4).timeout
+					if when[1] == "c" and "--phase-menu" in OS.get_cmdline_user_args():
+						hud.hide_actions()
+					if when[1] == "c" and "--inspect-hand" in OS.get_cmdline_user_args() and not state.players[ME].hand.is_empty():
+						hud.inspect(state.players[ME].hand[0])      # (dev: the card panel in the picture too)
+						await get_tree().create_timer(0.4).timeout
 					get_viewport().get_texture().get_image().save_png("%s%s.png" % [path, str(when[1])])
 					print("TAG SHOT ", path, when[1]))
 	await hud.banner(Loc.t("TAG!"), col, false)
@@ -1964,8 +1972,6 @@ func _lumen(kind: String) -> void:
 		_lumen_3d.speak(2.4)
 		if kind in ["my_ace", "ace_down", "their_low", "destiny", "direct", "me", "comeback"]:
 			_lumen_3d.hop()
-		elif kind in ["their_ace", "my_low", "hit", "ace_lost", "their_destiny"]:
-			_lumen_3d.glitch(0.3)
 		hud.spirit_pop()
 
 
@@ -3198,6 +3204,7 @@ var _btn_watch := 0.0
 ## and nothing redrew the phase buttons, End turn stayed grey until a right-click. If it is your
 ## turn, nothing is in progress and the buttons are off, they are put right.
 func _process(delta: float) -> void:
+	_tick_hold(delta)
 	if not _replay.is_empty():
 		_replay_tick()
 	_btn_watch -= delta
@@ -3245,16 +3252,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				_menu_card = null
 		else:
 			# Right-click on the table: the phase moves open right where the pointer is.
-			var opts := []
-			var rq: Dictionary = ocg.req
-			if int(rq["t"]) == 10:
-				opts.append(["phase:battle", Loc.t("Main Phase 2"), int(rq["to_m2"]) != 0, "repos", Loc.t("Back to playing cards")])
-			elif state.phase == DuelState.Phase.MAIN1:
-				opts.append(["phase:battle", Loc.t("Battle Phase"), int(rq["to_bp"]) != 0, "attack", Loc.t("Attack with your monsters")])
-			opts.append(["phase:end", Loc.t("End turn"), int(rq["to_ep"]) != 0, "view", Loc.t("Your opponent plays next")])
-			_menu_card = null
-			hud.show_actions(event.position, opts)
+			_open_phase_menu(event.position)
 		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not hud.actions_visible():
+		# (0.99.0) A finger held on the table opens the same phase moves (phones have no right-click).
+		_hold_at = event.position if event.pressed else Vector2.INF
+		_hold_t = 0.0
+	elif event is InputEventMouseMotion and _hold_at != Vector2.INF and event.position.distance_to(_hold_at) > 26.0:
+		_hold_at = Vector2.INF
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and hud.actions_visible():
 		# A tap anywhere else puts the card's menu away. Cards on the table still get the tap.
 		_closed_card = _menu_card
@@ -3262,6 +3267,39 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.hide_actions()
 		_menu_card = null
 		_deck_menu = false
+
+
+var _hold_at := Vector2.INF
+var _hold_t := 0.0
+
+
+## The phase moves, as one small menu where the pointer (or finger) is.
+func _open_phase_menu(at: Vector2) -> void:
+	var opts := []
+	var rq: Dictionary = ocg.req
+	if int(rq.get("t", 0)) == 10:
+		opts.append(["phase:battle", Loc.t("Main Phase 2"), int(rq.get("to_m2", 0)) != 0, "cards", Loc.t("Back to playing cards")])
+	elif state.phase == DuelState.Phase.MAIN1:
+		opts.append(["phase:battle", Loc.t("Battle Phase"), int(rq.get("to_bp", 0)) != 0, "swords", Loc.t("Attack with your monsters")])
+	opts.append(["phase:end", Loc.t("End turn"), int(rq.get("to_ep", 0)) != 0, "turn_end", Loc.t("Your opponent plays next")])
+	_menu_card = null
+	hud.show_phase_menu(at, opts)
+
+
+## Called every frame: a still finger on the table for half a second opens the phase moves.
+func _tick_hold(delta: float) -> void:
+	if _hold_at == Vector2.INF:
+		return
+	_hold_t += delta
+	if _hold_t < 0.55:
+		return
+	var at := _hold_at
+	_hold_at = Vector2.INF
+	if mode != "" or hud.actions_visible() or busy or not _my_turn() or hud.overlay_visible() or _finished or ocg == null:
+		return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	_open_phase_menu(at)
 
 
 func _on_pause_action(action: String) -> void:
