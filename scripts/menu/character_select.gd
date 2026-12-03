@@ -345,6 +345,15 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--fd-tag" and versus.is_empty():      # dev: Free Duel opens with Tag Duel on
 			get_tree().create_timer(0.5).timeout.connect(func(): _set_tag(true))
+		elif arg.begins_with("--fd-taps=") and versus.is_empty():      # dev: tap these tiles quickly, one after another
+			var taps := arg.trim_prefix("--fd-taps=").split(",")
+			get_tree().create_timer(2.0).timeout.connect(func():
+				for k in taps:
+					if ":" in k:
+						_picking = k.get_slice(":", 0)
+						k = k.get_slice(":", 1)
+					_choose(k)
+					await get_tree().create_timer(0.35).timeout)
 		elif arg.begins_with("--fd-shots="):      # dev: pictures of each panel of the screen, one after another
 			_dev_shots(arg.trim_prefix("--fd-shots="))
 		elif arg.begins_with("--fd-pick=") and versus.is_empty():      # dev: ... and choosing for that seat (mate, opp2)
@@ -449,8 +458,8 @@ func _process(delta: float) -> void:
 		var tex: Texture2D = null
 		if Avatars.has_avatar(bk):
 			tex = Avatars.full_body(bk)
-			if tex == null:
-				continue
+			if tex == null or Avatars.full_view(bk) <= 0.0:
+				continue      # (still being read, or not drawn yet: an empty picture shows as white)
 			_slots[side]["full"] = true
 		else:
 			tex = Portraits.get_portrait(bk, true)
@@ -899,6 +908,9 @@ func _refresh_slots() -> void:
 		if changed or (sl["portrait"] as TextureRect).texture == null:
 			_big_wait[side] = key
 			if changed:
+				# (the old picture goes at once: its stage may be let go below, and a picture whose
+				# stage is gone shows as a white block)
+				(sl["portrait"] as TextureRect).texture = null
 				(sl["portrait"] as TextureRect).modulate.a = 0.0
 		(sl["name"] as Label).text = str(info.get("short" if tag else "name", info.get("name", ""))).to_upper()
 		_fit_font(sl["name"], int((sl["name"] as Label).get_meta("base", 48)))
@@ -1412,14 +1424,38 @@ func _roster_card(key: String) -> Control:
 	var none := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "focus"]:
 		b.add_theme_stylebox_override(st, none)
+	# Everyone in this duel is marked: your side in your team's color, theirs in red; the seat being
+	# chosen glows brightest. (The glow is a piece of its own behind the card: on the card itself the
+	# card's cut would reach into it and let the inside spill past the rounded edge.)
+	var seat_of := ""
+	for sd in (["me", "mate", "opp", "opp2"] if _tag_on() else ["me", "opp"]):
+		if _seat_key(sd) == key and seat_of == "":
+			seat_of = sd
+	var in_duel := seat_of != ""
+	var mark: Color = (Color("43d9ff") if seat_of in ["me", "mate"] else Color("ff5a6e")) if in_duel else col
+	if chosen:
+		mark = col.lightened(0.2)
+	if in_duel:
+		var halo := Panel.new()
+		var hsb := StyleBoxFlat.new()
+		hsb.bg_color = Color(mark, 0.9)
+		hsb.set_corner_radius_all(16)
+		hsb.anti_aliasing = true
+		hsb.shadow_color = Color(mark, 0.75 if chosen else 0.5)
+		hsb.shadow_size = 16 if chosen else 9
+		halo.add_theme_stylebox_override("panel", hsb)
+		halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		halo.offset_left = -3
+		halo.offset_top = -3
+		halo.offset_right = 3
+		halo.offset_bottom = 3
+		halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(halo)
 	var card := Panel.new()
 	var cmask := StyleBoxFlat.new()
 	cmask.bg_color = Color(0.05, 0.075, 0.15, 1)
 	cmask.set_corner_radius_all(14)
 	cmask.anti_aliasing = true
-	if chosen:
-		cmask.shadow_color = Color(col, 0.6)
-		cmask.shadow_size = 14
 	card.add_theme_stylebox_override("panel", cmask)
 	card.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1498,8 +1534,8 @@ func _roster_card(key: String) -> Control:
 	rsb.bg_color = Color(0, 0, 0, 0)
 	rsb.set_corner_radius_all(14)
 	rsb.anti_aliasing = true
-	rsb.border_color = col.lightened(0.25) if chosen else Color(1, 1, 1, 0.1)
-	rsb.set_border_width_all(3 if chosen else 1)
+	rsb.border_color = Color(1, 1, 1, 0.55) if chosen else (Color(1, 1, 1, 0.25) if in_duel else Color(1, 1, 1, 0.1))
+	rsb.set_border_width_all(1)
 	rim.add_theme_stylebox_override("panel", rsb)
 	rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1508,8 +1544,8 @@ func _roster_card(key: String) -> Control:
 		rsb.border_color = col.lightened(0.25)
 		rsb.set_border_width_all(3))
 	b.focus_exited.connect(func():
-		rsb.border_color = col.lightened(0.25) if chosen else Color(1, 1, 1, 0.1)
-		rsb.set_border_width_all(3 if chosen else 1))
+		rsb.border_color = Color(1, 1, 1, 0.55) if chosen else (Color(1, 1, 1, 0.25) if in_duel else Color(1, 1, 1, 0.1))
+		rsb.set_border_width_all(1))
 	# The medals you hold against them: three pips over the name band.
 	if key != "player" and met:
 		var got: Array = Collection.medals(key)
@@ -1531,11 +1567,11 @@ func _roster_card(key: String) -> Control:
 	if is_me:
 		badges.append(["YOU", UITheme.ACCENT])
 	if is_opp:
-		badges.append(["CPU", UITheme.DANGER])
+		badges.append(["RIVAL", UITheme.DANGER])
 	if _tag_on() and key == _mate and not is_me:
-		badges.append(["TAG", UITheme.ACCENT])
+		badges.append(["ALLY", Color("5cf08a")])      # (0.99.0: "TAG" read as "RELEVO", which said nothing)
 	if _tag_on() and key == _opp2 and not is_opp:
-		badges.append(["CPU", UITheme.DANGER])
+		badges.append(["RIVAL", UITheme.DANGER])
 	var bx := 6.0
 	for bd in badges:
 		var chip := PanelContainer.new()
@@ -1547,9 +1583,9 @@ func _roster_card(key: String) -> Control:
 		chip.add_theme_stylebox_override("panel", csb)
 		chip.position = Vector2(bx, 6)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(UITheme.label(bd[0], 14, Color(0.02, 0.04, 0.08), UITheme.title_font()))
+		chip.add_child(UITheme.label(Loc.t(str(bd[0])), 14, Color(0.02, 0.04, 0.08), UITheme.title_font()))
 		b.add_child(chip)
-		bx += 48.0
+		bx += chip.get_combined_minimum_size().x + 4.0
 	if not ok:
 		pt.modulate = Color(0.3, 0.3, 0.36)
 		card.modulate = Color(0.62, 0.62, 0.7)
@@ -2821,6 +2857,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_pause"):
 		get_viewport().set_input_as_handled()
 		close()
+
+
+## However the screen goes (back, or into a duel), the standing pictures and their models go with it.
+func _exit_tree() -> void:
+	Avatars.full_keep([])
 
 
 func close() -> void:
