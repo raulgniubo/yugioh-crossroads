@@ -500,7 +500,7 @@ func _start() -> void:
 	elif not _autoplay:
 		if fly:
 			board.intro_hold()
-		hud.name_plate(1, opp_name, Loc.t("%s Deck") % CardData.deck_name(opp_deck), Color(opp.get("color", UITheme.DANGER)), 1.4)
+		hud.name_plate(1, opp_name, (Loc.t("Tag team with %s") % str(_tag["names"][AI][1])) if not _tag.is_empty() else (Loc.t("%s Deck") % CardData.deck_name(opp_deck)), Color(opp.get("color", UITheme.DANGER)), 1.4)
 		board.duelist_gesture(1, "intro")
 		_talk(AI, "intro", 1.0, 0.0)
 		if fly:
@@ -1007,6 +1007,8 @@ func _start_net(cfg: Dictionary) -> void:
 	if not _autoplay:
 		board.intro_hold()
 		var sub := Loc.t("Online  ·  %s Deck") % str(net.opts.get("their_deck", "")) if str(net.opts.get("their_deck", "")) != "" else Loc.t("Online duel")
+		if not _tag.is_empty():
+			sub = Loc.t("Tag team with %s") % str(_tag["names"][AI][1])
 		hud.name_plate(1, opp_name, sub, Color(opp.get("color", UITheme.DANGER)), 1.6, Characters.line(_opp_key, "intro"))
 		board.duelist_gesture(1, "intro")
 		await board.intro_duelists()

@@ -166,7 +166,7 @@ var mate_counts: Label
 var _mate_home := Vector2.ZERO
 var _mate_tw: Tween
 const MATE_SIZES := [Vector2(330, 412), Vector2(262, 328)]      # (yours stands in the open: a little larger)
-const MATE_SHADES := [Color(0.66, 0.72, 0.9), Color(0.5, 0.55, 0.72)]
+const MATE_SHADES := [Color(0.7, 0.75, 0.92), Color(0.6, 0.64, 0.8)]
 const MATE_SHADER := """
 shader_type canvas_item;
 uniform float soft_l = 0.0;
