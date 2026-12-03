@@ -4,8 +4,20 @@ extends Control
 ## character, and the Life Points. Yours sits bottom left, theirs top right. Everything on it
 ## stays inside the slab; the turn marker is drawn behind the character, never across it.
 
-const SIZE := Vector2(510, 190)
-const BAR_W := 240.0
+## (0.99.0 revamp) The team's corner: the duelists stand big, side by side, each with their name small
+## at their feet, and right under them, as wide as the team, the Life Points: "LP", the number, a thin
+## bar, and Destiny Draw as a star that says what it is when touched. Nothing else. One against one
+## and Tag Duels look the same (a Tag corner is simply two wide).
+const STRIP := 190.0          # one duelist's strip
+const LP_H := 66.0            # the Life Points strip under the duelists
+const TOP_CH := 240.0         # the duelists' strip (both corners the same), with the Life Points under it
+const SIZE := Vector2(STRIP, TOP_CH + LP_H)
+const BAR_W := 200.0          # the bar's own units (it is stretched to the team's width)
+
+
+static func size_of(p: int) -> Vector2:
+	return SIZE
+
 
 var side := 0
 var portrait: TextureRect
@@ -13,85 +25,150 @@ var name_label: Label
 var lp_label: Label
 var lp_bar: ColorRect
 var lp_ghost: ColorRect      # the Life Points just lost: they stay lit for a moment, then drain (0.83.0)
-var counts: Label
-var fate: Label                   # "★ DESTINY": gold while this duelist still has a Destiny Draw, dim once it is used
+var counts: Label             # (no longer shown: the table and the hand say it)
+var fate: Label               # "★": gold while this duelist still has a Destiny Draw, dim once it is used
 var _front: Control
+var _lp_tag: Label
+var _bar_bg: ColorRect
+var _team: Label
+var _team_icon: TextureRect
+var _lp_row: HBoxContainer
 var _active := false
 var _pulse := 0.0
 
 
 func _init(p: int) -> void:
 	side = p
-	custom_minimum_size = SIZE
-	size = SIZE
+	var sz := size_of(p)
+	custom_minimum_size = sz
+	size = sz
 	mouse_filter = Control.MOUSE_FILTER_STOP if p == 1 else Control.MOUSE_FILTER_IGNORE
 	var clip := Control.new()
 	clip.clip_contents = true
 	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if p == 0:
-		# Yours leans out a little over the top edge.
-		clip.position = Vector2(0, -130)
-		clip.size = Vector2(190, SIZE.y + 130)
-	else:
-		clip.position = Vector2(SIZE.x - 190, 0)
-		clip.size = Vector2(190, SIZE.y - 2)
+	clip.position = Vector2(0, 0)
+	clip.size = Vector2(STRIP, TOP_CH)
 	add_child(clip)
 	portrait = TextureRect.new()
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	# The picture is framed with room for the tallest hair, so it is shown larger than the
-	# strip it sits in and placed so the head lands where the strip is.
 	portrait.size = Vector2(316, 395)
-	portrait.position = Vector2(-63, -41) if p == 0 else Vector2(-63, -85)
+	portrait.position = Vector2(-63, -60)
 	portrait.set_meta("home_x", portrait.position.x)
 	portrait.pivot_offset = portrait.size / 2.0
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip.add_child(portrait)
+	# The duelist's name, small, at their feet (the partner's the same way, see _mate_build).
+	name_label = _foot_name()
+	_plate_holder(name_label, Vector2(0, TOP_CH - 34), STRIP)
 	_front = Control.new()
 	_front.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_front)
-	var x0 := 198.0 if p == 0 else 78.0
-	name_label = Comic.label("", 26, Color.WHITE)
-	name_label.position = Vector2(x0, 12)
-	name_label.size = Vector2(BAR_W, 32)
-	name_label.clip_text = true
-	_front.add_child(name_label)
-	var tag := UITheme.label("LP", 20, Color(side_color().lightened(0.45), 0.95), UITheme.semi_font())
-	tag.position = Vector2(x0, 74)
-	_front.add_child(tag)
-	fate = UITheme.label("★ " + Loc.t("DESTINY"), 13, Color("ffd76a"), UITheme.semi_font())
-	fate.position = Vector2(x0, 50)
+	_team_icon = UIIcons.rect("person", 18.0, side_color().lightened(0.5))
+	_front.add_child(_team_icon)
+	_team = UITheme.label("", 15, side_color().lightened(0.5), UITheme.title_font())
+	_front.add_child(_team)
+	_lp_row = HBoxContainer.new()
+	_lp_row.alignment = BoxContainer.ALIGNMENT_END
+	_lp_row.add_theme_constant_override("separation", 8)
+	_lp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_front.add_child(_lp_row)
+	_lp_tag = UITheme.label("LP", 17, Color(1, 1, 1, 0.85), UITheme.title_font())
+	_lp_tag.size_flags_vertical = Control.SIZE_SHRINK_END
+	_lp_tag.add_theme_constant_override("line_spacing", 0)
+	fate = UITheme.label("★", 18, Color("ffd76a"), UITheme.semi_font())
 	fate.visible = false
+	fate.mouse_filter = Control.MOUSE_FILTER_STOP
+	fate.mouse_default_cursor_shape = Control.CURSOR_HELP
+	fate.gui_input.connect(func(e):
+		if (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed) or (e is InputEventMouseButton and (e as InputEventMouseButton).pressed):
+			Router.toast(fate.tooltip_text, 4.0))
 	_front.add_child(fate)
-	lp_label = UITheme.label("8000", 66, Color.WHITE, Comic.chunky_font())
-	lp_label.position = Vector2(x0 + 30, 34)
-	lp_label.size = Vector2(BAR_W - 30, 76)
+	lp_label = UITheme.label("8000", 38, Color.WHITE, Comic.chunky_font())
 	lp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lp_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
 	lp_label.add_theme_constant_override("shadow_offset_y", 3)
-	_front.add_child(lp_label)
-	var bar_bg := ColorRect.new()
-	bar_bg.color = Color(1, 1, 1, 0.12)
-	bar_bg.position = Vector2(x0, 116)
-	bar_bg.size = Vector2(BAR_W, 6)
-	_front.add_child(bar_bg)
+	var lp_tag_box := VBoxContainer.new()
+	lp_tag_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	lp_tag_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lp_tag_box.add_child(_lp_tag)
+	_lp_row.add_child(lp_tag_box)
+	_lp_row.add_child(lp_label)
+	_bar_bg = ColorRect.new()
+	_bar_bg.color = Color(1, 1, 1, 0.12)
+	_bar_bg.size = Vector2(BAR_W, 6)
+	_front.add_child(_bar_bg)
 	lp_ghost = ColorRect.new()
 	lp_ghost.color = Color(1.0, 0.96, 0.82, 0.92)
 	lp_ghost.size = Vector2(BAR_W, 6)
-	bar_bg.add_child(lp_ghost)
+	_bar_bg.add_child(lp_ghost)
 	lp_bar = ColorRect.new()
 	lp_bar.color = Comic.GREEN
 	lp_bar.size = Vector2(BAR_W, 6)
-	bar_bg.add_child(lp_bar)
-	counts = UITheme.label("", 16, UITheme.TEXT_DIM, UITheme.semi_font())
-	counts.position = Vector2(x0, 132)
-	counts.size = Vector2(BAR_W + 10, 24)
-	counts.clip_text = true
-	counts.mouse_filter = Control.MOUSE_FILTER_STOP
-	counts.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_bar_bg.add_child(lp_bar)
+	counts = UITheme.label("", 14, UITheme.TEXT_DIM, UITheme.semi_font())
+	counts.visible = false
 	_front.add_child(counts)
+	_lay()
 	set_process(true)
+
+
+## The Life Points strip, as wide as the team (two duelists in a Tag Duel).
+func _lp_rect() -> Rect2:
+	if side == 0:
+		return Rect2(0, TOP_CH, STRIP + wide, LP_H)
+	return Rect2(-wide, TOP_CH, STRIP + wide, LP_H)
+
+
+func _lay() -> void:
+	var r := _lp_rect()
+	var pad := 16.0
+	var inner := r.size.x - pad * 2.0 - (10.0 if side == 0 else 0.0)
+	var x0 := r.position.x + pad + (0.0 if side == 0 else 8.0)
+	# Left: the team's mark and word (and the Destiny Draw star); right: "LP 8000"; under it all, the bar.
+	_team_icon.texture = UIIcons.tex("pair" if duo else ("person" if side == 0 else "swords"), 36)
+	_team_icon.position = Vector2(x0, r.position.y + 13)
+	# (one against one the corner is one duelist wide: the mark alone says whose it is)
+	_team.text = (Loc.t("YOUR TEAM") if side == 0 else Loc.t("RIVAL TEAM")) if duo else ""
+	_team.position = Vector2(x0 + 24, r.position.y + 11)
+	fate.position = Vector2(x0 + (30 + _team.get_combined_minimum_size().x if duo else 24.0), r.position.y + 8)
+	_lp_row.position = Vector2(r.position.x + pad, r.position.y - 2)
+	_lp_row.size = Vector2(inner, 48)
+	_bar_bg.position = Vector2(x0, r.position.y + LP_H - 14)
+	_bar_bg.scale = Vector2((inner - (x0 - r.position.x - pad)) / BAR_W, 1.0)
+	queue_redraw()
+
+
+## A name at a duelist's feet: a small dark plate with a thin gold edge, the same for everybody.
+func _foot_name() -> Label:
+	var l := Comic.label("", 15, Color.WHITE)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.03, 0.08, 0.88)
+	sb.border_color = Color(Color("d9b45a"), 0.75)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.skew = Vector2(0.28, 0)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	sb.anti_aliasing = true
+	l.add_theme_stylebox_override("normal", sb)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+## The plate sits centered under its duelist, as wide as the name in it.
+func _plate_holder(l: Label, at: Vector2, w: float) -> void:
+	var cc := CenterContainer.new()
+	cc.position = at
+	cc.size = Vector2(w, 28)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(cc)
+	cc.add_child(l)
 
 
 ## The live picture (0.63.0): the real duelist from the board, drawn by a camera of their own, in place
@@ -124,11 +201,7 @@ void fragment() {
 
 func live_size() -> Vector2i:
 	var clip := portrait.get_parent() as Control
-	var w := clip.size.x
-	if side == 0:
-		w += LIVE_EXTRA + _live_right()
-	elif duo:
-		w += wide + DUO_FADE
+	var w := clip.size.x + ((wide + DUO_FADE) if duo else 0.0)
 	return Vector2i(int(w) * 2, int(clip.size.y) * 2)
 
 
@@ -147,19 +220,7 @@ func set_duo(on: bool) -> void:
 		return
 	duo = on
 	wide = DUO_W if on else 0.0
-	_front.offset_left = wide if side == 0 else -wide
-	_front.offset_right = wide if side == 0 else -wide
-	# (Tag: no Deck / hand / Graveyard numbers in the corners; the table and the hand show them,
-	# and the room goes to the two duelists)
-	counts.visible = not on
-	if mate_counts != null:
-		mate_counts.visible = not on
-	queue_redraw()
-
-
-## How far past its strip your live picture reaches on the right.
-func _live_right() -> float:
-	return (wide + 56.0) if duo else LIVE_EXTRA
+	_lay()
 
 
 ## How far off the middle of the live picture the duelist in play stands, as a part of its height
@@ -168,7 +229,7 @@ func live_pan() -> float:
 	if not duo:
 		return 0.0
 	var clip := portrait.get_parent() as Control
-	return (((_live_right() - LIVE_EXTRA) * 0.5 if side == 0 else (wide + DUO_FADE) * 0.5) - DUO_IN) / clip.size.y
+	return ((wide + DUO_FADE) * 0.5 - DUO_IN) / clip.size.y
 
 
 func go_live(tex: Texture2D) -> void:
@@ -179,22 +240,14 @@ func go_live(tex: Texture2D) -> void:
 	sh.code = LIVE_SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
-	if side == 0:
+	# (both corners the same: the picture fills the duelists' strip, two wide in a Tag Duel, the partner
+	# on the side away from the screen's edge; its far side and its foot fade softly)
+	if duo:
 		clip.clip_contents = false
-		portrait.size = Vector2(clip.size.x + LIVE_EXTRA + _live_right(), clip.size.y)
-		portrait.position = Vector2(-LIVE_EXTRA, 0)
-		# (below the slab's top edge the picture ends where the duelists' strip does: two wide in a Tag Duel)
-		mat.set_shader_parameter("cut_x", (LIVE_EXTRA + clip.size.x + wide) / portrait.size.x)
-		mat.set_shader_parameter("cut_y", -clip.position.y / clip.size.y)
-		mat.set_shader_parameter("soft_r", 0.06 if duo else 0.08)
-		mat.set_shader_parameter("soft_t", 0.035)
-	else:
-		if duo:
-			clip.clip_contents = false      # (the picture is as tall as the slab: only its left side reaches out, and fades)
-		portrait.size = Vector2(clip.size.x + ((wide + DUO_FADE) if duo else 0.0), clip.size.y)
-		portrait.position = Vector2(-(wide + DUO_FADE) if duo else 0.0, 0)
-		mat.set_shader_parameter("soft_l", 0.07 if duo else 0.10)
-		mat.set_shader_parameter("soft_b", 0.05)
+	portrait.size = Vector2(clip.size.x + ((wide + DUO_FADE) if duo else 0.0), clip.size.y)
+	portrait.position = Vector2(0.0 if side == 0 else (-(wide + DUO_FADE) if duo else 0.0), 0)
+	mat.set_shader_parameter("soft_r" if side == 0 else "soft_l", 0.07 if duo else 0.1)
+	mat.set_shader_parameter("soft_b", 0.04)
 	if mate != null:
 		mate.visible = not duo      # (the partner is in the live picture now: no still of them)
 	portrait.material = mat
@@ -250,15 +303,14 @@ func _mate_build() -> void:
 	if side == 0:
 		# (when the corner is not live: a still of the partner in a strip of their own, beside yours)
 		mate_box.clip_contents = true
-		mate_box.position = Vector2(150, -130)
-		mate_box.size = Vector2(40 + DUO_W, SIZE.y + 130)
+		mate_box.position = Vector2(STRIP - 40, 0)
+		mate_box.size = Vector2(40 + DUO_W, TOP_CH)
 		_mate_home = Vector2(-52, -22)
 		mat.set_shader_parameter("soft_r", 0.1)
 	else:
-		# (theirs, when not live: a still of the partner in a strip of their own, left of theirs)
 		mate_box.clip_contents = true
-		mate_box.position = Vector2(SIZE.x - 190 - DUO_W, 0)
-		mate_box.size = Vector2(DUO_W + 40, SIZE.y - 2)
+		mate_box.position = Vector2(-DUO_W, 0)
+		mate_box.size = Vector2(DUO_W + 40, TOP_CH - 2)
 		_mate_home = Vector2(-62, -66)
 		mat.set_shader_parameter("soft_l", 0.1)
 		mat.set_shader_parameter("soft_b", 0.05)
@@ -266,26 +318,15 @@ func _mate_build() -> void:
 	mate_box.add_child(mate)
 	add_child(mate_box)
 	move_child(mate_box, 0)      # (under the duelist in play and under the text)
-	var col := side_color()
-	var cap := Control.new()
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(208, SIZE.y - 38) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 40)      # (at the foot of the partner's strip: their tag and name)
-	add_child(cap)
-	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
-	mate_name = Comic.label("", 15, Color.WHITE)
-	mate_counts = UITheme.label("", 13, Color(0.86, 0.9, 1.0), UITheme.semi_font())
-	mate_counts.visible = not duo
-	var y := 0.0
-	for l in [mate_tag, mate_name, mate_counts]:
-		(l as Label).position = Vector2(0, y)
-		(l as Label).size = Vector2(DUO_W - 18.0, 20)
-		(l as Label).clip_text = true
-		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		(l as Label).add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.08, 0.95))
-		(l as Label).add_theme_constant_override("outline_size", 6)
-		(l as Label).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cap.add_child(l)
-		y += 14.0 if l == mate_tag else 18.0
+	# Their name at their feet, just like the one in play.
+	mate_name = _foot_name()
+	_plate_holder(mate_name, Vector2(STRIP if side == 0 else -DUO_W, TOP_CH - 34), DUO_W)
+	mate_tag = UITheme.label("", 12, Color.WHITE)
+	mate_tag.visible = false
+	add_child(mate_tag)
+	mate_counts = UITheme.label("", 13, Color.WHITE)
+	mate_counts.visible = false
+	add_child(mate_counts)
 
 
 ## The duelist who waits behind the one in play. `swap`: they have just traded places (the one who
@@ -294,6 +335,7 @@ func set_mate(tex: Texture2D, shown_name: String, tag: String, swap := false) ->
 	_mate_build()
 	mate_tag.text = tag
 	mate_name.text = shown_name.to_upper()
+	mate_name.add_theme_color_override("font_color", Color(0.8, 0.84, 0.94))
 	mate.visible = not (duo and live)
 	if _mate_tw != null and _mate_tw.is_valid():
 		_mate_tw.kill()
@@ -301,11 +343,12 @@ func set_mate(tex: Texture2D, shown_name: String, tag: String, swap := false) ->
 		# (the two of them trade places in the live picture itself: only the name changes here)
 		mate.texture = tex
 		if swap and is_inside_tree():
-			var cap := mate_name.get_parent() as Control
-			cap.modulate.a = 0.0
-			_mate_tw = create_tween()
-			_mate_tw.tween_interval(0.3)
-			_mate_tw.tween_property(cap, "modulate:a", 1.0, 0.25)
+			# (the two names trade places too: each fades out and back in under the right one)
+			for l in [mate_name, name_label]:
+				(l as Label).modulate.a = 0.0
+			_mate_tw = create_tween().set_parallel(true)
+			_mate_tw.tween_property(mate_name, "modulate:a", 1.0, 0.3).set_delay(0.3)
+			_mate_tw.tween_property(name_label, "modulate:a", 1.0, 0.3).set_delay(0.3)
 		return
 	if not swap or not is_inside_tree():
 		mate.texture = tex
@@ -346,39 +389,38 @@ func _process(delta: float) -> void:
 
 
 func _shape() -> PackedVector2Array:
-	var w := SIZE.x + (wide if side == 0 else 0.0)
-	var h := SIZE.y
+	# Both corners one piece, its outer corner cut: the duelists' strip and the Life Points under it.
+	var h := TOP_CH + LP_H
 	if side == 0:
-		# Bottom left: the free (right) edge leans out toward the bottom, so every row fits.
-		return PackedVector2Array([Vector2(-4, 0), Vector2(w - 60, 0), Vector2(w, h + 4), Vector2(-4, h + 4)])
-	w = SIZE.x
-	return PackedVector2Array([Vector2(60 - wide, -4), Vector2(w + 4, -4), Vector2(w + 4, h), Vector2(-wide, h)])
+		var w := STRIP + wide
+		return PackedVector2Array([Vector2(-4, -4), Vector2(w - 22, -4), Vector2(w + 14, 32), Vector2(w + 14, h + 4), Vector2(-4, h + 4)])
+	var x0 := -wide
+	return PackedVector2Array([Vector2(x0 - 14, -4), Vector2(STRIP + 4, -4), Vector2(STRIP + 4, h), Vector2(x0 + 22, h), Vector2(x0 - 14, h - 36)])
 
 
-## Everything here is drawn under the character and the text.
+## Everything here is drawn under the characters and the text.
 func _draw() -> void:
 	var col := side_color()
 	var pts := _shape()
-	Comic.shape(self, pts, Color(0.05, 0.075, 0.16, 0.94), Color(0.025, 0.04, 0.09, 0.96), 0.0, Vector2(0, -4 if side == 0 else 4))
-	# Their color washes in from the character's side.
-	var wash := PackedVector2Array([pts[0], Vector2(pts[0].x + 300, pts[0].y), Vector2(pts[3].x + 230, pts[3].y), pts[3]]) if side == 0 \
-			else PackedVector2Array([Vector2(pts[1].x - 300, pts[1].y), pts[1], pts[2], Vector2(pts[2].x - 230, pts[2].y)])
-	var c_in := Color(col, 0.55)
+	Comic.shape(self, pts, Color(0.045, 0.065, 0.14, 0.93), Color(0.02, 0.03, 0.075, 0.96), 0.0, Vector2(0, -4 if side == 0 else 4))
+	# Their color washes behind the duelists, fading toward the Life Points.
+	var c_in := Color(col, 0.5)
 	var c_out := Color(col, 0.0)
-	draw_polygon(wash, PackedColorArray([c_in, c_out, c_out, c_in]) if side == 0 else PackedColorArray([c_out, c_in, c_in, c_out]))
-	# The free slanted edge carries the side's color; it brightens on that duelist's turn.
-	var e0 := pts[1] if side == 0 else pts[0]
-	var e1 := pts[2] if side == 0 else pts[3]
+	var l := -4.0 if side == 0 else -wide - 14.0
+	var rr := STRIP + wide + 14.0 if side == 0 else STRIP + 4.0
+	draw_polygon(PackedVector2Array([Vector2(l, -4), Vector2(rr - (36.0 if side == 0 else 0.0), -4), Vector2(rr, TOP_CH), Vector2(l, TOP_CH)]),
+			PackedColorArray([c_in, c_in, c_out, c_out]))
+	draw_line(Vector2(l + 10, TOP_CH + 2), Vector2(rr - 10, TOP_CH + 2), Color(1, 1, 1, 0.12), 1.0, true)
+	# A thin gold rim all round; on this side's turn it glows yellow.
 	var glow := 0.5 + 0.5 * sin(_pulse * 4.0)
-	draw_polyline(PackedVector2Array([e0, e1]), Color(Comic.YELLOW, 0.75 + 0.25 * glow) if _active else Color(col.lightened(0.3), 0.9), 4.0 if _active else 3.0, true)
-	var top0 := pts[0] if side == 0 else pts[3]
-	var top1 := pts[1] if side == 0 else pts[2]
-	draw_polyline(PackedVector2Array([top0, top1]), Color(1, 1, 1, 0.18), 1.5, true)
+	var rim := PackedVector2Array(pts)
+	rim.append(pts[0])
+	draw_polyline(rim, Color(Comic.YELLOW, 0.7 + 0.3 * glow) if _active else Color(0.85, 0.71, 0.36, 0.8), 3.0 if _active else 1.6, true)
 	if _active:
-		# The TURN tab sits on the free edge, clear of the character and the numbers.
+		# The TURN tab sits just outside the Life Points strip, clear of the duelists.
 		var f := Comic.button_font()
 		var word := Loc.t("TURN")
-		var tw := f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-		var tab := Comic.quad(Rect2(SIZE.x + wide - 168 - tw, -30, tw + 44, 28) if side == 0 else Rect2(84 - wide, SIZE.y + 2, tw + 44, 28), 8.0)
+		var tw := f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var tab := Comic.quad(Rect2(STRIP + wide + 26, TOP_CH + 20, tw + 40, 27) if side == 0 else Rect2(-wide - tw - 70, TOP_CH + 20, tw + 40, 27), 8.0)
 		Comic.shape(self, tab, Comic.YELLOW, Comic.ORANGE, 0.0, Vector2(0, 2))
-		draw_string(f, tab[3] + Vector2(20, -7), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Comic.INK)
+		draw_string(f, tab[3] + Vector2(18, -7), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Comic.INK)

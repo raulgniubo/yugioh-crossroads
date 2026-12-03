@@ -4513,6 +4513,20 @@ func _mate_rest(fig: RoamFigure) -> void:
 
 
 ## The partner who waits does something too: cheers when the team wins, hangs their head when it loses.
+var _mate_idle := {}
+
+
+## (0.99.0) A motion for the one in play (while their partner has the floor in the opening).
+func lead_act(p: int, motion: String) -> void:
+	if not _duelists.has(p) or not (_duelists[p] is RoamFigure):
+		return
+	var fig: RoamFigure = _duelists[p]
+	if fig._hold <= 0.0 and fig.act(motion, 0.3, 1.0):
+		fig._hold = minf(fig._hold, 2.4)
+	elif fig._hold <= 0.0:
+		fig.do_nod()
+
+
 func mate_act(p: int, motion: String) -> void:
 	if not has_mate(p):
 		return
@@ -4897,7 +4911,7 @@ var _pbone := {}      # player -> [Skeleton3D, head bone]
 ## [how far the camera stands, lens, how far under the head it aims, how far to the side it stands].
 ## (0.63.1: a long lens from further back. From 1.75 m a hand reaching toward the camera came out
 ## half as big again as it is; from 3.2 m it does not. The framing at the duelist is the same.)
-const PORTRAIT_FRAME := [[3.2, 22.6, 0.25, 0.77], [3.1, 16.2, 0.13, 0.70]]
+const PORTRAIT_FRAME := [[3.1, 18.0, 0.2, 0.70], [3.1, 18.0, 0.2, 0.70]]      # (0.99.0: both corners framed alike)
 const PORTRAIT_WIDE_MAX := 1.5      # how far back the camera may step for a big gesture
 var _pwide := {}      # player -> how far back it stands now (1 = the close framing)
 
@@ -5052,6 +5066,15 @@ func _mate_step(p: int, head_y: float, delta: float) -> void:
 	if not has_mate(p) or bool(_swapping.get(p, false)):
 		return
 	var m: RoamFigure = _mates[p]
+	# (0.99.0) Never a statue: now and then the one waiting shifts, listens or nods along.
+	_mate_idle[p] = float(_mate_idle.get(p, randf_range(2.0, 4.0))) - delta
+	if float(_mate_idle[p]) <= 0.0:
+		_mate_idle[p] = randf_range(5.0, 9.0)
+		if m._hold <= 0.0:
+			if m.act(["listen", "agree", "listen"][randi() % 3], 0.35, 1.0):
+				m._hold = minf(m._hold, 2.4)
+			else:
+				m.do_nod()
 	if _has_fig(p):
 		var sz := 1.2 * _pair_size(_duelists[p], m)
 		if absf(m.scale.y - sz) > 0.002:

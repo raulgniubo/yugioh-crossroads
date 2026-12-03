@@ -336,6 +336,8 @@ func _start() -> void:
 			_dev_snap("lead1", 1.0)
 			Voices.say_kind(_opp_key, "intro", Characters.last_en, false)
 			board.duelist_gesture(1, "intro")
+			if duo_open:
+				get_tree().create_timer(0.7).timeout.connect(func(): board.mate_act(1, "listen"))
 			await get_tree().create_timer(opp_len).timeout
 			if duo_open:
 				await _mate_intro(1, mate_keys[1], mate_names[1], opp_name, Color(Characters.get_char(mate_keys[1]).get("color", opp_col)))
@@ -351,6 +353,8 @@ func _start() -> void:
 			_dev_snap("lead0", 1.0)
 			Voices.say_kind(_me_key, "intro", Characters.last_en, true)
 			board.duelist_gesture(0, "intro")
+			if duo_open:
+				get_tree().create_timer(0.7).timeout.connect(func(): board.mate_act(0, "listen"))
 			await get_tree().create_timer(my_len).timeout
 			if duo_open:
 				await _mate_intro(0, mate_keys[0], mate_names[0], me_name, Color(Portraits.info(mate_keys[0]).get("color", me_col)))
@@ -462,7 +466,7 @@ func _start() -> void:
 			SignatureDecks.cpu = true
 			var mate_list: Array = Array(CardData.deck_list(mate_deck))
 			var mate_extra: Array = Array(CardData.extra_list(mate_deck))
-			var opp2_plain := SignatureDecks.borrowed(str(DeckTiers.split(opp2_deck)[0]), opp2_key) and not bool(cfg.get("opponent_deck_full", false))
+			var opp2_plain := SignatureDecks.borrowed(str(DeckTiers.split(opp2_deck)[0]), opp2_key) and not bool(tg.get("opp2_full", false))
 			var opp2_list: Array = Array(CardData.legend_deck(opp2_deck, opp2_plain) if _ai_level >= 2 else CardData.deck_list(opp2_deck, opp2_plain))
 			var opp2_extra: Array = Array(CardData.extra_list(opp2_deck, opp2_plain))
 			SignatureDecks.cpu = false
@@ -789,6 +793,9 @@ func _mate_intro(p: int, key: String, shown: String, lead: String, col: Color) -
 	Voices.say_kind(key, "intro", Characters.last_en, false)
 	board.mate_mouth(p, secs - 0.6)
 	board.mate_gesture(p, "intro")
+	# (the one beside them turns to listen and nods along: two people, not one and a statue)
+	get_tree().create_timer(0.5).timeout.connect(func(): board.lead_act(p, "listen"))
+	get_tree().create_timer(minf(2.2, secs - 0.8)).timeout.connect(func(): board.lead_act(p, "agree"))
 	_dev_snap("mate%d" % p, 1.0)
 	await get_tree().create_timer(secs).timeout
 
@@ -1539,6 +1546,17 @@ func _finish() -> void:
 		board.duelist_orbit(champ)
 	var cfg: Dictionary = Router.duel_config
 	var why: String = "You surrendered." if _surrendered else state.win_reason
+	# (0.99.0) The engine says what happened without saying to whom ("LP reached 0" under VICTORY
+	# read as if it were yours): said from your side.
+	if not _surrendered and not tied:
+		var team := not _tag.is_empty()
+		if why == OcgCore.victory(1):
+			why = (("Their team's Life Points hit 0." if team else "Their Life Points hit 0.") if won
+				else ("Your team's Life Points hit 0." if team else "Your Life Points hit 0."))
+		elif why == OcgCore.victory(2):
+			why = "They had no cards left to draw." if won else "You had no cards left to draw."
+		elif why == OcgCore.victory(0) and won:
+			why = "They surrendered."
 	var match_info := {}
 	if cfg.get("match", false) and not Router.match_state.is_empty() and (not _autoplay or net != null):
 		var ms: Dictionary = Router.match_state

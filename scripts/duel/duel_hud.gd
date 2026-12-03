@@ -172,10 +172,10 @@ func _build_plates() -> void:
 	var opp := _plate(1)
 	opp.anchor_left = 1.0
 	opp.anchor_right = 1.0
-	opp.offset_left = -DuelistPanel.SIZE.x
+	opp.offset_left = -DuelistPanel.size_of(1).x
 	opp.offset_right = 0
 	opp.offset_top = 0
-	opp.offset_bottom = DuelistPanel.SIZE.y
+	opp.offset_bottom = DuelistPanel.size_of(1).y
 	var me := _plate(0)
 	me.anchor_top = 1.0
 	me.anchor_bottom = 1.0
@@ -252,7 +252,7 @@ var _hand_wait_label: Label = null
 func set_hand_waiting(on: bool) -> void:
 	_hand_root.modulate = Color(0.62, 0.66, 0.8) if on else Color.WHITE
 	if on and (_hand_wait_label == null or not is_instance_valid(_hand_wait_label)):
-		_hand_wait_label = UITheme.label(Loc.t("Your partner is playing. This is your hand, waiting for your turn."), 17, Color("9fd8ff"), UITheme.semi_font())
+		_hand_wait_label = UITheme.label(Loc.t("Your partner is playing. These are your cards for your next turn."), 17, Color("9fd8ff"), UITheme.semi_font())
 		_hand_wait_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 		_hand_wait_label.add_theme_constant_override("outline_size", 5)
 		_hand_wait_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -320,9 +320,9 @@ func say(p: int, text: String, as_name := "") -> void:
 	b.set_line(as_name if as_name != "" else player_names[p], text)      # (as_name: a Tag Duel's waiting partner speaks)
 	var vs := get_viewport_rect().size
 	if p == 1:
-		b.position = Vector2(vs.x - DuelistPanel.SIZE.x - (_plates[1] as DuelistPanel).wide - b.size.x + 30, 96)
+		b.position = Vector2(vs.x - DuelistPanel.SIZE.x - (_plates[1] as DuelistPanel).wide - b.size.x - 30, 40)
 	else:
-		b.position = Vector2(DuelistPanel.SIZE.x + (_plates[0] as DuelistPanel).wide - 40, vs.y - DuelistPanel.SIZE.y - 30 - b.size.y)
+		b.position = Vector2(DuelistPanel.SIZE.x + (_plates[0] as DuelistPanel).wide + 30, vs.y - DuelistPanel.SIZE.y + 10)
 	b.pivot_offset = Vector2(b.size.x if p == 1 else 0.0, 0.0 if p == 1 else b.size.y)
 	b.scale = Vector2(0.8, 0.8)
 	b.rotation = 0.0
@@ -377,7 +377,7 @@ func set_destiny(p: int, code: int) -> void:
 		return
 	l.visible = code > 0
 	l.modulate = Color(1, 1, 1, 1.0) if code == 1 else Color(0.6, 0.62, 0.7, 0.45)
-	l.tooltip_text = Loc.t("Destiny Draw: still unused") if code == 1 else Loc.t("Destiny Draw: used")
+	l.tooltip_text = Loc.t("Destiny Draw: once per duel, at 2000 Life Points or less, you choose the card you draw. Still unused.") if code == 1 else Loc.t("Destiny Draw: already used in this duel.")
 
 
 func set_counts(p: int, deck: int, hand: int, gy: int, banished := 0) -> void:
@@ -2106,10 +2106,10 @@ func show_spirit(tex: Texture2D) -> void:
 	_spirit_pic.anchor_right = 0.0
 	_spirit_pic.anchor_top = 1.0
 	_spirit_pic.anchor_bottom = 1.0
-	_spirit_pic.offset_left = 360.0 + (_plates[0] as DuelistPanel).wide      # (a Tag Duel's wider corner: she floats past it)
-	_spirit_pic.offset_right = 580.0 + (_plates[0] as DuelistPanel).wide
-	_spirit_pic.offset_top = -(DuelistPanel.SIZE.y + 196.0)
-	_spirit_pic.offset_bottom = -(DuelistPanel.SIZE.y + 196.0) + 220.0
+	_spirit_pic.offset_left = DuelistPanel.SIZE.x + 20.0 + (_plates[0] as DuelistPanel).wide      # (a Tag Duel's wider corner: she floats past it)
+	_spirit_pic.offset_right = DuelistPanel.SIZE.x + 240.0 + (_plates[0] as DuelistPanel).wide
+	_spirit_pic.offset_top = -(DuelistPanel.SIZE.y + 40.0)
+	_spirit_pic.offset_bottom = -(DuelistPanel.SIZE.y + 40.0) + 220.0
 	_spirit_pic.pivot_offset = Vector2(110, 110)
 	_spirit_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_spirit_pic.modulate.a = 0.0

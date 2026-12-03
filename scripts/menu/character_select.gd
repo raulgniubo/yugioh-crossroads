@@ -37,6 +37,7 @@ var _vs_fl := false
 var _vs_paint: Callable
 # (0.97.9) the duel room: both pick at once and see each other's pick; the host sets the rules
 var _vs_face: TextureRect
+var _vs_cover: Control
 var _vs_line: Label
 var _vs_tag: Label
 var _vs_ready := false
@@ -54,6 +55,16 @@ const W := 1920.0
 const H := 1080.0
 const PANEL_SIZE := Vector2(506, 438)
 const CELL := Vector2(102, 124)
+# (0.99.0 revamp) The stage across the top: every duelist standing, feet on FLOOR_Y of their seat.
+const STAGE_TOP := 106.0
+const SEAT_H := 556.0
+const FLOOR_Y := 380.0
+const PX_PER_M := 176.0        # a duelist's height on screen: pixels per meter (one against one)
+const PX_PER_M_TAG := 160.0    # (four of them)
+const ROSTER_TOP := 668.0
+const GRID_COLS := 16
+const GRID_X := 82.0
+const BAR_TOP := 984.0
 
 var _me := "player"
 var _opp := "kaiba"
@@ -111,8 +122,10 @@ func _tag_fix() -> void:
 	var other := _vs_their_char if not versus.is_empty() else _opp      # (in a room: who the other person plays as)
 	if _mate == "" or _mate == "player" or _mate in [_me, other]:
 		_mate = _tag_free([_me, other, _opp2])
+		_mate_deck = _default_their_deck(_mate)
 	if _opp2 == "" or _opp2 == "player" or _opp2 in [_me, other, _mate]:
 		_opp2 = _tag_free([_me, other, _mate])
+		_opp2_deck = _default_their_deck(_opp2)
 
 
 func _set_tag(on: bool) -> void:
@@ -139,104 +152,23 @@ func _set_tag(on: bool) -> void:
 
 
 func _build_tag_tiles() -> void:
-	for side in ["mate", "opp2"]:
-		var host: Control = _slots["me" if side == "mate" else "opp"]["button"]
-		var b := Button.new()
-		b.position = Vector2(14, 92)
-		b.size = Vector2(134, 176)
-		b.focus_mode = Control.FOCUS_NONE
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.clip_contents = true
-		b.visible = false
-		b.tooltip_text = "Choose your partner" if side == "mate" else "Choose their second duelist"
-		host.add_child(b)
-		# (0.99.0) The picture and the name band are cut to the tile's rounded shape, inside its rim
-		# (a plain clip left their square corners poking out past the rounded border).
-		var mask := Panel.new()
-		var msb := StyleBoxFlat.new()
-		msb.bg_color = Color.WHITE
-		msb.set_corner_radius_all(9)
-		msb.anti_aliasing = true
-		mask.add_theme_stylebox_override("panel", msb)
-		mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-		mask.position = Vector2(4, 4)
-		mask.size = b.size - Vector2(8, 8)
-		mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(mask)
-		var pic := TextureRect.new()
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.position = Vector2(-12, 18)
-		pic.size = Vector2(150, 188)
-		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mask.add_child(pic)
-		var head := UITheme.label(Loc.t("PARTNER") if side == "mate" else Loc.t("2ND RIVAL"), 13, Color.WHITE, UITheme.semi_font())
-		head.position = Vector2(0, 3)
-		head.size = Vector2(134, 18)
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(head)
-		var shade := ColorRect.new()
-		shade.color = Color(0, 0, 0, 0.62)
-		shade.position = Vector2(-4, 144)
-		shade.size = Vector2(134, 32)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mask.add_child(shade)
-		var nm := UITheme.label("", 17, Color.WHITE, UITheme.title_font())
-		nm.position = Vector2(4, 151)
-		nm.size = Vector2(126, 22)
-		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nm.clip_text = true
-		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(nm)
-		b.pressed.connect(func():
-			if not versus.is_empty() and not bool(versus.get("host", false)):
-				Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
-				return
-			_picking = side
-			Sfx.play("card", -8.0)
-			_refresh_pick())
-		_tag_tiles[side] = {"button": b, "pic": pic, "name": nm, "key": "", "head": head}
-
+	pass      # (0.99.0 revamp: the partners stand on the stage now, see _build_slots)
 
 func _refresh_tag() -> void:
-	var on := _tag_on()
-	for side in _tag_tiles:
-		var t: Dictionary = _tag_tiles[side]
-		var b: Button = t["button"]
-		b.visible = on
-		if not on:
-			continue
-		var key: String = _mate if side == "mate" else _opp2
-		var info := Portraits.info(key)
-		var col: Color = info.get("color", UITheme.ACCENT)
-		var picking: bool = _picking == side
+	var now := ("tag" if _tag_on() else "") if not versus.has("rid") else _net_tag_mode
+	for mode in _mode_segs:
+		var b: Button = _mode_segs[mode]
+		var on: bool = mode == now
+		var col := Color("5cf08a") if mode != "" else UITheme.ACCENT
 		for st in ["normal", "hover", "pressed", "focus"]:
-			var sb := UITheme.panel_box(Color(col.darkened(0.55), 0.96), 12, Comic.YELLOW if picking else (col.lightened(0.3) if st == "hover" else Color(1, 1, 1, 0.55)))
-			sb.set_border_width_all(4 if picking else 2)
+			var sb := UITheme.button_box(col if on else (Color(1, 1, 1, 0.08) if st == "hover" else Color(0, 0, 0, 0)), Color(0, 0, 0, 0), 20)
 			b.add_theme_stylebox_override(st, sb)
-		if str(t["key"]) != key:
-			t["key"] = key
-			(t["pic"] as TextureRect).texture = Portraits.get_portrait(key)
-			Avatars.warm(key)
-		elif (t["pic"] as TextureRect).texture == null:
-			(t["pic"] as TextureRect).texture = Portraits.get_portrait(key)
-		(t["name"] as Label).text = str(info.get("short", info.get("name", key))).to_upper()
-		if _net_tag_mode == "coop":
-			(t["head"] as Label).text = Loc.t("1ST RIVAL") if side == "mate" else Loc.t("2ND RIVAL")
-		elif _net_tag_mode == "vs":
-			(t["head"] as Label).text = Loc.t("YOUR PARTNER") if side == "mate" else Loc.t("THEIR PARTNER")
-		else:
-			(t["head"] as Label).text = Loc.t("PARTNER") if side == "mate" else Loc.t("2ND RIVAL")
-	if _tag_head != null and is_instance_valid(_tag_head):
-		_tag_head.modulate = Color(1.25, 1.25, 1.25) if on else Color.WHITE
-		var foot := Loc.t("ON: tap to go back to 1 vs 1") if on else Loc.t("You and a partner against two")
-		if _net_tag_mode == "vs":
-			foot = Loc.t("Each of you with a CPU partner")
-		elif _net_tag_mode == "coop":
-			foot = Loc.t("You two against two CPUs")
-		(_tag_head.get_meta("foot") as Label).text = foot
-		_fit_line(_tag_head.get_meta("foot") as Label)
+		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(fc, Comic.INK if on else UITheme.TEXT_DIM)
+		for ic in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			b.add_theme_color_override(ic, Comic.INK if on else UITheme.TEXT_DIM)
+
+
 var _picking := "opp"
 var _era := ""
 var _difficulty := 1
@@ -385,6 +317,7 @@ func _ready() -> void:
 	_root.add_child(bar)
 	_build_picker()
 	_build_slots()
+	_build_mode_switch.call_deferred()
 	_build_tag_tiles()
 	_build_setup()
 	_build_tabs()
@@ -393,14 +326,14 @@ func _ready() -> void:
 	_grid = GridContainer.new()
 	# Ten across, three rows: the roster owns the bottom left and never reaches the setup
 	# column on the right.
-	_grid.columns = 10      # (ten across since Crowler, Sheppard and Bastion joined: 29 tiles in three rows)
+	_grid.columns = GRID_COLS      # (0.99.0 revamp: the roster runs the whole width under the stage)
 	_grid.add_theme_constant_override("h_separation", 7)
 	_grid.add_theme_constant_override("v_separation", 7)
 	# (0.80.2) With 43 duelists the roster is five rows: it scrolls (wheel, drag of the bar, and the
 	# arrows / controller follow the focused tile), three rows on show, never under the bottom edge.
 	_grid_scroll = ScrollContainer.new()
-	_grid_scroll.position = Vector2(64, 632)
-	_grid_scroll.size = Vector2(CELL.x * 10 + 7 * 9 + 18, H - 632 - 20)
+	_grid_scroll.size = Vector2(CELL.x * GRID_COLS + 7 * (GRID_COLS - 1) + 18, BAR_TOP - ROSTER_TOP - 56)
+	_grid_scroll.position = Vector2(round((W - _grid_scroll.size.x) / 2.0), ROSTER_TOP + 50)
 	_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_grid_scroll.follow_focus = true
@@ -412,6 +345,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--fd-tag" and versus.is_empty():      # dev: Free Duel opens with Tag Duel on
 			get_tree().create_timer(0.5).timeout.connect(func(): _set_tag(true))
+		elif arg.begins_with("--fd-shots="):      # dev: pictures of each panel of the screen, one after another
+			_dev_shots(arg.trim_prefix("--fd-shots="))
 		elif arg.begins_with("--fd-pick=") and versus.is_empty():      # dev: ... and choosing for that seat (mate, opp2)
 			var seat_pick := arg.trim_prefix("--fd-pick=")
 			get_tree().create_timer(0.9).timeout.connect(func():
@@ -428,6 +363,24 @@ func _ready() -> void:
 						if str(t.get_meta("key", "")) == k:
 							(t as Button).pressed.emit()
 					print("VS PICK NOW ", _me)
+
+
+func _dev_shots(prefix: String) -> void:
+	var steps := [["main", ""], ["deck_opp", "opp"], ["deck_me", "me"], ["field", "field"], ["difficulty", "difficulty"], ["rules", "rules"]]
+	if "--fd-tag" in OS.get_cmdline_user_args():
+		steps.insert(2, ["deck_mate", "mate"])
+	await get_tree().create_timer(9.0).timeout
+	for st in steps:
+		var what := str(st[1])
+		if what in ["opp", "me", "mate", "opp2"]:
+			_open_deck(what)
+		elif what != "":
+			_open_pop(what, Loc.t(what.to_upper()))
+		await get_tree().create_timer(2.5).timeout
+		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, str(st[0])])
+		print("FD SHOT ", st[0])
+		_close_pop()
+		await get_tree().create_timer(0.6).timeout
 
 
 ## The tile of whoever is picked gets the keyboard / controller focus, so arrows start there.
@@ -476,7 +429,9 @@ func _process(delta: float) -> void:
 		if is_instance_valid(z):
 			_fit_tile(z as TextureRect, str((z as TextureRect).get_meta("key", "")))
 	for side in _slots:
-		_fit_slot(_slots[side]["portrait"], str(_slots[side]["key"]))
+		_place_seat(side, delta)
+	if _backdrop:
+		_backdrop.queue_redraw()      # (the floor lights follow the seats as they slide)
 	if _zoom_t < 0.0:
 		_zoom_tiles.clear()
 	_zoom_t -= delta
@@ -487,19 +442,27 @@ func _process(delta: float) -> void:
 		if at != null:
 			(_arena_tiles[ak][1] as TextureRect).texture = at
 			_arena_wait.erase(ak)
-	# The two big portraits come in when their models are read (on a worker thread).
+	# The standing pictures come in when their models are read (on a worker thread).
 	for side in _big_wait.keys():
 		var bk := str(_big_wait[side])
-		if Avatars.ready_now(bk) or Portraits.holds(bk):
-			_big_wait.erase(side)
-			var bpt: TextureRect = _slots[side]["portrait"]
-			bpt.texture = Portraits.get_portrait(bk, true)
-			_fit_slot(bpt, bk)
-			bpt.modulate.a = 0.0
-			create_tween().tween_property(bpt, "modulate:a", 1.0, 0.25)
-			break        # (one a frame: each is a small 3D picture to set up)
+		var bpt: TextureRect = _slots[side]["portrait"]
+		var tex: Texture2D = null
+		if Avatars.has_avatar(bk):
+			tex = Avatars.full_body(bk)
+			if tex == null:
+				continue
+			_slots[side]["full"] = true
 		else:
-			Avatars.warm(bk)
+			tex = Portraits.get_portrait(bk, true)
+			_slots[side]["full"] = false
+		_big_wait.erase(side)
+		bpt.texture = tex
+		_place_seat(side, 0.0)
+		bpt.modulate.a = 0.0
+		var ftw := create_tween()
+		ftw.tween_interval(0.06)
+		ftw.tween_property(bpt, "modulate:a", 1.0, 0.25)
+		break        # (one a frame: each is a small 3D picture to set up)
 	# Roster portraits: one a frame, and only once its model has been read, so the screen opens
 	# at once and nothing stops to read a file. The ones still waiting go to the back of the line.
 	for i in 2:
@@ -518,10 +481,7 @@ func _process(delta: float) -> void:
 			create_tween().tween_property(job[0], "modulate:a", 1.0, 0.2)
 		_retouch = true
 	if _pending.is_empty() and _retouch:
-		# Asking again keeps the two big portraits among the few that stay animated.
 		_retouch = false
-		Portraits.get_portrait(_me, true)
-		Portraits.get_portrait(_opp, true)
 	if _go and not _starting:
 		_go.modulate = Color(1, 1, 1).lerp(Color(1.25, 1.25, 1.25), 0.5 + 0.5 * sin(_t * 3.0))
 	# The ribbon on the side being chosen breathes, so the eye lands on it.
@@ -534,19 +494,35 @@ func _process(delta: float) -> void:
 ## Two tinted halves split by a slash, in each duelist's color.
 func _draw_backdrop() -> void:
 	var o := _root.position if _root else Vector2.ZERO
-	var a: Color = Portraits.info(_me).get("color", UITheme.ACCENT)
-	var b: Color = Portraits.info(_opp).get("color", UITheme.DANGER)
-	var mid := o.x + 599.0
-	var top := o.y + 104.0
-	var bot := o.y + 566.0
-	# Two halves washed in the duelists' colors, split by a slash of light.
-	var left := PackedVector2Array([Vector2(0, top), Vector2(mid + 70, top), Vector2(mid - 70, bot), Vector2(0, bot)])
-	var right := PackedVector2Array([Vector2(mid + 70, top), Vector2(o.x + 1146, top), Vector2(o.x + 1146, bot), Vector2(mid - 70, bot)])
-	_backdrop.draw_polygon(left, PackedColorArray([Color(a.darkened(0.5), 0.5), Color(a.darkened(0.2), 0.55), Color(a.darkened(0.65), 0.6), Color(a.darkened(0.75), 0.55)]))
-	_backdrop.draw_polygon(right, PackedColorArray([Color(b.darkened(0.2), 0.55), Color(b.darkened(0.5), 0.5), Color(b.darkened(0.75), 0.55), Color(b.darkened(0.65), 0.6)]))
-	_backdrop.draw_line(Vector2(0, top), Vector2(o.x + 1146, top), Color(1, 1, 1, 0.14), 1.5)
-	_backdrop.draw_line(Vector2(0, bot), Vector2(o.x + 1146, bot), Color(1, 1, 1, 0.14), 1.5)
-	_backdrop.draw_line(Vector2(mid + 70, top), Vector2(mid - 70, bot), Color(1, 1, 1, 0.85), 3.0, true)
+	var teams := _teams()
+	var a: Color = Portraits.info(_seat_key(str(teams[0][teams[0].size() - 1]))).get("color", UITheme.ACCENT)
+	var b: Color = Portraits.info(_seat_key(str(teams[1][0]))).get("color", UITheme.DANGER)
+	var mid := o.x + W / 2.0
+	var top := o.y + STAGE_TOP - 4.0
+	var bot := o.y + STAGE_TOP + SEAT_H
+	var right := _backdrop.size.x
+	# The stage: two halves washed in each team's color, split by a slash of light.
+	var lp := PackedVector2Array([Vector2(0, top), Vector2(mid + 80, top), Vector2(mid - 80, bot), Vector2(0, bot)])
+	var rp := PackedVector2Array([Vector2(mid + 80, top), Vector2(right, top), Vector2(right, bot), Vector2(mid - 80, bot)])
+	_backdrop.draw_polygon(lp, PackedColorArray([Color(a.darkened(0.6), 0.42), Color(a.darkened(0.25), 0.5), Color(a.darkened(0.7), 0.62), Color(a.darkened(0.8), 0.6)]))
+	_backdrop.draw_polygon(rp, PackedColorArray([Color(b.darkened(0.25), 0.5), Color(b.darkened(0.6), 0.42), Color(b.darkened(0.8), 0.6), Color(b.darkened(0.7), 0.62)]))
+	_backdrop.draw_line(Vector2(0, top), Vector2(right, top), Color(1, 1, 1, 0.12), 1.5)
+	_backdrop.draw_line(Vector2(0, bot), Vector2(right, bot), Color(1, 1, 1, 0.12), 1.5)
+	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color(1, 1, 1, 0.85), 3.0, true)
+	# A lit disc under each duelist's feet; the seat being chosen glows brightest.
+	for side in _slots:
+		var pb: Control = _slots[side]["button"]
+		if not pb.visible:
+			continue
+		var col: Color = Portraits.info(_seat_key(side)).get("color", UITheme.ACCENT)
+		var c := o + pb.position + Vector2(pb.size.x / 2.0, FLOOR_Y + 2.0)
+		var rx := minf(pb.size.x * 0.36, 170.0)
+		var on: bool = side == _picking
+		_backdrop.draw_set_transform(c, 0.0, Vector2(1.0, 0.2))
+		_backdrop.draw_circle(Vector2.ZERO, rx * 1.15, Color(col, 0.16))
+		_backdrop.draw_circle(Vector2.ZERO, rx, Color(col.darkened(0.3), 0.5 if on else 0.34))
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col.lightened(0.35), 1.0 if on else 0.55), 8.0 if on else 5.0, true)
+		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _enter() -> void:
@@ -554,8 +530,8 @@ func _enter() -> void:
 	create_tween().tween_property(self, "modulate:a", 1.0, 0.22)
 	for side in _slots:
 		var b: Control = _slots[side]["button"]
-		var home := b.position
-		b.position.x += -160.0 if side == "me" else 160.0
+		var home := _seat_rect(side).position
+		b.position = home + Vector2(-180.0 if side in _teams()[0] else 180.0, 0)
 		create_tween().tween_property(b, "position", home, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if _vs:
 		_vs.modulate.a = 0.0
@@ -567,79 +543,68 @@ func _enter() -> void:
 # ------------------------------------------------------------------ duelist panels
 
 func _build_slots() -> void:
-	for side in ["me", "opp"]:
+	# (0.99.0 revamp) The stage: every duelist in this duel standing head to toe, side by side,
+	# each with their name, title and Deck under their feet. Two seats in a duel of one against
+	# one, four in a Tag Duel. A seat is tapped to choose for it; its Deck to change the Deck.
+	for side in ["me", "mate", "opp", "opp2"]:
 		var b := Button.new()
 		b.flat = true
-		UITheme.clip_safe(b)
-		b.size = PANEL_SIZE
-		b.position = Vector2(64 if side == "me" else 628, 116)
-		b.pivot_offset = PANEL_SIZE / 2.0
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var none := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			b.add_theme_stylebox_override(st, none)
+		b.size = Vector2(700, SEAT_H)
+		b.position = Vector2(120 if side in ["me", "mate"] else 1100, STAGE_TOP)
+		b.visible = side in ["me", "opp"]
 		b.pressed.connect(func():
+			if _starting:
+				return
+			if side in ["mate", "opp2"] and not versus.is_empty() and not bool(versus.get("host", false)):
+				Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
+				return
 			_picking = side
 			Sfx.play("card", -8.0)
 			_refresh_pick())
 		_root.add_child(b)
-		var glow := ColorRect.new()
-		glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# A soft light behind them, in their color.
+		var glow := TextureRect.new()
+		var gg := Gradient.new()
+		gg.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		gg.colors = PackedColorArray([Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.0)])
+		var gt := GradientTexture2D.new()
+		gt.gradient = gg
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(0.5, 0.0)
+		gt.width = 128
+		gt.height = 128
+		glow.texture = gt
+		glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		glow.stretch_mode = TextureRect.STRETCH_SCALE
 		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(glow)
-		# The portrait is taller than the panel: pin it to the top so the face always shows.
 		var pt := TextureRect.new()
 		pt.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pt.stretch_mode = TextureRect.STRETCH_SCALE
-		pt.size = Vector2(PANEL_SIZE.x, PANEL_SIZE.x * 640.0 / 512.0)
-		pt.position = Vector2(0, 6)
 		pt.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pt.flip_h = side == "opp"
+		pt.flip_h = side in ["opp", "opp2"]
 		b.add_child(pt)
-		var grad := Gradient.new()
-		grad.offsets = PackedFloat32Array([0.0, 0.42, 1.0])
-		grad.colors = PackedColorArray([Color(Comic.INK, 0.0), Color(Comic.INK, 0.0), Color(Comic.INK, 0.9)])
-		var gt := GradientTexture2D.new()
-		gt.gradient = grad
-		gt.fill_from = Vector2(0.5, 0.0)
-		gt.fill_to = Vector2(0.5, 1.0)
-		var shade := TextureRect.new()
-		shade.texture = gt
-		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		shade.stretch_mode = TextureRect.STRETCH_SCALE
-		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(shade)
 		var tag_bg := PanelContainer.new()
-		tag_bg.position = Vector2(16, 16)
+		tag_bg.position = Vector2(14, 10)
 		tag_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(tag_bg)
-		var tag := UITheme.label("", 18, Color(0.02, 0.04, 0.08), UITheme.title_font())
-		tag_bg.add_child(tag)
-		var ace := TextureRect.new()
-		ace.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ace.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ace.size = Vector2(104, 152)
-		ace.position = Vector2(PANEL_SIZE.x - 128, PANEL_SIZE.y - 300)   # (above the name and the lines under it, never on them)
-		ace.pivot_offset = ace.size / 2.0
-		ace.rotation = deg_to_rad(6.0)
-		ace.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(ace)
-		var name_l := Comic.label("", 46, Color.WHITE)
-		name_l.position = Vector2(20, PANEL_SIZE.y - 132)
-		name_l.size = Vector2(PANEL_SIZE.x - 44, 52)
-		name_l.clip_text = true
-		b.add_child(name_l)
-		var title_l := UITheme.label("", 19, UITheme.GOLD, UITheme.semi_font())
-		title_l.position = Vector2(22, PANEL_SIZE.y - 80)
-		title_l.size = Vector2(PANEL_SIZE.x - 44, 26)
-		title_l.clip_text = true
-		title_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.add_child(title_l)
-		var sub := UITheme.label("", 18, UITheme.TEXT_DIM)
-		sub.position = Vector2(22, PANEL_SIZE.y - 52)
-		sub.size = Vector2(PANEL_SIZE.x - 44, 24)
-		sub.clip_text = true
-		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.add_child(sub)
-		# (Their panel only) the medals you hold against them: ★ ☆ ☆ in the top right corner.
+		var thb := HBoxContainer.new()
+		thb.add_theme_constant_override("separation", 6)
+		thb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag_bg.add_child(thb)
+		var ticon := UIIcons.rect({"me": "person", "mate": "pair", "opp": "swords", "opp2": "swords"}[side], 17.0)
+		ticon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		thb.add_child(ticon)
+		var tag := UITheme.label("", 17, Color(0.02, 0.04, 0.08), UITheme.title_font())
+		thb.add_child(tag)
+		# (Their seat only) the medals you hold against them.
 		var mbg := PanelContainer.new()
 		var msb := UITheme.panel_box(Color(0.02, 0.03, 0.08, 0.72), 10, Color(UITheme.GOLD, 0.55))
 		msb.content_margin_left = 10
@@ -647,30 +612,77 @@ func _build_slots() -> void:
 		msb.content_margin_top = 2
 		msb.content_margin_bottom = 2
 		mbg.add_theme_stylebox_override("panel", msb)
-		mbg.position = Vector2(PANEL_SIZE.x - 108, 16)
 		mbg.mouse_filter = Control.MOUSE_FILTER_PASS
 		mbg.visible = side == "opp"
 		b.add_child(mbg)
-		var medals := UITheme.label("", 20, UITheme.GOLD, UITheme.semi_font())
+		var medals := UITheme.label("", 19, UITheme.GOLD, UITheme.semi_font())
 		medals.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mbg.add_child(medals)
-		# The side the roster is choosing for says so, in a ribbon across the top of its panel.
+		var name_l := Comic.label("", 44, Color.WHITE)
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_l.clip_text = true
+		name_l.add_theme_color_override("font_outline_color", Color(Comic.INK, 0.85))
+		name_l.add_theme_constant_override("outline_size", 8)
+		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(name_l)
+		var title_l := UITheme.label("", 20, UITheme.GOLD, UITheme.semi_font())
+		title_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_l.clip_text = true
+		title_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		title_l.add_theme_constant_override("outline_size", 5)
+		title_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(title_l)
+		# Their Deck: its ace, its name, and a tap opens the choice.
+		var chip := Button.new()
+		chip.focus_mode = Control.FOCUS_NONE
+		chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		chip.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.02, 0.035, 0.08, 0.6), Color(1, 1, 1, 0.2), 23))
+		chip.add_theme_stylebox_override("hover", UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 23))
+		chip.add_theme_stylebox_override("pressed", UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 23))
+		chip.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		chip.pressed.connect(func(): _open_deck(side))
+		b.add_child(chip)
+		var ace := TextureRect.new()
+		ace.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ace.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ace.position = Vector2(14, 5)
+		ace.size = Vector2(26, 36)
+		ace.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(ace)
+		var sub := UITheme.label("", 16, Color.WHITE, UITheme.semi_font())
+		sub.position = Vector2(48, 11)
+		sub.clip_text = true
+		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(sub)
+		var arrow := UITheme.label("▾", 20, UITheme.TEXT_DIM)
+		arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(arrow)
+		var rec := UITheme.label("", 14, UITheme.TEXT_DIM)
+		rec.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rec.clip_text = true
+		rec.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		rec.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		rec.add_theme_constant_override("outline_size", 4)
+		rec.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(rec)
+		# The seat being chosen says so, over their head.
 		var ribbon := PanelContainer.new()
-		ribbon.position = Vector2(0, 0)
-		ribbon.size = Vector2(PANEL_SIZE.x, 40)
 		ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ribbon.visible = false
 		b.add_child(ribbon)
-		var ribbon_l := UITheme.label("", 22, Color.WHITE, UITheme.title_font())
+		var ribbon_l := UITheme.label("", 18, Color.WHITE, UITheme.title_font())
 		ribbon_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ribbon.add_child(ribbon_l)
 		_slots[side] = {"button": b, "portrait": pt, "name": name_l, "title": title_l, "sub": sub, "tag": tag,
-				"tag_bg": tag_bg, "ace": ace, "glow": glow, "key": "", "ribbon": ribbon, "ribbon_l": ribbon_l, "medals": medals, "medals_bg": mbg}
-	_vs = UITheme.label("VS", 104, Color.WHITE, Comic.shout_font())
-	_vs.position = Vector2(549, 286)
-	_vs.z_index = 5           # over both duelists' panels, also the one that is lifted while you pick
-	_vs.size = Vector2(100, 100)
-	_vs.pivot_offset = Vector2(50, 50)
+				"tag_bg": tag_bg, "ace": ace, "glow": glow, "key": "", "ribbon": ribbon, "ribbon_l": ribbon_l,
+				"medals": medals, "medals_bg": mbg, "chip": chip, "tag_icon": ticon, "arrow": arrow, "rec": rec, "front": 1.0, "full": false}
+	_vs = UITheme.label("VS", 112, Color.WHITE, Comic.shout_font())
+	_vs.position = Vector2(W / 2.0 - 70.0, STAGE_TOP + 150.0)
+	_vs.z_index = 5
+	_vs.size = Vector2(140, 120)
+	_vs.pivot_offset = Vector2(70, 60)
 	_vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_vs.add_theme_color_override("font_outline_color", Color(Comic.INK, 0.9))
 	_vs.add_theme_constant_override("outline_size", 10)
@@ -680,15 +692,132 @@ func _build_slots() -> void:
 	_vs.add_theme_constant_override("shadow_outline_size", 26)
 	_vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_vs)
+	_layout_seats(false)
 
 
+## Who sits where: the seats in this duel, left team then right team, each team's first duelist
+## next to the middle. In a duel room played together (coop) the two people are the left team.
+func _teams() -> Array:
+	if not _tag_on():
+		return [["me"], ["opp"]]
+	if _net_tag_mode == "coop":
+		return [["opp", "me"], ["mate", "opp2"]]
+	return [["mate", "me"], ["opp", "opp2"]]
+
+
+func _seat_rect(side: String) -> Rect2:
+	var teams := _teams()
+	if teams[0].size() == 1:
+		return Rect2(Vector2(150, STAGE_TOP) if side == "me" else Vector2(1070, STAGE_TOP), Vector2(700, SEAT_H))
+	for t in 2:
+		var i: int = (teams[t] as Array).find(side)
+		if i >= 0:
+			var x0 := 50.0 if t == 0 else 1030.0
+			return Rect2(Vector2(x0 + i * 420.0, STAGE_TOP), Vector2(420, SEAT_H))
+	return Rect2(Vector2(-900, STAGE_TOP), Vector2(420, SEAT_H))
+
+
+## Each seat to its place and size (sliding there when `animated`), and what is inside laid out.
+func _layout_seats(animated := true) -> void:
+	var teams := _teams()
+	var tag: bool = (teams[0] as Array).size() > 1
+	for side in _slots:
+		var sl: Dictionary = _slots[side]
+		var b: Button = sl["button"]
+		var shown := false
+		for t in teams:
+			if side in t:
+				shown = true
+		b.visible = shown
+		if not shown:
+			continue
+		var r := _seat_rect(side)
+		b.size = r.size
+		b.pivot_offset = r.size / 2.0
+		if animated and b.position.distance_to(r.position) > 2.0:
+			create_tween().tween_property(b, "position", r.position, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		else:
+			b.position = r.position
+		var w := r.size.x
+		var name_l: Label = sl["name"]
+		name_l.position = Vector2(10, FLOOR_Y + 4)
+		name_l.size = Vector2(w - 20, 52)
+		name_l.set_meta("base", 36 if tag else 48)
+		var title_l: Label = sl["title"]
+		title_l.position = Vector2(10, FLOOR_Y + 58)
+		title_l.size = Vector2(w - 20, 26)
+		var cw := minf(w - 60.0, 340.0)
+		var chip: Button = sl["chip"]
+		chip.position = Vector2((w - cw) / 2.0, FLOOR_Y + 86)
+		chip.size = Vector2(cw, 46)
+		(sl["sub"] as Label).size = Vector2(cw - 48 - 34, 24)
+		(sl["arrow"] as Label).position = Vector2(cw - 30, 10)
+		var rec: Label = sl["rec"]
+		rec.position = Vector2(10, FLOOR_Y + 138)
+		rec.size = Vector2(w - 20, 20)
+		(sl["medals_bg"] as Control).position = Vector2(w - 110, 10)
+		var glow: TextureRect = sl["glow"]
+		glow.size = Vector2(w * 0.95, FLOOR_Y * 0.95)
+		glow.position = Vector2(w * 0.025, FLOOR_Y * 0.08)
+	if _vs:
+		_vs.position = Vector2(W / 2.0 - 70.0, STAGE_TOP + (190.0 if tag else 150.0))
+	if _quote:
+		# (what the rival says, beside them: one against one only, there is room for it then)
+		var orr := _seat_rect("opp")
+		_quote.position = Vector2(orr.position.x + orr.size.x * 0.64, STAGE_TOP + 70.0)
+		_quote.size = Vector2(orr.size.x * 0.34, 150)
+	if _vs_cover != null and is_instance_valid(_vs_cover):
+		var crect := _seat_rect("opp")
+		_vs_cover.position = crect.position + Vector2(10, 10)
+		_vs_cover.size = crect.size - Vector2(20, 20)
+	if _backdrop:
+		_backdrop.queue_redraw()
+
+
+## The standing picture in its seat: feet on the floor, at the same scale for everybody; the seat
+## being chosen (or a team's first duelist) a step forward and a little bigger.
+func _place_seat(side: String, delta: float) -> void:
+	var sl: Dictionary = _slots[side]
+	var b: Button = sl["button"]
+	if not b.visible:
+		return
+	var pt: TextureRect = sl["portrait"]
+	var key := str(sl["key"])
+	var tag: bool = (_teams()[0] as Array).size() > 1
+	var want := 1.0
+	if tag:
+		var team: Array = _teams()[0] if side in _teams()[0] else _teams()[1]
+		var lead := "me" if "me" in team else ("opp" if "opp" in team else "mate")
+		var front := _picking if _picking in team else lead
+		want = 1.0 if side == front else 0.86
+	sl["front"] = lerpf(float(sl["front"]), want, 1.0 - exp(-delta * 9.0)) if delta > 0.0 else want
+	var k := float(sl["front"])
+	var w := b.size.x
+	if bool(sl["full"]):
+		var vh := Avatars.full_view(key)
+		if vh <= 0.0:
+			vh = 2.15
+		var ppm := (PX_PER_M_TAG if tag else PX_PER_M) * k
+		var h := vh * ppm
+		var fs := Avatars.full_size()
+		var pw := h * float(fs.x) / float(fs.y)
+		pt.size = Vector2(pw, h)
+		pt.position = Vector2((w - pw) / 2.0, FLOOR_Y - h + 6.0)
+	else:
+		# (no model: their drawn picture, waist up, standing in the same place)
+		var hh := (FLOOR_Y - 10.0) * k
+		var ww := hh * 512.0 / 640.0
+		pt.size = Vector2(ww, hh)
+		pt.position = Vector2((w - ww) / 2.0, FLOOR_Y - hh)
+	pt.modulate = pt.modulate.lerp(Color.WHITE if k > 0.95 else Color(0.82, 0.84, 0.9), 0.2)
+	pt.z_index = 1 if k > 0.95 else 0
 func _peek_deck() -> void:
-	var deck := _deck_of("opp")
+	var deck := _deck_of(_deck_for)
 	if not CardData.has_deck(deck):
 		Router.toast(Loc.t("Their deck needs the card database."))
 		return
 	Sfx.play("select", -4.0)
-	var dp := DeckPeek.new(_opp, deck)
+	var dp := DeckPeek.new(_seat_key(_deck_for), deck)
 	dp.z_index = 200
 	add_child(dp)
 
@@ -705,11 +834,15 @@ func _peek_mine() -> void:
 
 
 func _deck_of(side: String) -> String:
-	if side == "opp" and _their_deck.begins_with("@"):
-		return DeckTiers.with_version(str(Characters.get_char(_opp).get("deck", "")), _their_deck.substr(1))
-	if side == "opp" and _their_deck != "":
-		return _their_deck
-	return _my_deck if side == "me" else str(Characters.get_char(_opp).get("deck", ""))
+	if side == "me":
+		return _my_deck
+	var base := str(Characters.get_char(_seat_key(side)).get("deck", ""))
+	var d := _seat_deck(side)
+	if d.begins_with("@"):
+		return DeckTiers.with_version(base, d.substr(1))
+	if d != "":
+		return d
+	return base
 
 
 ## The strongest monster in a deck: what goes on the panel as the duelist's ace.
@@ -745,41 +878,41 @@ func _fit_font(l: Label, base: int) -> void:
 	l.add_theme_font_size_override("font_size", sz)
 
 
+func _seat_key(side: String) -> String:
+	return {"me": _me, "opp": _opp, "mate": _mate, "opp2": _opp2}.get(side, _opp)
+
+
 func _refresh_slots() -> void:
+	_layout_seats()
+	var tag := _tag_on()
 	for side in _slots:
-		var key: String = _me if side == "me" else _opp
 		var sl: Dictionary = _slots[side]
+		if not (sl["button"] as Control).visible:
+			continue
+		var key := _seat_key(side)
+		if key == "":
+			continue
 		var info := Portraits.info(key)
 		var col: Color = info.get("color", UITheme.ACCENT)
 		var changed: bool = sl["key"] != key
 		sl["key"] = key
-		if Avatars.ready_now(key) or Portraits.holds(key):
-			_big_wait.erase(side)
-			sl["portrait"].texture = Portraits.get_portrait(key, true)
-		elif changed or sl["portrait"].texture == null:
-			sl["portrait"].texture = null       # (the panel's own color shows until the model is read)
+		if changed or (sl["portrait"] as TextureRect).texture == null:
 			_big_wait[side] = key
-			Avatars.warm(key)
-		_fit_slot(sl["portrait"], key)
-		sl["name"].text = str(info.get("name", "")).to_upper()
-		_fit_font(sl["name"], 46)
-		sl["title"].text = Loc.t(str(info.get("title", "")))
-		# (0.85.0: the line "Plays aggressive / defensive / Sets traps" is gone. It came from the old
-		# opponent (DuelAI.style_for); the rules engine that runs the duels now has no styles, so the
-		# line promised something the duel did not do.)
-		_shrink(sl["title"], 19, 14)
+			if changed:
+				(sl["portrait"] as TextureRect).modulate.a = 0.0
+		(sl["name"] as Label).text = str(info.get("short" if tag else "name", info.get("name", ""))).to_upper()
+		_fit_font(sl["name"], int((sl["name"] as Label).get_meta("base", 48)))
+		(sl["title"] as Label).text = Loc.t(str(info.get("title", "")))
 		var deck_key := _deck_of(side)
-		sl["sub"].text = "%s  ·  %s" % [info.get("era", ""), _deck_words(deck_key)]
-		if side == "opp":
+		(sl["sub"] as Label).text = _deck_words(deck_key)
+		(sl["chip"] as Button).tooltip_text = Loc.t("Change the Deck")
+		var rec_bits: Array = []
+		if side == "opp" and versus.is_empty():
 			var rec := Collection.versus(key)
-			# Your record against them, and how close you are to earning their deck.
-			var bits: Array = [_deck_words(deck_key)]
 			if rec[0] + rec[1] > 0:
-				bits.append(Loc.t("%d W  %d L") % [rec[0], rec[1]])
+				rec_bits.append(Loc.t("%d W  %d L") % [rec[0], rec[1]])
 			if rec[0] < 3 and not Collection.decks_owned.has(str(info.get("deck", ""))):
-				bits.append(Loc.t("unlocks in %d wins") % (3 - rec[0]))
-			sl["sub"].text = "  ·  ".join(bits)
-			# The medals you hold against them, small in the corner of their panel.
+				rec_bits.append(Loc.t("unlocks in %d wins") % (3 - rec[0]))
 			var held: Array = Collection.medals(key)
 			var mtext := ""
 			for i in 3:
@@ -789,38 +922,59 @@ func _refresh_slots() -> void:
 			for i in 3:
 				tips.append("%s %s: %s  (+%d DP)" % ["★" if held[i] else "☆", Loc.t(str(Collection.MEDALS[i]["name"])), Loc.t(str(Collection.MEDALS[i]["how"])), int(Collection.MEDALS[i]["dp"])])
 			(sl["medals_bg"] as Control).tooltip_text = "\n".join(tips)
-		_shrink(sl["sub"], 18, 12)
+		elif side == "me":
+			(sl["rec"] as Label).text = ""
+			rec_bits.append(str(info.get("era", "")))
+		(sl["rec"] as Label).text = "  ·  ".join(rec_bits)
 		var ace := 0
-		if side == "opp":
+		if side != "me":
 			ace = int(Characters.get_char(key).get("ace", 0))
 		if ace == 0 or CardData.get_card(ace).is_empty():
 			ace = _deck_ace(deck_key)
 		_card_pic(sl["ace"], ace)
 		var active: bool = side == _picking
-		var sb := UITheme.button_box(Color(0.042, 0.0676, 0.136, 0.0), col if active else Color(1, 1, 1, 0.16), 20)
-		sb.set_border_width_all(4 if active else 1)
-		sb.set_content_margin_all(0)
-		if active:
-			sb.shadow_color = Color(col, 0.45)
-			sb.shadow_size = 22
-		for st in ["normal", "hover", "pressed", "focus"]:
-			sl["button"].add_theme_stylebox_override(st, sb)
-		sl["glow"].color = Color(col.darkened(0.55), 0.55)
-		var tsb := UITheme.button_box(col if active else Color(1, 1, 1, 0.85), Color(0, 0, 0, 0), 8)
+		(sl["glow"] as TextureRect).modulate = Color(col.lightened(0.1), 0.95 if active else 0.6)
+		var tsb := UITheme.button_box(col if active else Color(1, 1, 1, 0.88), Color(0, 0, 0, 0), 8)
 		tsb.content_margin_left = 12
 		tsb.content_margin_right = 12
 		tsb.content_margin_top = 2
 		tsb.content_margin_bottom = 2
-		sl["tag_bg"].add_theme_stylebox_override("panel", tsb)
-		sl["tag"].text = Loc.t("YOU") if side == "me" else Loc.t("OPPONENT")
-		if changed:
-			var b: Control = sl["button"]
-			b.scale = Vector2(0.96, 0.96)
-			create_tween().tween_property(b, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			sl["portrait"].modulate = Color(2.2, 2.2, 2.2)
-			create_tween().tween_property(sl["portrait"], "modulate", Color.WHITE, 0.3)
+		(sl["tag_bg"] as PanelContainer).add_theme_stylebox_override("panel", tsb)
+		var tcol: Color = (Comic.INK if col.get_luminance() > 0.45 else Color.WHITE) if active else Color(0.02, 0.04, 0.08)
+		(sl["tag"] as Label).add_theme_color_override("font_color", tcol)
+		(sl["tag_icon"] as TextureRect).modulate = tcol
+		(sl["tag"] as Label).text = _seat_word(side)
+		if changed and _shown_once:
+			var pb: Control = sl["button"]
+			pb.scale = Vector2(0.97, 0.97)
+			create_tween().tween_property(pb, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			# (a new face in the seat strikes their pose)
+			get_tree().create_timer(0.35).timeout.connect(func():
+				if is_instance_valid(self) and str(sl["key"]) == key:
+					Avatars.full_act(key, ["challenge", "agree", "chat"][randi() % 3]))
+	_shown_once = true
+	# Pictures nobody shows any more are let go (and their models with them).
+	var keep: Array = []
+	for side in _slots:
+		if (_slots[side]["button"] as Control).visible:
+			keep.append(_seat_key(side))
+	Avatars.full_keep(keep)
 	_backdrop.queue_redraw()
 	_repaint_world()
+
+
+var _shown_once := false
+
+
+## The word over a seat: YOU, PARTNER, OPPONENT, 2ND RIVAL (in a duel room, who is who).
+func _seat_word(side: String) -> String:
+	if _net_tag_mode == "coop":
+		return {"me": Loc.t("YOU"), "opp": str(versus.get("name", Loc.t("PARTNER"))).to_upper(), "mate": Loc.t("1ST RIVAL"), "opp2": Loc.t("2ND RIVAL")}[side]
+	if _net_tag_mode == "vs":
+		return {"me": Loc.t("YOU"), "opp": str(versus.get("name", Loc.t("OPPONENT"))).to_upper(), "mate": Loc.t("YOUR PARTNER"), "opp2": Loc.t("THEIR PARTNER")}[side]
+	if _tag_on():
+		return {"me": Loc.t("YOU"), "mate": Loc.t("PARTNER"), "opp": Loc.t("1ST RIVAL"), "opp2": Loc.t("2ND RIVAL")}[side]
+	return Loc.t("YOU") if side == "me" else Loc.t("OPPONENT")
 
 
 ## "Red-Eyes Deck" for a deck named "Red-Eyes"; a name that already says deck stays as it is.
@@ -850,9 +1004,9 @@ var _pick_title: Label
 ## Who the roster is choosing for, said loudly: two big switches over the roster.
 func _build_picker() -> void:
 	var box := HBoxContainer.new()
-	box.position = Vector2(690, 580)
+	box.position = Vector2(1100, ROSTER_TOP)
 	# (Its right end lines up with the roster's, whatever the language makes it measure.)
-	box.resized.connect(func(): box.position.x = 1146.0 - box.size.x)
+	box.resized.connect(func(): box.position.x = W - GRID_X - 18.0 - box.size.x)
 	box.add_theme_constant_override("separation", 10)
 	_root.add_child(box)
 	_pick_title = UITheme.label("", 20, UITheme.TEXT_DIM, UITheme.semi_font())
@@ -860,6 +1014,9 @@ func _build_picker() -> void:
 	box.add_child(_pick_title)
 	for side in ["me", "mate", "opp", "opp2"]:
 		var b := Button.new()
+		b.icon = UIIcons.tex({"me": "person", "mate": "pair", "opp": "swords", "opp2": "swords"}[side], 36)
+		b.add_theme_constant_override("icon_max_width", 17)
+		b.add_theme_constant_override("h_separation", 7)
 		b.custom_minimum_size = Vector2(140, 42)
 		b.visible = side in ["me", "opp"]
 		b.focus_mode = Control.FOCUS_NONE       # (Tab / Y switches it; arrows stay in the roster)
@@ -887,45 +1044,57 @@ func _refresh_picker() -> void:
 		b.custom_minimum_size.x = 116 if _tag_on() else 140
 		b.add_theme_font_size_override("font_size", 15 if _tag_on() else 18)
 		var col: Color = Portraits.info(str(seat_key[side])).get("color", UITheme.ACCENT)
-		b.text = ("●  " if on else "") + Loc.t({"me": "My duelist", "opp": "My opponent", "mate": "My partner", "opp2": "2nd rival"}[side])
+		b.text = Loc.t({"me": "My duelist", "opp": "My opponent", "mate": "My partner", "opp2": "2nd rival"}[side])
 		if _tag_on() and side == "opp":
-			b.text = ("●  " if on else "") + Loc.t("1st rival")
+			b.text = Loc.t("1st rival")
 		var sb := UITheme._chip_box(col if on else Color(0.09, 0.13, 0.25, 0.94))
 		for st in ["normal", "hover", "pressed", "focus"]:
 			b.add_theme_stylebox_override(st, sb)
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(fc, (Comic.INK if col.get_luminance() > 0.45 else Color.WHITE) if on else UITheme.TEXT)
+		for ic in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			b.add_theme_color_override(ic, (Comic.INK if col.get_luminance() > 0.45 else Color.WHITE) if on else UITheme.TEXT)
 		b.tooltip_text = "Choose who you play as" if side == "me" else "Choose who you duel against"
 	for side in _slots:
-		var pb: Control = _slots[side]["button"]
-		var on2: bool = side == _picking or (side == "me" and _picking == "mate") or (side == "opp" and _picking == "opp2")
-		# The side being chosen stands forward at full color under a ribbon that says so; the
-		# other one steps back, smaller and dark.
-		var want_mod := Color.WHITE if on2 else Color(0.36, 0.38, 0.46)
-		var want_scale := Vector2.ONE if on2 else Vector2(0.93, 0.93)
-		var tw := pb.create_tween().set_parallel(true)
-		tw.tween_property(pb, "modulate", want_mod, 0.18)
-		tw.tween_property(pb, "scale", want_scale, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		pb.z_index = 1 if on2 else 0
-		var col2: Color = Portraits.info(_me if side == "me" else _opp).get("color", UITheme.ACCENT)
-		var rb: PanelContainer = _slots[side]["ribbon"]
+		var sl: Dictionary = _slots[side]
+		var pb: Button = sl["button"]
+		var on2: bool = side == _picking and pb.visible
+		# The seat being chosen is lit, a ribbon over it says so; the others are a shade darker.
+		pb.create_tween().tween_property(pb, "modulate", Color.WHITE if on2 or side == _picking else Color(0.8, 0.82, 0.9), 0.18)
+		var col2: Color = Portraits.info(_seat_key(side)).get("color", UITheme.ACCENT)
+		var rb: PanelContainer = sl["ribbon"]
 		rb.visible = on2
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = col2
-		rsb.corner_radius_top_left = 16
-		rsb.corner_radius_top_right = 16
-		rsb.content_margin_top = 6
-		rsb.content_margin_bottom = 6
+		rsb.set_corner_radius_all(12)
+		rsb.anti_aliasing = true
+		rsb.content_margin_top = 4
+		rsb.content_margin_bottom = 4
+		rsb.content_margin_left = 14
+		rsb.content_margin_right = 14
+		rsb.shadow_color = Color(col2, 0.45)
+		rsb.shadow_size = 12
 		rb.add_theme_stylebox_override("panel", rsb)
-		var rl: Label = _slots[side]["ribbon_l"]
-		rl.text = "▼   " + (Loc.t("PICKING YOUR DUELIST") if side == "me" else Loc.t("PICKING YOUR OPPONENT")) + "   ▼"
-		if _picking == "mate" and side == "me":
-			rl.text = "▼   " + Loc.t("PICKING YOUR PARTNER") + "   ▼"
-		elif _picking == "opp2" and side == "opp":
-			rl.text = "▼   " + Loc.t("PICKING THE 2ND RIVAL") + "   ▼"
+		var rl: Label = sl["ribbon_l"]
+		rl.text = "▼  " + Loc.t({"me": "PICKING YOUR DUELIST", "opp": "PICKING YOUR OPPONENT", "mate": "PICKING YOUR PARTNER", "opp2": "PICKING THE 2ND RIVAL"}[side]) + "  ▼"
 		rl.add_theme_color_override("font_color", Comic.INK if col2.get_luminance() > 0.45 else Color.WHITE)
-		(_slots[side]["tag_bg"] as Control).position.y = 52.0 if on2 else 16.0
-		(_slots[side]["medals_bg"] as Control).position.y = 52.0 if on2 else 16.0
+		var rw := minf(pb.size.x - 30.0, 380.0)
+		rb.size = Vector2(rw, 34)
+		rb.position = Vector2((pb.size.x - rw) / 2.0, 6)
+		_fit_line_w(rl, 18, rw - 28.0)
+		var tg: Control = sl["tag_bg"]
+		tg.reset_size()
+		tg.position = Vector2(14, 46.0 if on2 else 10.0)
+		(sl["medals_bg"] as Control).position.y = 48.0 if on2 else 10.0
+
+
+## A label's letters made smaller until its line fits `w`.
+func _fit_line_w(l: Label, base: int, w: float) -> void:
+	var f: Font = l.get_theme_font("font")
+	var sz := base
+	while sz > 11 and f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > w:
+		sz -= 1
+	l.add_theme_font_size_override("font_size", sz)
 
 
 ## Next to the title: today's set duel, and the way into the Knockout.
@@ -933,8 +1102,15 @@ static var _daily := {}
 
 
 func _build_extras() -> void:
+	# (0.99.0 revamp) The other ways to play, small, together at the top right: today's set duel and
+	# the Knockout. Their details are in their tips.
 	if not is_inside_tree():
 		return
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.position = Vector2(1200, 30)
+	box.resized.connect(func(): box.position.x = W - 64.0 - box.size.x)
+	_root.add_child(box)
 	if str(_daily.get("day", "")) != Time.get_date_string_from_system():
 		_daily = Knockout.daily()
 	var day := _daily
@@ -945,11 +1121,8 @@ func _build_extras() -> void:
 		var text := Loc.t(str(day["text"]))
 		if text.contains("%s"):
 			text = text % str(Characters.get_char(str(day["lender"])).get("short", ""))
-		var b := _extra_button(Vector2(590, 22), Vector2(372, 80), UITheme.GOLD,
-				Loc.t("DUEL OF THE DAY") + ("   ✓" if done else "   +%d" % Knockout.DAILY_REWARD) + "      " + Loc.t("PLAY") + " ▶",
-				"%s  ·  %s" % [Loc.t("vs %s") % opp, Loc.t(str(tw["name"]))],
-				Loc.t("Won today. A new one tomorrow.") if done else text)
-		b.tooltip_text = "%s\n%s" % [text, (Loc.t("Already won today: you can play it again, it pays once a day.") if done
+		var b := _top_pill(Loc.t("Duel of the day"), "✓" if done else "+%d" % Knockout.DAILY_REWARD, UITheme.GOLD, "star")
+		b.tooltip_text = "%s  ·  %s\n%s\n%s" % [Loc.t("vs %s") % opp, Loc.t(str(tw["name"])), text, (Loc.t("Already won today: you can play it again, it pays once a day.") if done
 				else Loc.t("Win it for %d Duel Points. It pays once a day, and it changes at midnight.") % Knockout.DAILY_REWARD)]
 		b.pressed.connect(func():
 			if _starting:
@@ -958,38 +1131,90 @@ func _build_extras() -> void:
 			Router.match_state = {}
 			Sfx.play("quest", -6.0)
 			start.emit((Knockout.daily()["cfg"] as Dictionary).duplicate(true)))
-	# The Knockout is another screen, so its button looks like a way in: filled, with an arrow.
+		box.add_child(b)
 	var held: Dictionary = Collection.record.get("trophies", {})
 	var cups := int(held.get("1", 0)) + int(held.get("2", 0)) + int(held.get("3", 0))
-	var line := Loc.t("Open the bracket")
-	if Knockout.running():
-		line = Loc.t("%s next") % Loc.t(Knockout.round_name())
-	var k := _extra_button(Vector2(970, 22), Vector2(190, 80), UITheme.ACCENT, Loc.t("KNOCKOUT") + "   ▶", line, (Loc.t("Cups: %d") % cups) if cups > 0 else Loc.t("8 duelists, 3 rounds"), true)
-	k.tooltip_text = Loc.t("Another mode: eight duelists, three rounds. Lose once and you are out. Opens the bracket screen.")
+	var k := _top_pill(Loc.t("Knockout"), "▸", UITheme.ACCENT, "trophy")
+	var kline := Loc.t("Open the bracket") if not Knockout.running() else Loc.t("%s next") % Loc.t(Knockout.round_name())
+	k.tooltip_text = kline + "\n" + ((Loc.t("Cups: %d") % cups + "\n") if cups > 0 else "") + Loc.t("Another mode: eight duelists, three rounds. Lose once and you are out. Opens the bracket screen.")
 	k.pressed.connect(func():
 		if _starting:
 			return
 		Sfx.play("click")
 		knockout.emit())
-	# (0.97.8) Online moved out of Free Duel: the main menu's Multiplayer has it (with Local).
-	# (0.99.0) Tag Duel: a switch up here too, where it is seen.
-	_tag_head = _extra_button(Vector2(1168, 22), Vector2(208, 80), Color("5cf08a"), Loc.t("TAG DUEL") + "   ⇄", Loc.t("2 vs 2"), "", false)
-	_tag_head.set_meta("foot", _tag_head.get_child(_tag_head.get_child_count() - 1))
-	_tag_head.tooltip_text = Loc.t("A Tag Duel: you and a partner against two duelists. Each team shares its Life Points and its field; each duelist has their own Deck and hand, and the turns go round the four of you.")
-	_tag_head.pressed.connect(func():
-		if _starting:
-			return
-		Sfx.play("click")
-		if not versus.is_empty():
-			# (the duel room: the one who invited goes round off, each with a CPU, the two together)
-			if not versus.has("rid"):
-				Router.toast(Loc.t("Tag Duels are played from a duel room: invite them from Multiplayer."), 4.0)
-			elif not bool(versus.get("host", false)):
-				Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
-			else:
-				_set_net_tag({"": "vs", "vs": "coop", "coop": ""}[_net_tag_mode])
-			return
-		_set_tag(not _tag_on()))
+	box.add_child(k)
+
+
+## A small rounded button of the top row: what it is, and a little mark in its color.
+func _top_pill(text: String, mark: String, col: Color, icon := "") -> Button:
+	var b := Button.new()
+	if icon != "":
+		b.icon = UIIcons.tex(icon, 36)
+		b.add_theme_constant_override("icon_max_width", 18)
+		b.add_theme_color_override("icon_normal_color", col)
+		b.add_theme_color_override("icon_hover_color", Color.WHITE)
+		b.add_theme_constant_override("h_separation", 8)
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.text = text + "   " + mark
+	b.add_theme_font_size_override("font_size", 16)
+	b.custom_minimum_size = Vector2(0, 42)
+	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.78), Color(col, 0.45), 21))
+	for st in ["hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(st, UITheme.button_box(Color(col.darkened(0.6), 0.95), col, 21))
+	for st in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(st, Color.WHITE)
+	return b
+
+
+## (0.99.0 revamp) The kind of duel, by the title, where it is seen: 1 vs 1 or 2 vs 2 (Tag Duel). In a
+## duel room the one who invited also has "2 vs CPU": the two of you as one team.
+var _mode_segs := {}
+
+func _build_mode_switch() -> void:
+	if not versus.is_empty() and not versus.has("rid"):
+		return
+	var pill := PanelContainer.new()
+	var psb := UITheme.button_box(Color(0.02, 0.035, 0.08, 0.85), Color(1, 1, 1, 0.18), 24)
+	psb.set_content_margin_all(4)
+	pill.add_theme_stylebox_override("panel", psb)
+	pill.position = Vector2(_header.position.x + _header.get_combined_minimum_size().x + 36.0, 30)
+	_root.add_child(pill)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	pill.add_child(hb)
+	var modes: Array = [["", "1 VS 1"], ["tag", "2 VS 2"]]
+	if versus.has("rid"):
+		modes = [["", "1 VS 1"], ["vs", "2 VS 2"], ["coop", Loc.t("2 VS CPU")]]
+	for m in modes:
+		var b := Button.new()
+		b.text = str(m[1])
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.custom_minimum_size = Vector2(124, 44)
+		b.add_theme_font_size_override("font_size", 21)
+		b.add_theme_font_override("font", UITheme.title_font())
+		var mode := str(m[0])
+		b.icon = UIIcons.tex("person" if mode == "" else "pair", 40)
+		b.add_theme_constant_override("icon_max_width", 20)
+		b.add_theme_constant_override("h_separation", 8)
+		b.set_meta("icon_seg", true)
+		b.pressed.connect(func():
+			if _starting:
+				return
+			Sfx.play("click")
+			if versus.has("rid"):
+				if not bool(versus.get("host", false)):
+					Router.toast(Loc.t("%s sets the teams of this Tag Duel.") % str(versus.get("name", "")), 3.0)
+					return
+				_set_net_tag(mode)
+				return
+			_set_tag(mode == "tag"))
+		hb.add_child(b)
+		_mode_segs[mode] = b
+		if mode in ["tag", "vs"]:
+			_tag_head = b
+	pill.tooltip_text = Loc.t("A Tag Duel: you and a partner against two duelists. Each team shares its Life Points and its field; each duelist has their own Deck and hand, and the turns go round the four of you.")
 	_refresh_tag()
 
 
@@ -1034,7 +1259,7 @@ func _fit_line(l: Label) -> void:
 
 func _build_tabs() -> void:
 	var row := HBoxContainer.new()
-	row.position = Vector2(64, 580)
+	row.position = Vector2(GRID_X, ROSTER_TOP)
 	row.add_theme_constant_override("separation", 6)
 	_root.add_child(row)
 	var tabs := [["", "ALL"]]
@@ -1171,8 +1396,7 @@ func _roster_card(key: String) -> Control:
 	var ok := has_deck and met
 	var b := Button.new()
 	b.custom_minimum_size = CELL
-	UITheme.clip_safe(b)
-	b.flat = true
+	b.flat = true      # (no square clip: it would cut the picked card's glow into dark square corners)
 	b.set_meta("key", key)
 	b.tooltip_text = "%s\n%s" % [info.get("name", ""), Loc.t(str(info.get("title", "")))] if met else Unlocks.opponent_why(key)
 	if met and key != "player":
@@ -1183,17 +1407,37 @@ func _roster_card(key: String) -> Control:
 	var is_opp := key == _opp
 	var chosen := (is_me and _picking == "me") or (is_opp and _picking == "opp") or (_tag_on() and ((key == _mate and _picking == "mate") or (key == _opp2 and _picking == "opp2")))
 	var col: Color = info.get("color", UITheme.ACCENT)
+	# (0.99.0 revamp) A rounded card: everything inside is cut to its shape, a soft wash of their
+	# color behind them, the name on a fade at the foot; the one picked glows in its color.
+	var none := StyleBoxEmpty.new()
 	for st in ["normal", "hover", "pressed", "focus"]:
-		var lit: bool = chosen or st == "hover" or st == "focus"
-		var sb := UITheme.button_box(Color(0.062, 0.098, 0.174, 1), col if lit else Color(1, 1, 1, 0.08), 12)
-		sb.set_border_width_all(3 if lit else 1)
-		sb.set_content_margin_all(0)
-		b.add_theme_stylebox_override(st, sb)
-	var tint := ColorRect.new()
-	tint.color = Color(col.darkened(0.6), 0.7)
+		b.add_theme_stylebox_override(st, none)
+	var card := Panel.new()
+	var cmask := StyleBoxFlat.new()
+	cmask.bg_color = Color(0.05, 0.075, 0.15, 1)
+	cmask.set_corner_radius_all(14)
+	cmask.anti_aliasing = true
+	if chosen:
+		cmask.shadow_color = Color(col, 0.6)
+		cmask.shadow_size = 14
+	card.add_theme_stylebox_override("panel", cmask)
+	card.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(card)
+	var tint := TextureRect.new()
+	var tg := Gradient.new()
+	tg.colors = PackedColorArray([Color(col.darkened(0.25), 0.85), Color(col.darkened(0.75), 0.9)])
+	var tgt := GradientTexture2D.new()
+	tgt.gradient = tg
+	tgt.fill_from = Vector2(0.5, 0)
+	tgt.fill_to = Vector2(0.5, 1)
+	tint.texture = tgt
+	tint.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tint.stretch_mode = TextureRect.STRETCH_SCALE
 	tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(tint)
+	card.add_child(tint)
 	var pt := TextureRect.new()
 	if Portraits._cache.has(key):
 		pt.texture = Portraits.get_portrait(key)
@@ -1206,33 +1450,66 @@ func _roster_card(key: String) -> Control:
 	_fit_tile(pt, key)
 	_zoom_tiles.append(pt)
 	pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(pt)
-	var band := ColorRect.new()
-	band.color = Color(Comic.INK, 0.86)
+	card.add_child(pt)
+	var band := TextureRect.new()
+	var bg2 := Gradient.new()
+	bg2.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	bg2.colors = PackedColorArray([Color(Comic.INK, 0.0), Color(Comic.INK, 0.7), Color(Comic.INK, 0.95)])
+	var bgt := GradientTexture2D.new()
+	bgt.gradient = bg2
+	bgt.fill_from = Vector2(0.5, 0)
+	bgt.fill_to = Vector2(0.5, 1)
+	band.texture = bgt
+	band.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	band.stretch_mode = TextureRect.STRETCH_SCALE
 	band.anchor_top = 1.0
 	band.anchor_right = 1.0
 	band.anchor_bottom = 1.0
-	band.offset_top = -28
+	band.offset_top = -44
 	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(band)
+	card.add_child(band)
 	var n := UITheme.label(("YOU" if key == "player" else str(info.get("short", ""))).to_upper(), 18, Color.WHITE, UITheme.title_font())
-	n.position = Vector2(8, 2)
+	n.position = Vector2(6, 18)
 	n.size = Vector2(CELL.x - 12, 26)
-	n.clip_text = true
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	n.clip_text = false      # (a long name may run to the card's edge: the card itself cuts it)
+	n.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	n.add_theme_constant_override("outline_size", 5)
 	# (0.80.0) A long name (HASSLEBERRY) gets a smaller size instead of being cut off.
 	var nf: Font = UITheme.title_font()
 	var fs := 18
-	while fs > 11 and nf.get_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > CELL.x - 14:
+	while fs > 9 and nf.get_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > CELL.x - 20:
 		fs -= 1
 	if fs != 18:
 		n.add_theme_font_size_override("font_size", fs)
 		n.position.y += (18 - fs) * 0.5
 	band.add_child(n)
+	# A thin line of their color under the name, and the rim on top of it all.
 	var stripe := ColorRect.new()
 	stripe.color = col
-	stripe.size = Vector2(CELL.x, 3)
+	stripe.anchor_top = 1.0
+	stripe.anchor_right = 1.0
+	stripe.anchor_bottom = 1.0
+	stripe.offset_top = -3
 	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.add_child(stripe)
+	card.add_child(stripe)
+	var rim := Panel.new()
+	var rsb := StyleBoxFlat.new()
+	rsb.bg_color = Color(0, 0, 0, 0)
+	rsb.set_corner_radius_all(14)
+	rsb.anti_aliasing = true
+	rsb.border_color = col.lightened(0.25) if chosen else Color(1, 1, 1, 0.1)
+	rsb.set_border_width_all(3 if chosen else 1)
+	rim.add_theme_stylebox_override("panel", rsb)
+	rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(rim)
+	b.focus_entered.connect(func():
+		rsb.border_color = col.lightened(0.25)
+		rsb.set_border_width_all(3))
+	b.focus_exited.connect(func():
+		rsb.border_color = col.lightened(0.25) if chosen else Color(1, 1, 1, 0.1)
+		rsb.set_border_width_all(3 if chosen else 1))
 	# The medals you hold against them: three pips over the name band.
 	if key != "player" and met:
 		var got: Array = Collection.medals(key)
@@ -1247,7 +1524,7 @@ func _roster_card(key: String) -> Control:
 			ps.set_corner_radius_all(6)
 			pip.add_theme_stylebox_override("panel", ps)
 			pip.size = Vector2(11, 11)
-			pip.position = Vector2(CELL.x - 16 - (2 - i) * 14, CELL.y - 28 - 15)
+			pip.position = Vector2(CELL.x - 18 - (2 - i) * 14, 8)
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(pip)
 	var badges := []
@@ -1275,13 +1552,16 @@ func _roster_card(key: String) -> Control:
 		bx += 48.0
 	if not ok:
 		pt.modulate = Color(0.3, 0.3, 0.36)
+		card.modulate = Color(0.62, 0.62, 0.7)
 		# Two different reasons, said as what they are. (Everybody you had not beaten yet used
 		# to say "Needs the card database", with the database sitting right there.)
 		var why := "Needs the\ncard database"
 		if has_deck:
-			why = "LOCKED\nBeat them in\nthe story" if Unlocks.STORY_MET.has(key) else "LOCKED\nBeat them in\ntheir world"
-		var lock := UITheme.label(why, 13, Color(0.92, 0.94, 1.0, 0.92), UITheme.semi_font())
-		lock.position = Vector2(8, 30 if not badges.is_empty() else 8)     # (under a YOU / CPU badge)
+			why = "LOCKED"      # (0.99.0 revamp: how to win them is in the tip)
+		var lock := UITheme.label(why, 13, Color(0.92, 0.94, 1.0, 0.85), UITheme.semi_font())
+		lock.position = Vector2(0, 6 if badges.is_empty() else 26)
+		lock.size = Vector2(CELL.x, 20)
+		lock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lock.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		lock.add_theme_constant_override("outline_size", 4)
 		lock.add_theme_constant_override("line_spacing", -3)
@@ -1336,8 +1616,10 @@ func _choose(key: String) -> void:
 			return
 		if _picking == "mate":
 			_mate = key
+			_mate_deck = _default_their_deck(key)
 		else:
 			_opp2 = key
+			_opp2_deck = _default_their_deck(key)
 		Sfx.play("card", -6.0)
 		_refresh_pick()
 		return
@@ -1475,31 +1757,23 @@ func _small_button(text: String, act: Callable) -> Button:
 
 
 func _build_setup() -> void:
-	var col := VBoxContainer.new()
-	col.position = Vector2(1166, 104)
-	col.size = Vector2(690, 936)
-	col.add_theme_constant_override("separation", 10)
-	_root.add_child(col)
-	_quote = UITheme.label("", 17, UITheme.TEXT)
-	# The line sits to the right of the Knockout and Online buttons and wraps, so a long one never runs under them.
-	_quote.position = Vector2(1384, 22)
-	_quote.size = Vector2(472, 80)
+	# (0.99.0 revamp) What the duel is played with lives in a slim bar along the bottom: the
+	# difficulty, the rules and the field at a glance (each opens its own panel), and DUEL!.
+	# The Decks are chosen under each duelist (their chip opens the Deck panel).
+	_quote = UITheme.label("", 18, Color.WHITE)
 	_quote.clip_text = true
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_quote.max_lines_visible = 3
+	_quote.max_lines_visible = 5
 	_quote.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_quote.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quote.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_quote.add_theme_constant_override("outline_size", 6)
+	_quote.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_quote.z_index = 3
 	_root.add_child(_quote)
-	# Everything but the DUEL! row scrolls, should a language or a small window make it taller.
-	var sc := ScrollContainer.new()
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	col.add_child(sc)
-	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 8)
-	sc.add_child(v)
+	_build_pop()
+	var v: VBoxContainer = _pop_pages["mine"]
 
 	# ---- YOUR DECK: your own decks (as yourself), or the three versions of theirs (as a duelist).
 	var mine := _glass_card(v, "YOUR DECK")
@@ -1528,7 +1802,7 @@ func _build_setup() -> void:
 	mine.add_child(_my_cards)
 
 	# ---- THEIR DECK: three versions of it as cards, or one of your own decks.
-	var theirs := _glass_card(v, "THEIR DECK")
+	var theirs := _glass_card(_pop_pages["theirs"], "THEIR DECK")
 	_theirs_card = theirs.get_parent()
 	var th_head := theirs.get_node("Head") as HBoxContainer
 	_their_other = OptionButton.new()
@@ -1543,10 +1817,10 @@ func _build_setup() -> void:
 		_their_other.add_item(Loc.t("My deck: %s") % str(md["name"]))
 	_their_other.item_selected.connect(func(i):
 		if i == 0:
-			if not _their_deck.begins_with("@"):
-				_their_deck = ""
+			if not _seat_deck(_deck_for).begins_with("@"):
+				_set_seat_deck(_deck_for, "")
 		else:
-			_their_deck = str(_their_other_keys[i])
+			_set_seat_deck(_deck_for, str(_their_other_keys[i]))
 		Sfx.play("card", -8.0)
 		_refresh_slots()
 		_refresh_versions())
@@ -1557,7 +1831,7 @@ func _build_setup() -> void:
 	theirs.add_child(_their_cards)
 
 	# ---- THE FIELD: every arena as a small picture, in a row you scroll sideways.
-	var fld := _glass_card(v, "FIELD")
+	var fld := _glass_card(_pop_pages["field"], "FIELD")
 	_field_card = fld.get_parent()
 	_field_name = UITheme.label("", 15, UITheme.TEXT, UITheme.semi_font())
 	_field_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1565,47 +1839,131 @@ func _build_setup() -> void:
 	(fld.get_node("Head") as HBoxContainer).add_child(_field_name)
 	_field_swatch = ColorRect.new()
 	var asc := ScrollContainer.new()
-	asc.custom_minimum_size = Vector2(0, 108)
-	asc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	asc.custom_minimum_size = Vector2(960, 0)
+	asc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	fld.add_child(asc)
-	var agrid := HBoxContainer.new()
-	agrid.add_theme_constant_override("separation", 8)
+	var agrid := GridContainer.new()      # (0.99.0 revamp: every field at once, in the panel)
+	agrid.columns = 6
+	agrid.add_theme_constant_override("h_separation", 8)
+	agrid.add_theme_constant_override("v_separation", 8)
 	asc.add_child(agrid)
+	agrid.resized.connect(func(): asc.custom_minimum_size.y = minf(agrid.size.y, 560.0))
 	for key in ["auto"] + FieldThemes.ORDER:
 		agrid.add_child(_arena_tile(str(key)))
 
-	# ---- DIFFICULTY and what a win pays.
-	var dif := _glass_card(v, "DIFFICULTY")
-	_dif_card = dif.get_parent()
-	_reward = UITheme.label("", 15, UITheme.GOLD, UITheme.semi_font())
-	_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	(dif.get_node("Head") as HBoxContainer).add_child(_reward)
+	# ---- THE BAR along the bottom.
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", StyleBoxEmpty.new())      # (no box: a few light things on the floor of the screen)
+	bar.position = Vector2(GRID_X, BAR_TOP)
+	bar.size = Vector2(W - 2.0 * GRID_X, 80)
+	_root.add_child(bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	bar.add_child(row)
+	# Each chip shows what is set now; a tap opens the choice.
+	var dchip := _bar_chip("DIFFICULTY", 0, func(): _open_pop("difficulty", Loc.t("DIFFICULTY")), "gear")
+	_dif_card = dchip
+	row.add_child(dchip)
+	var dpage: VBoxContainer = _pop_pages["difficulty"]
 	var drow := HBoxContainer.new()
-	drow.add_theme_constant_override("separation", 8)
-	dif.add_child(drow)
+	drow.add_theme_constant_override("separation", 10)
+	dpage.add_child(drow)
 	for i in 3:
 		var db := Button.new()
 		db.text = ["Easy", "Normal", "Hard"][i]
 		db.toggle_mode = true
+		db.custom_minimum_size = Vector2(300, 70)
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		db.custom_minimum_size = Vector2(0, 36)
-		db.add_theme_font_size_override("font_size", 18)
+		db.add_theme_font_size_override("font_size", 24)
 		_pick_style(db)
 		db.pressed.connect(func():
 			_difficulty = i + 1
 			Settings.free_difficulty = _difficulty
 			Settings.save_settings()
-			_refresh_setup())
+			_refresh_setup()
+			_close_pop())
+		db.mouse_entered.connect(func(): _diff_hint(i + 1))
+		db.focus_entered.connect(func(): _diff_hint(i + 1))
 		drow.add_child(db)
 		_diff_btns.append(db)
-	_diff_note = UITheme.label("", 14, UITheme.TEXT_DIM)
-	# Two lines are kept free so nothing jumps when the note changes.
+	_diff_note = UITheme.label("", 17, UITheme.TEXT)
 	_diff_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_diff_note.custom_minimum_size = Vector2(0, 36)
-	dif.add_child(_diff_note)
+	_diff_note.custom_minimum_size = Vector2(930, 52)
+	dpage.add_child(_diff_note)
+	_reward = UITheme.label("", 17, UITheme.GOLD, UITheme.semi_font())
+	dpage.add_child(_reward)
+	_rules_chip = _bar_chip("RULES", 0, func(): _open_pop("rules", Loc.t("RULES")), "cards")
+	row.add_child(_rules_chip)
+	# The field: its picture (they are good to look at), its name on it; a tap opens them all.
+	_field_chip = Button.new()
+	_field_chip.custom_minimum_size = Vector2(250, 72)
+	_field_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_field_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_field_chip.tooltip_text = Loc.t("Choose the field")
+	for st in ["normal", "pressed"]:
+		_field_chip.add_theme_stylebox_override(st, UITheme.button_box(Color(0.03, 0.05, 0.1, 0.9), Color(1, 1, 1, 0.28), 12))
+	for st in ["hover", "focus"]:
+		_field_chip.add_theme_stylebox_override(st, UITheme.button_box(Color(0.03, 0.05, 0.1, 0.9), UITheme.ACCENT, 12))
+	_field_chip.pressed.connect(func(): _open_pop("field", Loc.t("FIELD")))
+	var fmask := Panel.new()
+	var fmsb := StyleBoxFlat.new()
+	fmsb.bg_color = Color.WHITE
+	fmsb.set_corner_radius_all(10)
+	fmsb.anti_aliasing = true
+	fmask.add_theme_stylebox_override("panel", fmsb)
+	fmask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	fmask.position = Vector2(2, 2)
+	fmask.size = Vector2(246, 68)
+	fmask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_field_chip.add_child(fmask)
+	var fpic := TextureRect.new()
+	fpic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fpic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	fpic.size = fmask.size
+	fpic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fmask.add_child(fpic)
+	var fshade := TextureRect.new()
+	var fg := Gradient.new()
+	fg.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	fg.colors = PackedColorArray([Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.15), Color(0.01, 0.02, 0.05, 0.85)])
+	var fgt := GradientTexture2D.new()
+	fgt.gradient = fg
+	fgt.fill_from = Vector2(0.5, 0)
+	fgt.fill_to = Vector2(0.5, 1)
+	fshade.texture = fgt
+	fshade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fshade.stretch_mode = TextureRect.STRETCH_SCALE
+	fshade.size = fmask.size
+	fshade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fmask.add_child(fshade)
+	var fic := UIIcons.rect("arena", 16.0, Color.WHITE)
+	fic.position = Vector2(12, 47)
+	_field_chip.add_child(fic)
+	var fname := UITheme.label("", 15, Color.WHITE, UITheme.semi_font())
+	fname.position = Vector2(34, 44)
+	fname.size = Vector2(184, 22)
+	fname.clip_text = true
+	fname.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	fname.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	fname.add_theme_constant_override("outline_size", 5)
+	fname.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_field_chip.add_child(fname)
+	var far := UITheme.label("▾", 18, Color.WHITE)
+	far.position = Vector2(226, 42)
+	far.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	far.add_theme_constant_override("outline_size", 5)
+	far.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_field_chip.add_child(far)
+	_field_chip.set_meta("pic", fpic)
+	_field_chip.set_meta("line", fname)
+	row.add_child(_field_chip)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(gap)
 
 	# ---- RULES: how the duel is played, then the house rules (each button steps through its choices).
-	var rul := _glass_card(v, "RULES")
+	var rul := _glass_card(_pop_pages["rules"], "RULES")
 	_rules_card = rul.get_parent()
 	_match_btn = CheckButton.new()
 	_turbo_btn = CheckButton.new()
@@ -1655,7 +2013,8 @@ func _build_setup() -> void:
 			(pair[k] as Button).pressed.connect(func():
 				cb.button_pressed = k == 1
 				(pair[0] as Button).set_pressed_no_signal(k == 0)
-				(pair[1] as Button).set_pressed_no_signal(k == 1))
+				(pair[1] as Button).set_pressed_no_signal(k == 1)
+				_paint_chips())
 	var rrow := HBoxContainer.new()
 	rrow.add_theme_constant_override("separation", 6)
 	rul.add_child(rrow)
@@ -1672,6 +2031,7 @@ func _build_setup() -> void:
 		g_b.text = Loc.t(["Single opponent", "Gauntlet: 3 in a row", "Survival: endless", "Tag Duel: 2 vs 2"][_run])
 		g_b.add_theme_color_override("font_color", UITheme.GOLD if _run > 0 else UITheme.TEXT)
 		hand_b.text = Loc.t("Hand of %d") % _hand_n
+		_paint_chips()
 	for rb in [lp_b, hand_b, first_b, g_b]:
 		UITheme.chip(rb)
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1700,30 +2060,257 @@ func _build_setup() -> void:
 	_run_paint = paint
 	paint.call()
 
-	# ---- the big DUEL! (and a random rival beside it), always on the floor of the column.
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	col.add_child(row)
+	# ---- DUEL! (and a random rival beside it), at the right end of the bar.
 	var rnd := Button.new()
 	rnd.text = "Random rival"
-	rnd.custom_minimum_size = Vector2(170, 86)
+	rnd.icon = UIIcons.tex("dice", 36)
+	rnd.add_theme_constant_override("icon_max_width", 18)
+	rnd.add_theme_constant_override("h_separation", 8)
+	rnd.custom_minimum_size = Vector2(150, 44)
+	rnd.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rnd.add_theme_font_size_override("font_size", 18)
-	rnd.add_theme_stylebox_override("normal", UITheme.panel_box(Color(0.04, 0.06, 0.14, 0.86), 16, Color(1, 1, 1, 0.22)))
-	for st in ["hover", "focus"]:
-		rnd.add_theme_stylebox_override(st, UITheme.panel_box(Color(0.08, 0.11, 0.22, 0.95), 16, UITheme.ACCENT))
+	rnd.add_theme_font_size_override("font_size", 16)
+	rnd.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.72), Color(1, 1, 1, 0.16), 22))
+	for st in ["hover", "focus", "pressed"]:
+		rnd.add_theme_stylebox_override(st, UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 22))
 	rnd.pressed.connect(_random_opponent)
 	_rnd_btn = rnd
 	row.add_child(rnd)
 	_go = Button.new()
 	_go.text = "DUEL!"
-	_go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_go.custom_minimum_size = Vector2(0, 86)
-	_go.add_theme_font_size_override("font_size", 60)
+	_go.icon = UIIcons.tex("duel", 72)
+	_go.add_theme_constant_override("icon_max_width", 38)
+	_go.add_theme_constant_override("h_separation", 12)
+	_go.custom_minimum_size = Vector2(320, 66)
+	_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_go.add_theme_font_size_override("font_size", 50)
 	_go.add_theme_font_override("font", Comic.shout_font())
 	_go.tooltip_text = Loc.t("Start the duel (Start on a controller)")
 	UITheme.paint_button(_go, UITheme.ACCENT)
 	_go.pressed.connect(_start_duel)
 	row.add_child(_go)
+
+
+## ---- (0.99.0 revamp) The panel that opens over the screen: a Deck, the rules or the field.
+var _pop_layer: Control
+var _pop_panel: PanelContainer
+var _pop_title: Label
+var _pop_pages := {}
+var _deck_for := "opp"        # whose Deck the CPU Deck panel shows: opp, mate or opp2
+var _mate_deck := ""          # the partner's Deck, as _their_deck is the rival's ("" their own, "@v" a version, else a Deck key)
+var _opp2_deck := ""
+var _rules_chip: Button
+var _field_chip: Button
+
+
+func _build_pop() -> void:
+	_pop_layer = Control.new()
+	_pop_layer.size = Vector2(W, H)
+	_pop_layer.z_index = 60
+	_pop_layer.visible = false
+	_pop_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_pop_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.02, 0.05, 0.62)
+	dim.position = Vector2(-2000, -2000)
+	dim.size = Vector2(W + 4000, H + 4000)
+	dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed or e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed:
+			_close_pop())
+	_pop_layer.add_child(dim)
+	_pop_panel = PanelContainer.new()
+	var sb := UITheme.panel_box(Color(0.035, 0.055, 0.12, 0.97), 22, Color(UITheme.ACCENT, 0.55))
+	sb.set_content_margin_all(22)
+	sb.set_border_width_all(2)
+	_pop_panel.add_theme_stylebox_override("panel", sb)
+	_pop_panel.custom_minimum_size = Vector2(980, 0)
+	_pop_layer.add_child(_pop_panel)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 12)
+	_pop_panel.add_child(pv)
+	var head := HBoxContainer.new()
+	pv.add_child(head)
+	_pop_title = UITheme.label("", 30, Color.WHITE, UITheme.title_font())
+	_pop_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_pop_title)
+	var x := Button.new()
+	x.text = "✕"
+	x.custom_minimum_size = Vector2(52, 46)
+	x.add_theme_font_size_override("font_size", 22)
+	x.tooltip_text = Loc.t("Close")
+	x.pressed.connect(_close_pop)
+	head.add_child(x)
+	for page in ["mine", "theirs", "field", "rules", "difficulty"]:
+		var pg := VBoxContainer.new()
+		pg.add_theme_constant_override("separation", 10)
+		pg.visible = false
+		pv.add_child(pg)
+		_pop_pages[page] = pg
+	_pop_panel.resized.connect(_center_pop)
+
+
+func _center_pop() -> void:
+	if _pop_panel:
+		_pop_panel.position = ((Vector2(W, H) - _pop_panel.size) / 2.0).round()
+
+
+func _open_pop(page: String, title: String) -> void:
+	for k in _pop_pages:
+		(_pop_pages[k] as Control).visible = k == page
+	_pop_title.text = title
+	_pop_panel.reset_size()
+	_center_pop()
+	_pop_layer.visible = true
+	_pop_layer.modulate.a = 0.0
+	_pop_panel.scale = Vector2(0.96, 0.96)
+	_pop_panel.pivot_offset = _pop_panel.size / 2.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_pop_layer, "modulate:a", 1.0, 0.14)
+	tw.tween_property(_pop_panel, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	Sfx.play("select", -6.0)
+	# (the keyboard / controller lands on what is picked now, else the first thing in it)
+	var first: Control = null
+	for c in (_pop_pages[page] as Control).find_children("*", "BaseButton", true, false):
+		if (c as Control).is_visible_in_tree() and (c as Control).focus_mode != Control.FOCUS_NONE and not (c as BaseButton).disabled:
+			if (c as BaseButton).toggle_mode and (c as BaseButton).button_pressed:
+				first = c
+				break
+			if first == null:
+				first = c
+	if first != null:
+		first.grab_focus.call_deferred()
+
+
+func _close_pop() -> void:
+	if _pop_layer == null or not _pop_layer.visible:
+		return
+	Sfx.play("click", -8.0)
+	var tw := create_tween()
+	tw.tween_property(_pop_layer, "modulate:a", 0.0, 0.12)
+	tw.tween_callback(func(): _pop_layer.visible = false)
+	_focus_opp.call_deferred()
+
+
+## The Deck under a seat was tapped: yours (your own Decks, or that duelist's versions), or a
+## CPU's (their versions, or one of your Decks for them).
+func _open_deck(side: String) -> void:
+	if _starting:
+		return
+	var key := _seat_key(side)
+	var nm := str(Portraits.info(key).get("name", key)).to_upper()
+	if side == "me":
+		_open_pop("mine", Loc.t("YOUR DECK") + "  ·  " + nm)
+		return
+	if not versus.is_empty():
+		# (a duel room: the other person's Deck is theirs, the CPU partners play their own)
+		if side == "opp":
+			return
+		var dk := _deck_of(side)
+		if CardData.has_deck(dk):
+			var dp := DeckPeek.new(key, dk)
+			dp.z_index = 200
+			add_child(dp)
+		return
+	_deck_for = side
+	_refresh_versions()
+	_open_pop("theirs", Loc.t("DECK") + "  ·  " + nm)
+
+
+func _seat_deck(side: String) -> String:
+	return {"opp": _their_deck, "mate": _mate_deck, "opp2": _opp2_deck}.get(side, "")
+
+
+func _set_seat_deck(side: String, d: String) -> void:
+	if side == "mate":
+		_mate_deck = d
+	elif side == "opp2":
+		_opp2_deck = d
+	else:
+		_their_deck = d
+
+
+## The line on the rules chip: how this duel is played, in a few words.
+## The difficulty panel tells what a level does as the pointer (or the controller) is on it.
+func _diff_hint(level: int) -> void:
+	var keep := _difficulty
+	_difficulty = level
+	_refresh_setup()
+	_difficulty = keep
+	for i in _diff_btns.size():
+		_diff_btns[i].set_pressed_no_signal(i + 1 == maxi(1, _difficulty))
+	_paint_chips()
+
+
+func _rules_summary() -> String:
+	var bits: Array = []
+	if not versus.is_empty():
+		bits.append(Loc.t({"free": "Any duelist, any deck", "own": "Own duelist and decks", "anime": "Anime decks only"}.get(_vs_rule, "")))
+	else:
+		if _run in [1, 2]:
+			bits.append(Loc.t(["Single opponent", "Gauntlet: 3 in a row", "Survival: endless", "Tag Duel: 2 vs 2"][_run]))
+		if _turbo_btn != null and _turbo_btn.button_pressed:
+			bits.append(Loc.t("Turbo Duel"))
+	if _match_btn != null and _match_btn.button_pressed:
+		bits.append(Loc.t("Best of 3"))
+	bits.append("%d LP" % _lp)
+	if versus.is_empty():
+		bits.append(Loc.t("Hand of %d") % _hand_n)
+	if _fate_off_btn != null and _fate_off_btn.button_pressed:
+		bits.append(Loc.t("Destiny Draw off"))
+	return "  ·  ".join(bits)
+
+
+func _paint_chips() -> void:
+	if _rules_chip != null:
+		(_rules_chip.get_meta("line") as Label).text = _rules_summary()
+	if _field_chip != null and _field_name != null:
+		(_field_chip.get_meta("line") as Label).text = _field_name.text
+		var th := FieldThemes.resolve(_field, _opp)
+		var fp: TextureRect = _field_chip.get_meta("pic")
+		var at := arena_picture_later(str(th["key"]))
+		if at != null:
+			fp.texture = at
+	if _dif_card is Button and _dif_card.has_meta("line"):
+		((_dif_card as Button).get_meta("line") as Label).text = Loc.t(Settings.LEVEL_NAMES[maxi(1, _difficulty) - 1])
+
+
+## A chip of the bottom bar: a small heading over a line, and ▾ (it opens a panel).
+func _bar_chip(head: String, _w: float, act: Callable, icon := "") -> Button:
+	# (0.99.0 revamp: a slim pill, "Difficulty  Normal ▾", as wide as what it says)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(120, 44)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.72), Color(1, 1, 1, 0.16), 22))
+	for st in ["hover", "focus", "pressed"]:
+		b.add_theme_stylebox_override(st, UITheme.button_box(Color(0.06, 0.09, 0.2, 0.9), UITheme.ACCENT, 22))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.position = Vector2(18, 0)
+	b.add_child(hb)
+	if icon != "":
+		var ic := UIIcons.rect(icon, 18.0, UITheme.ACCENT)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hb.add_child(ic)
+	var hl := UITheme.label(Loc.t(head).capitalize() if Loc.t(head) == Loc.t(head).to_upper() else Loc.t(head), 15, UITheme.TEXT_DIM, UITheme.semi_font())
+	hl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(hl)
+	var ll := UITheme.label("", 17, Color.WHITE, UITheme.semi_font())
+	ll.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(ll)
+	var ar := UITheme.label("▾", 16, UITheme.TEXT_DIM)
+	ar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(ar)
+	hb.resized.connect(func():
+		hb.size.y = 44
+		b.custom_minimum_size.x = hb.size.x + 36)
+	b.set_meta("line", ll)
+	b.pressed.connect(act)
+	return b
 
 
 # ------------------------------------------------------------------ deck versions
@@ -1762,10 +2349,11 @@ func _default_their_deck(key: String) -> String:
 
 
 func _their_version() -> String:
-	if _their_deck == "":
+	var d := _seat_deck(_deck_for)
+	if d == "":
 		return "full"
-	if _their_deck.begins_with("@"):
-		return _their_deck.substr(1)
+	if d.begins_with("@"):
+		return d.substr(1)
 	return ""
 
 
@@ -1883,18 +2471,20 @@ func _refresh_versions() -> void:
 		for c in row.get_children():
 			row.remove_child(c)
 			c.queue_free()
-	var ocol: Color = Portraits.info(_opp).get("color", UITheme.DANGER)
+	var tk := _seat_key(_deck_for)
+	var ocol: Color = Portraits.info(tk).get("color", UITheme.DANGER)
 	var tv := _their_version()
-	if not tv in DeckTiers.versions_of(_base_of(_opp)) and _their_deck.begins_with("@"):
-		_their_deck = ""
+	if not tv in DeckTiers.versions_of(_base_of(tk)) and _seat_deck(_deck_for).begins_with("@"):
+		_set_seat_deck(_deck_for, "")
 		tv = "full"
-	for v in DeckTiers.versions_of(_base_of(_opp)):
-		_their_cards.add_child(_version_card(_opp, str(v), str(v) == tv, ocol, func(pv: String):
-			_their_deck = "" if pv == "full" else "@" + pv
+	for v in DeckTiers.versions_of(_base_of(tk)):
+		_their_cards.add_child(_version_card(tk, str(v), str(v) == tv, ocol, func(pv: String):
+			_set_seat_deck(_deck_for, "" if pv == "full" else "@" + pv)
 			_their_other.select(0)
 			_refresh_slots()
 			_refresh_versions()))
-	_their_other.select(maxi(0, _their_other_keys.find(_their_deck)) if not _their_deck.begins_with("@") else 0)
+	var sd := _seat_deck(_deck_for)
+	_their_other.select(maxi(0, _their_other_keys.find(sd)) if not sd.begins_with("@") else 0)
 	# As yourself: your own decks. As a duelist: the three versions of their deck.
 	var as_char := _me != "player"
 	_mine_box.visible = not as_char
@@ -2010,7 +2600,8 @@ func _arena_tile(key: String) -> Button:
 	b.pressed.connect(func():
 		_field = key
 		Sfx.play("card", -10.0)
-		_refresh_setup())
+		_refresh_setup()
+		_close_pop())
 	_arena_tiles[key] = [b, pic]
 	return b
 
@@ -2099,7 +2690,9 @@ func _refresh_setup() -> void:
 		_paint_arena(str(ak))
 	var o := Characters.get_char(_opp)
 	var said := Characters.line(_opp, "intro")
-	_quote.text = "%s:  \"%s\"" % [str(o.get("short", "")).to_upper(), said] if said != "" else ""
+	_quote.text = "\u201c%s\u201d" % said if said != "" else ""
+	_quote.visible = not _tag_on() and versus.is_empty()
+	_paint_chips()
 	_reward.text = Loc.t("Win +%d Duel Points  ·  Lose +40") % (120 + 60 * _difficulty)
 	if _medal_line:
 		var held: Array = Collection.medals(_opp)
@@ -2172,7 +2765,8 @@ func _start_duel() -> void:
 	if _first >= 0:
 		cfg["first"] = _first
 	if _tag_on():
-		cfg["tag"] = {"mate": _mate, "opp2": _opp2}
+		cfg["tag"] = {"mate": _mate, "opp2": _opp2, "mate_deck": _deck_of("mate"), "opp2_deck": _deck_of("opp2"),
+			"opp2_full": _opp2_deck != "" and not _opp2_deck.begins_with("@")}
 		cfg["match"] = false
 		cfg["turbo"] = false
 	if _gauntlet:
@@ -2194,6 +2788,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			return        # (the deck on show takes the keys until it closes)
 	if _starting:
 		return
+	if _pop_layer != null and _pop_layer.visible:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_pause"):
+			get_viewport().set_input_as_handled()
+			_close_pop()
+		return
 	var key: InputEventKey = event as InputEventKey
 	var pad: InputEventJoypadButton = event as InputEventJoypadButton
 	if (key and key.pressed and not key.echo and key.keycode in [KEY_Q, KEY_E]) \
@@ -2208,7 +2807,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if (key and key.pressed and not key.echo and key.keycode == KEY_TAB and not key.shift_pressed) \
 			or (pad and pad.pressed and Pad.b(pad) == JOY_BUTTON_Y):
 		get_viewport().set_input_as_handled()
-		_picking = "me" if _picking == "opp" else "opp"
+		var order: Array = (_teams()[0] + _teams()[1]).filter(func(sd): return versus.is_empty() or sd != "opp")
+		_picking = str(order[(order.find(_picking) + 1) % order.size()])
 		Sfx.play("card", -8.0)
 		_refresh_pick()
 		_focus_opp.call_deferred()
@@ -2232,6 +2832,7 @@ func close() -> void:
 	tw.tween_property(self, "modulate:a", 0.0, 0.2)
 	await tw.finished
 	closed.emit()
+	Avatars.full_keep([])
 	queue_free()
 
 
@@ -2259,8 +2860,10 @@ func _apply_versus() -> void:
 		(_pick_btns["opp"] as Control).visible = false
 	var cover := PanelContainer.new()
 	cover.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.02, 0.04, 0.1, 0.94), 18, Color("2de2e6")))
-	cover.position = Vector2(628, 116)      # (where their panel rests, not where it is sliding in from)
-	cover.size = PANEL_SIZE
+	var crect := _seat_rect("opp")
+	cover.position = crect.position + Vector2(10, 10)      # (where their seat rests, not where it is sliding in from)
+	cover.size = crect.size - Vector2(20, 20)
+	_vs_cover = cover
 	cover.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(cover)
 	var cv := VBoxContainer.new()
@@ -2385,11 +2988,11 @@ func _vs_fit_rule() -> void:
 
 ## The MULTIPLAYER card: the rule for duelists and decks, and the Forbidden/Limited list.
 func _build_vs_rules(answering: bool) -> void:
-	var holder := _theirs_card.get_parent() if _theirs_card != null else null
+	var holder: Control = _pop_pages.get("rules")
 	if holder == null:
 		return
 	var card := _glass_card(holder, "MULTIPLAYER RULES")
-	holder.move_child(card.get_parent(), _theirs_card.get_index())
+	holder.move_child(card.get_parent(), 0)
 	var r1 := HBoxContainer.new()
 	r1.add_theme_constant_override("separation", 6)
 	card.add_child(r1)
@@ -2436,6 +3039,7 @@ func _build_vs_rules(answering: bool) -> void:
 		note.text = Loc.t({"free": "Both pick any duelist and any deck in the game. No cards to own.",
 			"own": "Both play as their own duelist, with one of their own decks.",
 			"anime": "Both play as a duelist from the shows, with one of the decks they had in the anime."}[_vs_rule])
+		_paint_chips()
 	_vs_paint.call()
 	if answering:
 		_lock(card.get_parent())

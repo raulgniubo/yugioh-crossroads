@@ -3060,3 +3060,21 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - Online and nearby duels: the host's coin is played out on both screens (`OpeningGame.shown_first`, heads = host);
   in a Match the loser of the last duel still chooses. Checked headless with both copies off autoplay (room5b) and
   offline with `--shown-coin`. Two drawn copies at once run out of memory here.
+
+### 0.99.0, sixth round (Dec 3): Free Duel screen revamp, corners redone, Tag battle rule
+- Free Duel / room setup (`character_select.gd`): a stage on top with every duelist standing head to toe
+  (`Avatars.full_body/full_view/full_act/full_keep`, AvatarStage `full`), two or four seats (`_teams`,
+  `_seat_rect`, `_layout_seats`, `_place_seat`), Deck chip under each seat opening a panel (`_open_deck`,
+  `_open_pop`, pages mine/theirs/field/rules/difficulty). Partner and 2nd rival have their own Deck
+  (`_mate_deck`, `_opp2_deck`, `_deck_for`, cfg tag mate_deck/opp2_deck/opp2_full). Roster runs the full width
+  (16 columns), rounded tiles. Bottom: slim pills (difficulty, rules), field picture card, random, DUEL!.
+  Top: 1 VS 1 | 2 VS 2 switch (rooms: + 2 VS CPU for the host; it was not reachable in rooms before),
+  Duel of the day and Knockout as small pills. Icons: `scripts/ui/ui_icons.gd` (SVG strings).
+  Dev: `--open=vs-preview[:tag|:coop]`, `--fd-shots=/tmp/prefix` (pictures of every panel).
+- Duel corners (`duelist_panel.gd`): both corners the same box: the duelists' strip (TOP_CH 240) with name
+  plates at their feet, and the Life Points row under it (team mark and word, Destiny star with a tip, "LP 8000",
+  bar). Counts gone. Cut corner and thin gold rim. `DuelistPanel.size_of(p)`; PORTRAIT_FRAME the same for both.
+- Tag rule: the first three turns have no Battle Phase (ocg_duel `_apply` clears to_bp; ocg_table turns the
+  thinker's "to Battle Phase" into "end turn"). Checked: 0 attacks before turn 4 in the --tag replay run.
+- Online and nearby: the host's coin toss is shown on both screens; partners act while the other talks in the
+  opening and fidget while waiting; texts: waiting hand line, the results reason said from your side.

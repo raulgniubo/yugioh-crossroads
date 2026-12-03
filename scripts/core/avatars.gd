@@ -3902,3 +3902,76 @@ func _lod_ready(src: ArrayMesh, im: ImporterMesh) -> void:
 		if mi != null and is_instance_valid(mi) and (mi as MeshInstance3D).mesh == src:
 			(mi as MeshInstance3D).mesh = out
 	_lod_users.erase(src)
+
+
+# ---- (0.99.0) Full-body pictures for the Free Duel screen: each duelist standing, head to toe, at
+# the same scale (so a small one looks small next to a tall one). A few at most, each a little stage
+# of its own; the screen lets them go when it closes (full_keep).
+var _full := {}         # key -> SubViewport
+
+
+func full_size() -> Vector2i:
+	if Device.mobile() or Settings._level().has("stage"):
+		return Vector2i(360, 720)
+	return Vector2i(520, 1040) if int(Settings.gfx.get("detail", 2)) >= 2 else Vector2i(420, 840)
+
+
+## The picture of `key` standing (null while the model is still being read: ask again later).
+func full_body(key: String) -> Texture2D:
+	key = dressed(key)
+	if _full.has(key):
+		return (_full[key] as SubViewport).get_texture()
+	if not ready_now(key):
+		warm(key)
+		return null
+	var model := _load_plain(key.get_slice("@", 0), true)
+	if model == null:
+		return null
+	if "@" in key and key.get_slice("@", 1) != "plain":
+		wear(model, key.get_slice("@", 0), Color.html(key.get_slice("@", 1)))
+	var vp := SubViewport.new()
+	vp.size = full_size()
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_DISABLED if TexFit.on() else Settings.small_view_msaa()
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	var stage := Node3D.new()
+	stage.set_script(preload("res://scripts/core/avatar_stage.gd"))
+	stage.set("full", true)
+	vp.add_child(stage)
+	stage.call("setup", model)
+	_full[key] = vp
+	return vp.get_texture()
+
+
+## How tall the full-body picture is in meters (0 until it is framed).
+func full_view(key: String) -> float:
+	key = dressed(key)
+	if not _full.has(key):
+		return 0.0
+	var st: Node = (_full[key] as SubViewport).get_child(0)
+	return float(st.get("view_h")) if st != null and bool(st.get("framed")) else 0.0
+
+
+## A motion on the standing picture (the same library as the portraits): false if it cannot.
+func full_act(key: String, motion: String) -> bool:
+	key = dressed(key)
+	if not _full.has(key):
+		return false
+	var st: Node = (_full[key] as SubViewport).get_child(0)
+	return st != null and bool(st.call("act", motion, 0.3))
+
+
+## Keep only these standing pictures (the others, and their models, are let go).
+func full_keep(keys: Array) -> void:
+	var want := {}
+	for k in keys:
+		want[dressed(str(k))] = true
+	for k in _full.keys():
+		if not want.has(k):
+			var vp: SubViewport = _full[k]
+			_full.erase(k)
+			if is_instance_valid(vp):
+				vp.queue_free()

@@ -410,6 +410,10 @@ func _apply(msgs: Array, status: int, q: Array, cn: Array) -> Array:
 		if m is Dictionary and (m as Dictionary).has("t"):      # (a tape from another version may hold what this one cannot read)
 			_one(m, events)
 	_flush(events)
+	# (0.99.0) Tag Duel rule: the first three duelists of the duel cannot attack; the fourth turn is
+	# the first with a Battle Phase (the engine itself only holds back the very first turn).
+	if tag and request is Dictionary and int((request as Dictionary).get("t", 0)) == 11 and st.turn <= 3:
+		(request as Dictionary)["to_bp"] = 0
 	if status == 0 and not st.is_over():
 		st._set_winner(DuelState.DRAW, "The duel ended.")
 	if st.is_over():

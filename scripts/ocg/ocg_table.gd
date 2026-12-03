@@ -498,6 +498,11 @@ func _cpu_answer(m: Dictionary, who := AI) -> PackedByteArray:
 			var ans: PackedByteArray = r["answer"]
 			if ans.is_empty():
 				break
+			# (0.99.0, Tag: no Battle Phase for the first three duelists. The thinker reads the
+			# engine, which only holds back the first turn: its "to the Battle Phase" becomes
+			# "end the turn".)
+			if int(m["t"]) == 11 and int(m.get("to_bp", 1)) == 0 and ans.size() >= 4 and ans.decode_s32(0) == 6:
+				ans = OcgDuel.i32(7)
 			# A command that came at once still gets a beat, so its plays do not blur together.
 			if command and not s._autoplay and Time.get_ticks_msec() - t0 < 300:
 				await s._ai_wait(0.3)

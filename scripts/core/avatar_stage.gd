@@ -98,6 +98,10 @@ const VIEW_MAX := 1.62
 ## How much the picture shows, top to bottom, in meters (wider for tall hair). Small tiles use
 ## it to zoom back in on the face.
 var view_h := VIEW_H
+## (0.99.0) Head to toe: one scale for everybody (FULL_PX meters per picture height can grow for
+## very tall hair), feet on the bottom edge.
+var full := false
+const FULL_VIEW := 2.15
 
 
 func _frame() -> void:
@@ -111,6 +115,19 @@ func _frame() -> void:
 	var sk := Avatars._skeleton(_model)
 	if sk and Avatars.bone(_model, "Head") != -1:
 		head = (sk.global_transform * sk.get_bone_global_pose(Avatars.bone(_model, "Head"))).origin
+	if full:
+		var reach0 := _head_reach(head)
+		var feet := _model.global_position.y - 0.04
+		var top := head.y + reach0.y + 0.06
+		var v := maxf(FULL_VIEW, top - feet)
+		view_h = v
+		var look0 := Vector3(head.x, feet + v * 0.5, head.z)
+		_head = look0
+		var face0 := 1.0 if _head_forward() >= 0.0 else -1.0
+		var dist0 := (v / 2.0) / tan(deg_to_rad(_cam.fov * 0.5))
+		_cam.position = look0 + Vector3(0, 0, face0 * dist0)
+		_cam.look_at(look0)
+		return
 	var view := VIEW_H
 	var aspect := 0.8
 	var vp := get_viewport()

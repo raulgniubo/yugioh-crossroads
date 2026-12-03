@@ -771,6 +771,16 @@ func _debug_args() -> void:
 				menu._on_free_duel()
 			elif what == "select-old":
 				menu._on_free_duel_setup()
+			elif what.begins_with("vs-preview"):
+				# dev: the duel setup as one side of a duel room (pictures): vs-preview, vs-preview:tag, vs-preview:coop
+				var vcs := CharacterSelect.new()
+				vcs.versus = {"peer": "xroads-near-preview", "name": "Mako", "answer": false, "rid": "preview", "host": true}
+				get_tree().current_scene.add_child(vcs)
+				await get_tree().create_timer(1.5).timeout
+				if what.ends_with(":tag"):
+					vcs._set_net_tag("vs")
+				elif what.ends_with(":coop"):
+					vcs._set_net_tag("coop")
 			elif what.begins_with("freeduel-"):
 				# --open=freeduel-play[:me[:field[:their version]]]: press DUEL! (as "jaden" on "highway", say).
 				# freeduel-tab2: the second era tab. freeduel-random: a random rival. freeduel-mine: choosing your side.
