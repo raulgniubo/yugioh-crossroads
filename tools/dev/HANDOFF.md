@@ -3081,3 +3081,6 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - (later the same day) The corners became floating cards after Raul's concept: cut corners, thin gold rim,
   blue (you) / dark red (them) gradient, STRIP 236 (one against one fits "TÚ  LP 8000"), DUO_W 200, TOP_CH 250,
   LP row 80 (LP 46 px, bar 10 px), name plates, 12-14 px in from the screen's edges.
+- (final for this round) Raul picked the open design: the duelists stand in the open (a faint glow of the
+  team color behind them, picture soft on its sides and top), over a pointed Life Points plate with a gold rim
+  (`_plate`, drawn over the foot of the picture by `_draw_plate`); name plates straddle the plate's top edge.
