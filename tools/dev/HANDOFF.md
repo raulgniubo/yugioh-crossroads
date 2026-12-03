@@ -3035,3 +3035,6 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   (scene._mate_say: tag_low, tag_win, and 38% of react/taunt/big_hit/destroyed/comeback; hud.say(p, text, as_name);
   board.mate_mouth) and REACTS (scene._mate_react + MATE_MOVES; board.mate_act). Third round of 0.99.0 builds started
   22:50 from d9e4dcb2 + the test change. The two earlier rounds of builds are superseded (the Mac has the first one).
+- 23:05 Dec 2: FINAL 0.99.0 builds (third round, from d9e4dcb2/61ed5389, voices checked inside the pck) sent to Raul and
+  installed on his Mac (first round's app in _to_delete/0.99.0-primera). iOS check pushed again. Raul asked for "el video":
+  no smooth video can be made here (software rendering, about 3 fps): pictures only.
