@@ -9938,4 +9938,5 @@ const ES := {
 	"Face-down": "Boca abajo",
 	"Win this duel": "Ganar este duelo",
 	"Lose this duel": "Perder este duelo",
+	"GOALS": "OBJETIVOS",
 }

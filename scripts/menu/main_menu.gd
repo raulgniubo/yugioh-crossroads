@@ -383,14 +383,14 @@ func _build_overlay() -> void:
 
 func _build_title() -> void:
 	_title_box = Control.new()
-	_title_box.position = Vector2(70, 158)
+	_title_box.position = Vector2(52, 12)
 	_title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_title_box)
-	var small := UITheme.label("Y U - G I - O H !", 22, UITheme.ACCENT, Comic.button_font())
-	small.position = Vector2(4, 0)
+	var small := UITheme.label("Y U - G I - O H !", 19, UITheme.ACCENT, Comic.button_font())
+	small.position = Vector2(8, 0)
 	_title_box.add_child(small)
-	var big := UITheme.label("CROSSROADS", 112, Color.WHITE, Comic.shout_font())
-	big.position = Vector2(-2, 12)
+	var big := UITheme.label("CROSSROADS", 80, Color.WHITE, Comic.shout_font())
+	big.position = Vector2(0, 10)
 	big.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 	big.add_theme_constant_override("shadow_offset_x", 0)
 	big.add_theme_constant_override("shadow_offset_y", 6)
@@ -398,11 +398,11 @@ func _build_title() -> void:
 	_title_box.add_child(big)
 	var rule := ColorRect.new()
 	rule.color = UITheme.ACCENT
-	rule.position = Vector2(4, 140)
-	rule.size = Vector2(72, 4)
+	rule.position = Vector2(8, 112)
+	rule.size = Vector2(64, 4)
 	_title_box.add_child(rule)
-	var tag := UITheme.label("Four eras. One story.", 20, Color(0.82, 0.86, 0.95))
-	tag.position = Vector2(90, 128)
+	var tag := UITheme.label("Four eras. One story.", 21, Color(0.82, 0.86, 0.95))
+	tag.position = Vector2(84, 100)
 	_title_box.add_child(tag)
 
 
@@ -725,10 +725,11 @@ func _build_featured() -> void:
 		var sc: float = e[1]
 		# The picture shows a wider piece of the world than the bust it used to (room for any
 		# hair), so the slot is bigger and the slots overlap: what overlaps is empty air.
-		var sz := Vector2(592, 740) * sc
-		# (Clear of the mode tiles on the left, which end at x 900: the outer figures stand right of them.)
-		var cx := vs.x - 815.0 + i * 228.0
-		var home := Vector2(cx - sz.x / 2.0, vs.y - 62.0 - sz.y + float(e[2]))
+		var sz := Vector2(592, 740) * sc * 0.9
+		# (0.99.0) Under the Continue card, between it and the pills along the bottom.
+		var mid := (CARD_X + 60.0 + vs.x - 44.0) / 2.0
+		var cx := mid + (i - 1.5) * 290.0
+		var home := Vector2(cx - sz.x / 2.0, vs.y - 118.0 - sz.y + float(e[2]) * 0.6)
 		var tex := TextureRect.new()
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -743,7 +744,7 @@ func _build_featured() -> void:
 		holder.add_child(tex2)
 		var tag := Control.new()
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tag.position = Vector2(cx, home.y + sz.y - 114.0)
+		tag.position = Vector2(cx, home.y + sz.y - 92.0)
 		tag.draw.connect(_draw_name_tag.bind(tag))
 		holder.add_child(tag)
 		_line[i] = {"tex": tex, "tex2": tex2, "tag": tag, "key": "", "home": home, "pool": pools[i], "at": 0, "dim": 0.82 if sc < 1.0 else 1.0}
@@ -890,8 +891,12 @@ var _chip_dp: Label
 func _build_profile_chip() -> void:
 	var chip := Button.new()
 	_chip = chip
-	chip.position = Vector2(40, 22)
-	chip.size = Vector2(700, 112)
+	chip.anchor_left = 1.0
+	chip.anchor_right = 1.0
+	chip.offset_left = -744
+	chip.offset_right = -44
+	chip.offset_top = 18
+	chip.offset_bottom = 130
 	chip.flat = true
 	chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	chip.tooltip_text = "Change your duelist"
@@ -1067,10 +1072,9 @@ func _build_footer() -> void:
 		get_tree().create_timer(6.0).timeout.connect(func():
 			if not OcgCore.ensure_loaded():
 				Router.toast(Loc.t("The rules engine did not load on this computer, so duels cannot start. Send the file engine_status.txt from the saves folder."), 9.0))
-	_anchor_bottom(left, _rounds_end + 24.0, _rounds_end + 24.0 + 650.0)
-	# On the same line as the three round buttons beside it (they span 112 to 48 from the bottom).
-	left.offset_top = -112
-	left.offset_bottom = -48
+	_anchor_bottom(left, 44.0, 44.0 + 560.0)
+	left.offset_top = -100
+	left.offset_bottom = -44
 	left.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(left)
 
@@ -1661,16 +1665,18 @@ func _on_free_duel() -> void:
 
 # ------------------------------------------------------------------ the home screen (0.69.1)
 
-var _home_cont: HomeTile = null
-const HOME_X := 64.0
-const HOME_W := 836.0
+var _home_cont: Control = null
+const HOME_X := 44.0
+const HOME_W := 456.0
+const ROW_H := 84.0
+const LIST_TOP := 160.0
+const CARD_X := 540.0         # where the Continue card starts (it runs to the right edge)
+var _rows: Array = []
 
 
-## The home screen: the title, a big Continue card that knows what you were doing last, and the
-## modes as tiles with the game's own pictures (the same ones their own screens open on).
+## (0.99.0) The home screen, Raul's layout: the modes as a list down the left (icon, name, a line),
+## the big Continue card top right, the duelists under it, and the small things as pills along the bottom.
 func _build_home() -> void:
-	_title_box.scale = Vector2(0.8, 0.8)
-	_title_box.position = Vector2(70, 146)
 	_menu_box = Control.new()
 	_menu_box.position = Vector2.ZERO
 	_menu_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1682,48 +1688,96 @@ func _build_home() -> void:
 			won += 1
 	var cont := _continue_card()
 	_home_cont = cont
-	cont.position = Vector2(HOME_X, 290)
 	_menu_box.add_child(cont)
+	_place_card()
+	resized.connect(_place_card)
 	_items.append(cont)
-	var story_pic := StoryGate.picture_of(StoryGate.district_of(_story_chapter()))
-	var half := (HOME_W - 14.0) / 2.0
-	var third := (HOME_W - 28.0) / 3.0
-	var rows := [
-		[476.0, 150.0, [
-			["The main story", "STORY", _chapter_label(_story_chapter()), Color("ffb62e"), [story_pic], _on_story, ""],
-			["A story of its own", "DUEL ACADEMY", Campus.summary() if Campus.started() else Loc.t("A school year on the island."), Color("e0533f"), [AcademyBackdrop.PICTURE], _on_academy, ""],
-			["The shows' famous duels", "LEGENDARY DUELS", "With the decks of their time.", Color("ffd766"), ["res://assets/ui/cards_title.jpg"], _on_legends, ""]]],
-		[640.0, 124.0, [
-			["Quick play", "FREE DUEL", "Any duelist, deck and field.", Color("8a6dff"), ["res://assets/ui/story_title_heartland.jpg"], _on_free_duel, ""],
-			["Riding Duels", "TURBO DUEL", "Race the highway at speed.", Color("3fc6ff"), ["res://assets/ui/roam_title_highway.jpg"], _on_turbo, ""],
-			["Open world", "FREE ROAM", "Five places to walk and duel.", Color("3fbf8a"), [_roam_picture()], _on_roam, ""]]],
-		[778.0, 104.0, [
-			["Four titles", "TOURNAMENTS", "Badges, brackets, trophies.", Color("ffd766"), ["res://assets/ui/story_title_newdomino.jpg"], _on_tournaments, "%d / %d" % [won, Tournament.DEFS.size()]],
-			["With friends", "MULTIPLAYER", _online_line(), Color("2de2e6"), ["res://assets/ui/story_title_satellite.jpg"], _on_online, _online_badge()],
-			["Your cards", "MY DECKS", "Build, rename, pick a deck.", Color("ff7ab8"), ["res://assets/ui/story_title_museum.jpg"], _on_deck, ""]]],
+	# The list's dark frame.
+	var modes := [
+		["book", "STORY", "The main story", _on_story],
+		["cap", "DUEL ACADEMY", "A story of its own", _on_academy],
+		["laurel", "LEGENDARY DUELS", "The shows' famous duels", _on_legends],
+		["cards", "FREE DUEL", "Any duelist, deck and field.", _on_free_duel],
+		["gauge", "TURBO DUEL", "Race the highway at speed.", _on_turbo],
+		["pin", "FREE ROAM", "Five places to walk and duel.", _on_roam],
+		["trophy", "TOURNAMENTS", "Badges, brackets, trophies.", _on_tournaments],
+		["group", "MULTIPLAYER", _online_line(), _on_online],
+		["deck", "MY DECKS", "Build, rename, pick a deck.", _on_deck],
 	]
-	var grid: Array = [[cont]]
-	for row in rows:
-		var y: float = row[0]
-		var h: float = row[1]
-		var entries: Array = row[2]
-		var w: float = half if entries.size() == 2 else third      # (0.75.0: the top row has three now too)
-		var x := HOME_X
-		grid.append([])
-		for e in entries:
-			var tile := HomeTile.new(Loc.t(str(e[0])), Loc.t(str(e[1])), Loc.t(str(e[2])), e[3], e[4], Vector2(w, h), str(e[6]))
-			tile.position = Vector2(x, y)
-			tile.pressed.connect(e[5])
-			tile.pressed.connect(func(): Sfx.play("click", -6.0))
-			_menu_box.add_child(tile)
-			_items.append(tile)
-			(grid[grid.size() - 1] as Array).append(tile)
-			x += w + 14.0
+	var frame := Panel.new()
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(0.025, 0.04, 0.09, 0.82)
+	fsb.border_color = Color("5c7fb8", 0.38)
+	fsb.set_border_width_all(2)
+	fsb.set_corner_radius_all(14)
+	frame.add_theme_stylebox_override("panel", fsb)
+	frame.position = Vector2(HOME_X - 8.0, LIST_TOP - 8.0)
+	frame.size = Vector2(HOME_W + 16.0, ROW_H * modes.size() + 16.0)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_box.add_child(frame)
+	_rows.clear()
+	var y := LIST_TOP
+	for m in modes:
+		var sub := str(m[2])
+		if str(m[1]) == "STORY":
+			sub = _chapter_label(_story_chapter())
+		elif str(m[1]) == "DUEL ACADEMY" and Campus.started():
+			sub = Campus.summary()
+		elif str(m[1]) == "TOURNAMENTS":
+			sub = Loc.t(sub) + "  ·  %d / %d" % [won, Tournament.DEFS.size()]
+		var row := HomeRow.new(str(m[0]), Loc.t(str(m[1])), Loc.t(sub), Vector2(HOME_W, ROW_H))
+		row.position = Vector2(HOME_X, y)
+		row.pressed.connect(m[3])
+		row.pressed.connect(func(): Sfx.play("click", -6.0))
+		row.focus_entered.connect(func(): Sfx.play("blip", -20.0, 1.2))
+		_menu_box.add_child(row)
+		_items.append(row)
+		_rows.append(row)
+		y += ROW_H
 	var first_round := _items.size()
 	_build_rounds()
-	grid.append(_items.slice(first_round))
-	_link_grid(grid)
-	_link_grid_later(grid)
+	var pills: Array = _items.slice(first_round)
+	_link_home(pills)
+	_link_home_later(pills)
+
+
+## The Continue card runs from the list to the right edge, whatever the screen's shape.
+func _place_card() -> void:
+	if _home_cont == null or not is_instance_valid(_home_cont):
+		return
+	var vs := get_viewport_rect().size
+	_home_cont.position = Vector2(CARD_X, 148.0)
+	_home_cont.size = Vector2(maxf(vs.x - 44.0 - CARD_X, 700.0), 372.0)
+
+
+## Arrow keys and the stick: up and down the list; right from it to the Continue card; down from
+## the card (or the list's end) to the pills along the bottom.
+func _link_home(pills: Array) -> void:
+	var cont: Control = _home_cont
+	for i in _rows.size():
+		var r: Control = _rows[i]
+		r.focus_neighbor_top = r.get_path_to(_rows[i - 1] if i > 0 else (_chip if _chip != null else r))
+		r.focus_neighbor_bottom = r.get_path_to(_rows[i + 1] if i < _rows.size() - 1 else (pills[0] if not pills.is_empty() else r))
+		r.focus_neighbor_right = r.get_path_to(cont)
+		r.focus_neighbor_left = r.get_path_to(r)
+	cont.focus_neighbor_left = cont.get_path_to(_rows[0])
+	cont.focus_neighbor_right = cont.get_path_to(cont)
+	if not pills.is_empty():
+		cont.focus_neighbor_bottom = cont.get_path_to(pills[0])
+	for i in pills.size():
+		var p: Control = pills[i]
+		p.focus_neighbor_left = p.get_path_to(pills[i - 1] if i > 0 else _rows[_rows.size() - 1])
+		p.focus_neighbor_right = p.get_path_to(pills[i + 1] if i < pills.size() - 1 else p)
+		p.focus_neighbor_top = p.get_path_to(cont)
+		p.focus_neighbor_bottom = p.get_path_to(p)
+
+
+func _link_home_later(pills: Array) -> void:
+	await get_tree().process_frame
+	if is_inside_tree():
+		_link_home(pills)
+		if _home_cont != null and _chip != null:
+			_home_cont.focus_neighbor_top = _home_cont.get_path_to(_chip)
 
 
 ## Once the round buttons have been laid out, link them again by where they really are.
@@ -1817,7 +1871,7 @@ func _ago(when: String) -> String:
 ## The big card on top: what you were doing last (a chapter of the story, a day at the Academy, a
 ## walk in one of the worlds), with that place's picture, and one press takes you back there.
 ## With nothing played yet it is the way in: the story's first chapter.
-func _continue_card() -> HomeTile:
+func _continue_card() -> ContinueBanner:
 	var where := Saves.place()
 	var mode := str(where.get("mode", ""))
 	var over := ""
@@ -1861,61 +1915,90 @@ func _continue_card() -> HomeTile:
 		title = str(st[1])
 		sub = Loc.t("A blank deck and every era of dueling.")
 		act = _on_story
-	var hint := "▶  " + (Loc.t("Begin") if over.begins_with(Loc.t("Start here")) else Loc.t("Continue"))
-	var card := HomeTile.new(over, title, sub, color, [pic], Vector2(HOME_W, 172), "", true, hint)
+	var begin := over.begins_with(Loc.t("Start here"))
+	var tag_icon := "pin" if mode == "roam" else ("cap" if mode == "campus" else "book")
+	var tag_word := over.split("  ·  ")[1] if over.contains("  ·  ") else over
+	var card := ContinueBanner.new(tag_icon, tag_word, title, sub, pic, Loc.t("Begin") if begin else Loc.t("Continue"))
 	card.pressed.connect(func():
 		Sfx.play("click", -6.0)
 		act.call())
 	return card
 
 
-## Settings, rank and goals, the album, replays and Quit: round buttons in the corner.
+## (0.99.0) Settings, goals, the album, replays and Quit: pills with an icon and a word, bottom right.
 func _build_rounds() -> void:
 	var rounds := HBoxContainer.new()
-	rounds.add_theme_constant_override("separation", 14)
+	rounds.add_theme_constant_override("separation", 18)
+	rounds.alignment = BoxContainer.ALIGNMENT_END
+	rounds.anchor_left = 1.0
+	rounds.anchor_right = 1.0
 	rounds.anchor_top = 1.0
 	rounds.anchor_bottom = 1.0
-	rounds.offset_left = 64
-	rounds.offset_top = -112
-	rounds.offset_bottom = -48
+	rounds.offset_left = -1400
+	rounds.offset_right = -44
+	rounds.offset_top = -104
+	rounds.offset_bottom = -40
 	add_child(rounds)
-	var gear := RoundButton.new("gear", Comic.BLUE, 64.0)
-	gear.tooltip_text = Loc.t("Settings")
-	gear.focus_mode = Control.FOCUS_ALL
-	gear.pressed.connect(_on_settings)
-	rounds.add_child(gear)
-	_items.append(gear)
-	var goals := RoundButton.new("goals", Comic.BLUE, 64.0)
-	goals.tooltip_text = Loc.t("Rank and goals")
-	goals.focus_mode = Control.FOCUS_ALL
 	var left := 0
 	for r in Goals.daily_rows():
 		if not r["done"]:
 			left += 1
-	goals.badge = left
-	goals.pressed.connect(_on_goals)
-	rounds.add_child(goals)
-	_items.append(goals)
-	var album := RoundButton.new("album", Comic.BLUE, 64.0)
-	album.tooltip_text = Loc.t("Card Album")
-	album.focus_mode = Control.FOCUS_ALL
-	album.pressed.connect(_on_album)
-	rounds.add_child(album)
-	_items.append(album)
-	var reps := RoundButton.new("replay", Comic.BLUE, 64.0)
-	reps.tooltip_text = Loc.t("Replays")
-	reps.focus_mode = Control.FOCUS_ALL
-	reps.pressed.connect(_on_replays)
-	rounds.add_child(reps)
-	_items.append(reps)
+	var list := [["gear", "SETTINGS", _on_settings, 0], ["target", "GOALS", _on_goals, left], ["deck", "COLLECTION", _on_album, 0], ["replay", "REPLAYS", _on_replays, 0]]
 	if OS.has_feature("pc"):
-		var quit := RoundButton.new("power", Comic.RED, 64.0)
-		quit.tooltip_text = Loc.t("Quit")
-		quit.focus_mode = Control.FOCUS_ALL
-		quit.pressed.connect(_on_quit)
-		rounds.add_child(quit)
-		_items.append(quit)
-	_rounds_end = 64.0 + rounds.get_child_count() * 64.0 + maxi(rounds.get_child_count() - 1, 0) * 14.0
+		list.append(["power", "QUIT", _on_quit, 0])
+	for e in list:
+		var b := _pill(str(e[0]), Loc.t(str(e[1])), int(e[3]), str(e[0]) == "power")
+		b.pressed.connect(e[2])
+		rounds.add_child(b)
+		_items.append(b)
+	_rounds_end = 0.0
+
+
+## One pill of the bottom row: icon, word, and a red count when there is one.
+func _pill(icon: String, word: String, badge: int, red: bool) -> Button:
+	var b := Button.new()
+	b.text = word
+	b.tooltip_text = word
+	b.icon = UIIcons.tex(icon, 56)
+	b.add_theme_constant_override("icon_max_width", 28)
+	b.add_theme_constant_override("h_separation", 14)
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(0, 62)
+	b.add_theme_font_override("font", UITheme.title_font())
+	b.add_theme_font_size_override("font_size", 21)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(k, Color("ff5a5a") if red else Color.WHITE)
+	var mk := func(lit: bool) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.03, 0.045, 0.1, 0.86) if not lit else Color(0.1, 0.1, 0.16, 0.95)
+		sb.border_color = Color(1, 1, 1, 0.28) if not lit else Color("ffc23a")
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(31)
+		sb.content_margin_left = 30
+		sb.content_margin_right = 34
+		if lit:
+			sb.shadow_color = Color("f2b83a", 0.3)
+			sb.shadow_size = 8
+		return sb
+	b.add_theme_stylebox_override("normal", mk.call(false))
+	for st in ["hover", "focus", "pressed"]:
+		b.add_theme_stylebox_override(st, mk.call(true))
+	if badge > 0:
+		var bd := UITheme.label(str(badge), 16, Color.WHITE, UITheme.title_font())
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color("e8384f")
+		bsb.set_corner_radius_all(14)
+		bsb.border_color = Color(0.03, 0.045, 0.1)
+		bsb.set_border_width_all(2)
+		bd.add_theme_stylebox_override("normal", bsb)
+		bd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		bd.custom_minimum_size = Vector2(28, 28)
+		bd.position = Vector2(46, -8)
+		bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(bd)
+	return b
 
 
 ## (dev: --open=select-old, the same screen.)
