@@ -3028,3 +3028,10 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   (/tmp/fotos/tag_1..4, tag_esquinas_zoom.png: sent to Raul). The FIRST 0.99.0 builds (sent 21:10, installed on the
   Mac) have the old corner: REBUILDING now (/tmp/mk_mobile.log, /tmp/mk_release.log); then send, reinstall on the Mac,
   iOS check, final report.
+- 22:50 Dec 2: FOUND: the new voice .ogg files and audio/sounds/tag.ogg had NO .import (the exports did not carry them).
+  New assets need `godot --headless --path /home/claude/yugioh-crossroads --import` IN THE REPO (its .godot is the import
+  cache, hard-linked into yc_test by synctest), then commit the .ogg.import files. Done (265 files), test_097 now also
+  wants the .import. Also since 20:30: wider strips (DUO_W 152, DUO_IN 26) so no arm is cut; the waiting partner SPEAKS
+  (scene._mate_say: tag_low, tag_win, and 38% of react/taunt/big_hit/destroyed/comeback; hud.say(p, text, as_name);
+  board.mate_mouth) and REACTS (scene._mate_react + MATE_MOVES; board.mate_act). Third round of 0.99.0 builds started
+  22:50 from d9e4dcb2 + the test change. The two earlier rounds of builds are superseded (the Mac has the first one).

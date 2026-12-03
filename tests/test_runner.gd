@@ -13845,7 +13845,8 @@ func _test_097() -> void:
 			for v in voices[pers]:
 				for kind in kinds:
 					for t in (Characters.TAG_PLAYER_LINES[kind] if pers == "player" else Characters.TAG_LINES[pers][kind]):
-						if not FileAccess.file_exists("res://voices/%s/%s/%s.ogg" % [lang, v, Voices.key_of(str(t))]):
+						var vf := "res://voices/%s/%s/%s.ogg" % [lang, v, Voices.key_of(str(t))]
+						if not FileAccess.file_exists(vf) or not FileAccess.file_exists(vf + ".import"):      # (not imported = not in a build)
 							missing += 1
 	check(missing == 0, "every Tag line has its voice file in both languages (%d missing)" % missing)
 	check("tag" in Replays.CFG_KEEP, "a replay keeps who the four duelists were")
