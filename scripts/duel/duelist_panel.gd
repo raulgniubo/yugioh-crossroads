@@ -165,8 +165,8 @@ var mate_name: Label
 var mate_counts: Label
 var _mate_home := Vector2.ZERO
 var _mate_tw: Tween
-const MATE_SIZE := Vector2(262, 328)
-const MATE_SHADE := Color(0.46, 0.52, 0.7)
+const MATE_SIZES := [Vector2(330, 412), Vector2(262, 328)]      # (yours stands in the open: a little larger)
+const MATE_SHADES := [Color(0.66, 0.72, 0.9), Color(0.5, 0.55, 0.72)]
 const MATE_SHADER := """
 shader_type canvas_item;
 uniform float soft_l = 0.0;
@@ -189,10 +189,10 @@ func _mate_build() -> void:
 	mate = TextureRect.new()
 	mate.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	mate.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	mate.size = MATE_SIZE
-	mate.pivot_offset = MATE_SIZE / 2.0
+	mate.size = MATE_SIZES[side]
+	mate.pivot_offset = mate.size / 2.0
 	mate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mate.modulate = MATE_SHADE
+	mate.modulate = MATE_SHADES[side]
 	var sh := Shader.new()
 	sh.code = MATE_SHADER
 	var mat := ShaderMaterial.new()
@@ -202,14 +202,14 @@ func _mate_build() -> void:
 		# Yours stands behind the slab, over its top edge, at your duelist's shoulder.
 		mate_box.show_behind_parent = true
 		mate_box.position = Vector2.ZERO
-		_mate_home = Vector2(112, -176)
+		_mate_home = Vector2(60, -257)      # (the still's head sits at about 49% across, 40% down)
 		mat.set_shader_parameter("soft_r", 0.12)
 	else:
 		# Theirs is inside the slab, behind the numbers, at their duelist's other shoulder.
 		mate_box.clip_contents = true
 		mate_box.position = Vector2(150, 0)
 		mate_box.size = Vector2(SIZE.x - 150, SIZE.y - 2)
-		_mate_home = Vector2(60, -52)
+		_mate_home = Vector2(46, -60)
 		mat.set_shader_parameter("soft_l", 0.22)
 		mat.set_shader_parameter("soft_b", 0.08)
 	mate.position = _mate_home
@@ -219,15 +219,15 @@ func _mate_build() -> void:
 	var col := side_color()
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(236, -92) if side == 0 else Vector2(116, SIZE.y + 4)
+	cap.position = Vector2(176, -54) if side == 0 else Vector2(116, SIZE.y + 4)
 	add_child(cap)
 	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
-	mate_name = Comic.label("", 18, Color.WHITE)
+	mate_name = Comic.label("", 17, Color.WHITE)
 	mate_counts = UITheme.label("", 13, Color(0.86, 0.9, 1.0), UITheme.semi_font())
 	var y := 0.0
 	for l in [mate_tag, mate_name, mate_counts]:
 		(l as Label).position = Vector2(0, y)
-		(l as Label).size = Vector2(190, 20)
+		(l as Label).size = Vector2(150 if side == 0 else 200, 20)
 		(l as Label).clip_text = true
 		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if side == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		(l as Label).add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.08, 0.95))
@@ -235,9 +235,6 @@ func _mate_build() -> void:
 		(l as Label).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cap.add_child(l)
 		y += 15.0 if l == mate_tag else 21.0
-	if side == 1:
-		for l in [mate_tag, mate_name, mate_counts]:
-			(l as Label).size.x = 200
 
 
 ## The duelist who waits behind the one in play. `swap`: they have just traded places (the one who
@@ -252,7 +249,7 @@ func set_mate(tex: Texture2D, shown_name: String, tag: String, swap := false) ->
 		mate.texture = tex
 		mate.position = _mate_home
 		mate.scale = Vector2.ONE
-		mate.modulate = MATE_SHADE
+		mate.modulate = MATE_SHADES[side]
 		return
 	# The one behind steps forward into the light and is gone into the front picture; then the
 	# one who was in front comes back out of it, into the shade.
@@ -264,7 +261,7 @@ func set_mate(tex: Texture2D, shown_name: String, tag: String, swap := false) ->
 	_mate_tw.tween_callback(func(): mate.texture = tex)
 	_mate_tw.tween_property(mate, "position", _mate_home, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_mate_tw.parallel().tween_property(mate, "scale", Vector2.ONE, 0.34)
-	_mate_tw.parallel().tween_property(mate, "modulate", MATE_SHADE, 0.34)
+	_mate_tw.parallel().tween_property(mate, "modulate", MATE_SHADES[side], 0.34)
 
 
 func side_color() -> Color:

@@ -2995,3 +2995,11 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - Still to do: run room3 vs + coop and fix; full ci73 + replay check with --tag; phone/tablet pictures; in-game help
   ES/EN; version bump 0.99.0 (code 116) / notes; finish voices; builds (make_mobile, make_release), Mac install,
   release notes row, iOS check, pictures to Raul, report in Spanish with the not-checked list.
+- 19:30 Dec 2: ALL 264 Tag voice lines are in voices/ (flags [] on the three packs). audio/sounds/tag.ogg made (numpy).
+  Two-copy room Tag Duels pass headless in all four cases (/tmp/room3.sh MODE=vs|coop, with and without NET_THEY_HOST=1,
+  which makes the accepting side run the duel); ordinary 1v1 room (/tmp/room2.sh) still fine. Version is 0.99.0, code 116.
+  ONE build carries both parts (vs CPU and Multiplayer): say so to Raul. Corner look: DuelistPanel MATE_SIZES/_mate_home
+  (yours 330x412 at (60,-257), theirs inside the slab at (46,-60)); nameplate at (176,-54). Picture runs are SLOW since
+  the container restart (the duel starts ~210 s in): give mshot AFTER >= 400 and TMO >= 420, or use --tag-shots.
+- Still to do: full ci (/tmp/ci_tag.sh -> /tmp/ci73_out.txt), room picture (A windowed, B headless), phone/tablet
+  pictures, builds, Mac install, release notes row, iOS check, pictures + report to Raul.

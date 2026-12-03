@@ -756,6 +756,12 @@ func _tag_event(p: int, seat: int, quiet := false) -> void:
 		return
 	var key := str(_tag["keys"][p][seat])
 	var out_key := str(_tag["keys"][p][1 - seat])
+	if not (quiet or _autoplay or _finished):
+		# The one going out hands over (while the corner still says who they are).
+		var bye := Characters.line(out_key, "tag_out")
+		if bye != "" and randf() < 0.6:
+			hud.say(p, bye)
+			Voices.say_kind(out_key, "tag_out", Characters.last_en, p == ME)
 	if p == ME:
 		_me_key = key
 	else:
@@ -769,13 +775,9 @@ func _tag_event(p: int, seat: int, quiet := false) -> void:
 	if quiet or _autoplay or _finished:
 		board.tag_swap(p, true)
 		return
-	# The one going out hands over; the one coming in calls it.
+	# The one coming in calls it.
 	var col: Color = Comic.SKY if p == ME else Color("ff7a8a")
 	Sfx.play_or("tag", "turn", -3.0)
-	var bye := Characters.line(out_key, "tag_out")
-	if bye != "" and randf() < 0.6:
-		hud.say(p, bye)
-		Voices.say_kind(out_key, "tag_out", Characters.last_en, p == ME)
 	board.tag_swap(p)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--tag-shots=") and _tag_shots < 5:      # dev: pictures of the swap and of what follows it

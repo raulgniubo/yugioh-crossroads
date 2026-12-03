@@ -1094,6 +1094,8 @@ func _on_accepted(msg: Dictionary) -> void:
 	var mine := self_addrs
 	var theirs := int(msg.get("score", 0))
 	var host := me_id if mine >= theirs else them
+	if OS.has_environment("NET_THEY_HOST"):      # dev: the one who accepted runs the duel
+		host = them
 	var sid := "%08x%08x" % [randi(), randi()]
 	var why := "even" if mine == theirs else "connection"
 	set_status("busy")
