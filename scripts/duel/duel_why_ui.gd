@@ -210,8 +210,12 @@ func _chip(s: Dictionary, p: int) -> Control:
 	if not _known.has(key):
 		_known[key] = true
 		v.visible = true
-		get_tree().create_timer(4.0).timeout.connect(func():
-			if is_instance_valid(v) and is_instance_valid(pc) and not pc.get_global_rect().has_point(pc.get_global_mouse_position()):
+		# (0.99.0: a tween of the chip's own, so it ends with the chip; the tree's timer outlived a
+		# chip that had been replaced and logged an error each time)
+		var tw := pc.create_tween()
+		tw.tween_interval(4.0)
+		tw.tween_callback(func():
+			if not pc.get_global_rect().has_point(pc.get_global_mouse_position()):
 				v.visible = false)
 	return pc
 

@@ -48,7 +48,7 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	mask.add_child(pic)
 	# The dark side the words sit on, melting into the picture.
 	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.4, 0.5, 0.66])
+	g.offsets = PackedFloat32Array([0.0, 0.43, 0.56, 0.74])      # (dark past where the picture begins, so its edge never shows)
 	g.colors = PackedColorArray([Color(0.03, 0.045, 0.1, 1.0), Color(0.03, 0.045, 0.1, 0.97), Color(0.03, 0.045, 0.1, 0.5), Color(0.03, 0.045, 0.1, 0.0)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
