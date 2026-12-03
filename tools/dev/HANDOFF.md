@@ -3038,3 +3038,11 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - 23:05 Dec 2: FINAL 0.99.0 builds (third round, from d9e4dcb2/61ed5389, voices checked inside the pck) sent to Raul and
   installed on his Mac (first round's app in _to_delete/0.99.0-primera). iOS check pushed again. Raul asked for "el video":
   no smooth video can be made here (software rendering, about 3 fps): pictures only.
+
+### 0.99.0, fourth round (Dec 2, 21:30)
+- Corner strip for the two duelists is wider (`DUO_W` 178): the partner's arm no longer runs into the name panel.
+- The one waiting is sized against the one in play (`_pair_size` in duel_board.gd, from the skeletons' rest head height):
+  the one in play always stands about a tenth taller, whoever the pair is (clamped 0.76 to 1.0). `_mate_step` eases it, `tag_swap` tweens it.
+- Checked in pictures on the computer layout and the phone layout (lowest level). Full CI passed after this change
+  (tests 0 failures, replays 3/3 and 3/3 with --tag), and one two-copy Tag room duel (vs).
+- Known and left as is: in the table's own view the partner stands behind and to the side of the duelist (seen in close-ups).

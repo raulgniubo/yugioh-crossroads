@@ -4445,7 +4445,10 @@ var _mkey := {}
 ## (At their partner's shoulder, half a step back: the corner's camera films the two together. Both
 ## teams' partners stand toward -x: that is the open side of each corner's picture, yours to the
 ## right of your duelist on screen, theirs to the left of theirs.)
-const MATE_AT := Vector3(-0.56, 0.0, 0.5)
+const MATE_AT := Vector3(-0.5, 0.0, 0.55)
+## The one who waits is drawn a little smaller than the one in play, whoever the two are (a big
+## partner beside a slight duelist read as the one in front): they grow as they step up to play.
+const MATE_SCALE := 0.9
 ## How far to the partner's side each corner's camera aims, as a part of the picture's height
 ## (the picture is wider on that side when it holds two: see DuelistPanel.live_pan).
 var portrait_pan := [0.0, 0.0]
@@ -4468,7 +4471,7 @@ func add_mates(me2: String, opp2: String) -> void:
 		var fig := RoamFigure.new()
 		fig.position = _mate_pos(p)
 		fig.rotation.y = PI if p == 0 else 0.0
-		fig.scale = Vector3.ONE * 1.2
+		fig.scale = Vector3.ONE * 1.2 * MATE_SCALE
 		add_child(fig)
 		fig.setup(key, col, "", false)
 		fig.lively = false
@@ -4561,6 +4564,8 @@ func tag_swap(p: int, quick := false) -> void:
 	if quick or Settings.device_lite():
 		inn.position = plate
 		out.position = away
+		inn.scale = Vector3.ONE * 1.2
+		out.scale = Vector3.ONE * 1.2 * _pair_size(inn, out)
 		_mate_rest(out)
 		return
 	_swapping[p] = true
@@ -4575,6 +4580,8 @@ func tag_swap(p: int, quick := false) -> void:
 	var tw := create_tween().set_parallel()
 	tw.tween_property(inn, "position", mid_in, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tw.tween_property(out, "position", mid_out, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(inn, "scale", Vector3.ONE * 1.2, t * 2.0)
+	tw.tween_property(out, "scale", Vector3.ONE * 1.2 * _pair_size(inn, out), t * 2.0)
 	tw.chain().tween_property(inn, "position", plate, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(out, "position", away, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	await tw.finished
@@ -4996,10 +5003,35 @@ func _update_portrait(p: int, k: float, delta := 0.0) -> void:
 var _mbone := {}
 var _swapping := {}
 
+## How tall a figure stands at size 1 (from its skeleton at rest, so a pose does not change it). 0: not known yet.
+func _fig_unit(fig: RoamFigure) -> float:
+	if fig == null or fig._model == null or not fig.ready_to_show:
+		return 0.0
+	var sk := Avatars._first_skeleton(fig._model)
+	if sk == null or sk.find_bone("Head") < 0:
+		return 0.0
+	var y: float = (sk.global_transform * sk.get_bone_global_rest(sk.find_bone("Head")).origin).y - fig.global_position.y
+	return y / maxf(fig.scale.y, 0.01)
+
+
+## The size of the one waiting beside `lead`: whoever they are, the one in play stands about a tenth
+## taller in the picture (a big partner is drawn smaller, a small one nearly full size).
+func _pair_size(lead: RoamFigure, mate: RoamFigure) -> float:
+	var a := _fig_unit(lead)
+	var b := _fig_unit(mate)
+	if a <= 0.2 or b <= 0.2:
+		return MATE_SCALE
+	return clampf(0.9 * a / b, 0.76, 1.0)
+
+
 func _mate_step(p: int, head_y: float, delta: float) -> void:
 	if not has_mate(p) or bool(_swapping.get(p, false)):
 		return
 	var m: RoamFigure = _mates[p]
+	if _has_fig(p):
+		var sz := 1.2 * _pair_size(_duelists[p], m)
+		if absf(m.scale.y - sz) > 0.002:
+			m.scale = Vector3.ONE * (sz if delta <= 0.0 else lerpf(m.scale.y, sz, 1.0 - exp(-delta * 6.0)))
 	var tall := 1.62 * m.scale.y
 	if not _mbone.has(p) and m._model != null and m.ready_to_show:
 		var sk := Avatars._first_skeleton(m._model)

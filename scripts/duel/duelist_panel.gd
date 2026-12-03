@@ -138,7 +138,7 @@ func live_size() -> Vector2i:
 ## theirs to the left). The corner's camera films the two together.
 var duo := false
 var wide := 0.0           # how much wider the slab is for the second duelist
-const DUO_W := 152.0      # the room the partner takes beside the duelist in play (arms included)
+const DUO_W := 178.0      # the room the partner takes beside the duelist in play (arms included)
 const DUO_IN := 26.0      # the two stand this much further in from the screen's edge, so no arm is cut by it
 const DUO_FADE := 30.0    # theirs: the picture's soft left edge, past the partner
 
