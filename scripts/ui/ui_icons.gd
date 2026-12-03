@@ -54,6 +54,10 @@ const SVG := {
 	"close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="#fff" stroke-width="2.400" stroke-linecap="round"/>',
 	"globe": '<circle cx="12" cy="12" r="8.5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c-5 5-5 12 0 17M12 3.5c5 5 5 12 0 17M5 7.8h14M5 16.2h14" fill="none" stroke="#fff" stroke-width="1.6"/>',
 	"wifi_pair": '<circle cx="7.5" cy="15.5" r="2.3" fill="#fff"/><circle cx="16.5" cy="15.5" r="2.3" fill="#fff"/><path d="M3.5 22c0-2.6 1.700-4 4-4s4 1.400 4 4zM12.5 22c0-2.6 1.700-4 4-4s4 1.400 4 4z" fill="#fff"/><path d="M5.5 7.8a9.3 9.3 0 0 1 13 0M8.2 10.3a5.400 5.400 0 0 1 7.6 0" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="12.3" r="1.2" fill="#fff"/>',
+	"summon": '<path d="M12 4l7 9h-4.2v7H9.2v-7H5z" fill="#fff" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>',
+	"set": '<rect x="6" y="3.5" width="12" height="17" rx="2" fill="none" stroke="#fff" stroke-width="2"/><path d="M8.8 10.5h6.4L12 15.5z" fill="#fff" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>',
+	"flip": '<path d="M5 9a7.5 7.5 0 0 1 13.4-2.2M19 15a7.5 7.5 0 0 1-13.4 2.2" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="M18.8 3v4h-4M5.2 21v-4h4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+	"swap": '<rect x="8.5" y="3" width="7" height="10" rx="1.5" fill="none" stroke="#fff" stroke-width="2"/><rect x="4" y="14.5" width="16" height="6.5" rx="1.5" fill="#fff" fill-opacity="0.3" stroke="#fff" stroke-width="2"/>',
 	"duel": '<rect x="4" y="5" width="10" height="14" rx="2" fill="none" stroke="#000" stroke-width="2.2" transform="rotate(-14 9 12)"/><rect x="10" y="5" width="10" height="14" rx="2" fill="#000" fill-opacity="0.25" stroke="#000" stroke-width="2.2" transform="rotate(12 15 12)"/>',
 }
 

@@ -9945,4 +9945,5 @@ const ES := {
 	"SELECT FIELD": "SELECCIONAR CAMPO",
 	"Confirm field": "Confirmar campo",
 	"Field chosen automatically": "Campo elegido automáticamente",
+	"Fan project  ·  v%s  ·  %s": "Proyecto de fans  ·  v%s  ·  %s",
 }

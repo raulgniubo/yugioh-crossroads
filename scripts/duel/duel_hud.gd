@@ -404,37 +404,42 @@ func show_piles(p: int) -> void:
 		if e is InputEventMouseButton and e.pressed:
 			hide_piles())
 	_pile_panel.add_child(dim)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.052, 0.078, 0.156, 0.97), 22, Color(UITheme.ACCENT, 0.4)))
-	_pile_panel.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
+	# (0.99.0) The same frame as the other new panels: gold edge, leaning title, X; each pile under
+	# its own heading with its count; a card that can act wears a green frame and a slim button.
 	var who: String = str(player_names[p]) if player_names.size() > p else ("You" if p == 0 else "Opponent")
-	v.add_child(UITheme.label(who.to_upper(), 20, UITheme.TEXT_DIM, UITheme.semi_font()))
-	v.add_child(UITheme.label("Point at a card to read it on the left (the wheel moves its text).", 16, Color("ffd23a", 0.85)))
+	var shell := UIShell.make(who.to_upper(), "deck", hide_piles)
+	var panel: PanelContainer = shell["panel"]
+	_pile_panel.add_child(panel)
+	var v: VBoxContainer = shell["body"]
 	var titles := ["GRAVEYARD", "BANISHED", "REVEALED BY A CARD EFFECT"]
-	var cols := [UITheme.ACCENT, Color("b06cff"), UITheme.GOLD]
+	var cols := [UIShell.GOLD, Color("b98cff"), UIShell.CYAN]
 	var tall: bool = not (revealed[p] as Array).is_empty()
 	var usable := {}
 	if p == 0 and pile_usable.is_valid():
 		for c in pile_usable.call():
 			usable[c.uid] = true
+	v.add_child(UIShell.note("info", Loc.t("Point at a card to read it on the left (the wheel moves its text)."), Color(0.82, 0.86, 0.95, 0.9)))
 	if not usable.is_empty():
-		v.add_child(UITheme.label(Loc.t("A card with ACTIVATE can use its effect now: click it."), 18, Color("4fd18b"), UITheme.semi_font()))
+		v.add_child(UIShell.note("spark", Loc.t("A card with ACTIVATE can use its effect now: click it."), Color("5fe09a")))
 	for k in ([2, 0, 1] if tall else [0, 1]):
 		var list: Array = revealed[p] if k == 2 else piles[p][k]
-		v.add_child(UITheme.label("%s  ·  %d" % [Loc.t(titles[k]), list.size()], 26 if tall else 34, cols[k], UITheme.title_font()))
+		v.add_child(UIShell.heading(Loc.t(titles[k]), list.size(), cols[k]))
 		if list.is_empty():
-			v.add_child(UITheme.label("Empty" if k == 0 else "No cards have been banished.", 18, UITheme.TEXT_DIM))
+			var none := UITheme.label("Empty" if k == 0 else "No cards have been banished.", 18, UITheme.TEXT_DIM)
+			v.add_child(none)
 			continue
+		var card_sz := Vector2(92, 134) if tall else Vector2(124, 181)
 		var sc := ScrollContainer.new()
-		sc.custom_minimum_size = Vector2(1080, (150 if tall else 196) + (44 if not usable.is_empty() and k != 2 else 0))
+		sc.custom_minimum_size = Vector2(1080, card_sz.y + 20 + (50 if not usable.is_empty() and k != 2 else 0))
 		sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		v.add_child(sc)
+		var pad := MarginContainer.new()      # (room for the outline of the card being read: it was cut)
+		for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+			pad.add_theme_constant_override(m, 8)
+		sc.add_child(pad)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		sc.add_child(row)
+		row.add_theme_constant_override("separation", 14)
+		pad.add_child(row)
 		# (newest first, but a card that can use its effect now comes before all of them, 0.79.1)
 		var order: Array = []
 		for i in range(list.size() - 1, -1, -1):
@@ -450,7 +455,9 @@ func show_piles(p: int) -> void:
 			tr.texture = Cards.duel_back(int(inst.owner)) if secret else Cards.get_face(inst.id)
 			if k == 1 and inst.tags.has("facedown"):
 				tr.modulate = Color(0.72, 0.72, 0.85)
-			tr.custom_minimum_size = Vector2(92, 134) if tall else Vector2(124, 181)
+			tr.custom_minimum_size = card_sz
+			tr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN      # (the card's own size: the outline fits the card)
+			tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			tr.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -460,27 +467,41 @@ func show_piles(p: int) -> void:
 				if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or Device.own_touch(e):
 					inspect(inst, secret)
 					_mark_read(tr))
+			var cell := VBoxContainer.new()
+			cell.add_theme_constant_override("separation", 8)
+			cell.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			cell.add_child(tr)
+			row.add_child(cell)
 			if k != 2 and usable.has(inst.uid):
-				# (it can use its effect from here: lit, with a button, and a click on it does it)
-				var cell := VBoxContainer.new()
-				cell.add_theme_constant_override("separation", 4)
-				var frame := PanelContainer.new()
-				frame.add_theme_stylebox_override("panel", UITheme.button_box(Color(0, 0, 0, 0), Color("4fd18b"), 8))
-				frame.add_child(tr)
-				cell.add_child(frame)
+				# (it can use its effect from here: a green rim on the card and a button under it;
+				# 0.98.3: a click on the card reads it, only ACTIVATE plays it)
+				var rim := Panel.new()
+				var rsb := StyleBoxFlat.new()
+				rsb.draw_center = false
+				rsb.border_color = Color("5fe09a")
+				rsb.set_border_width_all(3)
+				rsb.set_corner_radius_all(8)
+				rsb.set_expand_margin_all(3)
+				rsb.shadow_color = Color("5fe09a", 0.35)
+				rsb.shadow_size = 8
+				rim.add_theme_stylebox_override("panel", rsb)
+				rim.set_anchors_preset(Control.PRESET_FULL_RECT)
+				rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				tr.add_child(rim)
 				var go := Button.new()
 				go.text = Loc.t("ACTIVATE")
-				go.add_theme_font_size_override("font_size", 15)
-				go.add_theme_stylebox_override("normal", UITheme.button_box(Color("4fd18b", 0.25), Color("4fd18b")))
+				go.custom_minimum_size = Vector2(0, 38)
+				go.add_theme_font_override("font", UITheme.title_font())
+				go.add_theme_font_size_override("font_size", 17)
+				for st in ["normal", "hover", "pressed", "focus"]:
+					var gs := UITheme.button_box(Color("1f6b45", 0.9) if st == "normal" else Color("2f9a63"), Color("5fe09a"), 19)
+					gs.set_border_width_all(2)
+					go.add_theme_stylebox_override(st, gs)
 				go.pressed.connect(func(): pile_chosen.emit(inst))
 				go.mouse_entered.connect(func(): inspect(inst, false))
 				cell.add_child(go)
-				# (0.98.3: a click on the card used to activate it; now only ACTIVATE does)
-				row.add_child(cell)
-				continue
-			row.add_child(tr)
-	var close := Button.new()
-	close.text = "Close"
+	var close := UIShell.line_button(Loc.t("Close"), Color(1, 1, 1, 0.6), Vector2(320, 56))
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(hide_piles)
 	v.add_child(close)
 	await get_tree().process_frame
@@ -1104,9 +1125,11 @@ func _mark_read(tr: Control) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.draw_center = false
 	sb.border_color = Color("7fd8ff")
-	sb.set_border_width_all(4)
+	sb.set_border_width_all(3)
 	sb.set_corner_radius_all(8)
-	sb.set_expand_margin_all(4)
+	sb.set_expand_margin_all(5)
+	sb.shadow_color = Color("7fd8ff", 0.4)
+	sb.shadow_size = 6
 	rim.add_theme_stylebox_override("panel", sb)
 	rim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1373,7 +1396,7 @@ func _build_inspector() -> void:
 	top.add_theme_constant_override("separation", 12)
 	v.add_child(top)
 	_inspect_tex = TextureRect.new()
-	_inspect_tex.custom_minimum_size = Vector2(176, 256)
+	_inspect_tex.custom_minimum_size = Vector2(154, 224)      # (a touch smaller: one more line of the effect shows)
 	_inspect_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_inspect_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	top.add_child(_inspect_tex)
@@ -2759,125 +2782,44 @@ const ACTION_HINTS := {
 }
 
 
-## options: [[action_id, label, enabled], ...]  Cards of choice that pop out beside `at`.
+const ACTION_LINE_ICONS := {
+	"summon": "summon", "tribute": "summon", "set": "set", "mset": "set", "sset": "set", "set_st": "set",
+	"activate": "spark", "act": "spark", "ignite": "spark", "gyfx": "spark", "fire": "flame",
+	"flip": "flip", "flipsummon": "flip", "position": "swap", "repos": "swap",
+	"attack": "swords", "direct": "swords", "fuse": "layers", "special": "star", "special_hand": "star",
+	"surrender": "flag", "piles": "deck", "pause": "gear", "view": "info",
+}
+
+
+## options: [[action_id, label, enabled], ...]  The choices for a card, as one small menu beside `at`
+## (0.99.0: the same dark card as the phase moves, a row each with its line icon).
 ## `at` is the right edge / vertical middle of the card that was tapped.
 ## `above`: `at` is the middle of the menu's bottom edge (it opens upward from there, the way
 ## it does over a hand card, so it never covers the other cards in your hand).
 func show_actions(at: Vector2, options: Array, above := false) -> void:
-	for c in _menu.get_children():
-		_menu.remove_child(c)
-		c.queue_free()
-	_menu.add_theme_constant_override("separation", 7)
-	var nth := 0
+	var rows: Array = []
 	for o in options:
 		var id: String = o[0]
 		# (an entry may say what kind of move it is, and bring its own second line)
 		var key: String = str(o[3]) if o.size() > 3 else id.split(":")[0]
 		var hint: String = str(o[4]) if o.size() > 4 else str(ACTION_HINTS.get(key, ""))
-		var col: Color = Comic.RED if key in ["attack", "direct", "surrender"] else (Color("d99a00") if key in ["fuse", "special_hand", "ignite", "special", "act", "gyfx"] else (Color("8a5cf0") if key in ["set", "set_st", "mset", "sset"] else (Comic.BLUE if key in ["piles", "pause", "view", "repos", "position"] else Comic.ORANGE_DEEP)))
-		var b := Button.new()
-		b.disabled = not o[2]
-		b.custom_minimum_size = Vector2(330, 66)
-		b.focus_mode = Control.FOCUS_ALL
-		# A slanted comic ribbon in the action's own color.
-		var normal := Comic.box(Color(0.05, 0.075, 0.16, 0.96).lerp(col, 0.55), 8, 0.1, 1, 6)
-		normal.border_color = Color(col.lightened(0.35), 0.9)
-		normal.border_width_left = 5
-		var hover := Comic.box(col.lightened(0.08), 8, 0.1, 1, 6)
-		hover.border_color = Color.WHITE
-		hover.set_border_width_all(2)
-		hover.border_width_left = 5
-		var down := Comic.box(col.darkened(0.2), 8, 0.1, 1, 2)
-		var off := Comic.box(Color(0.06, 0.08, 0.14, 0.9), 8, 0.1, 1, 0)
-		for st in [["normal", normal], ["hover", hover], ["focus", hover], ["pressed", down], ["disabled", off]]:
-			b.add_theme_stylebox_override(str(st[0]), st[1])
-		var row := HBoxContainer.new()
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 16
-		row.offset_right = -14
-		row.add_theme_constant_override("separation", 14)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(row)
-		var tile := PanelContainer.new()
-		tile.custom_minimum_size = Vector2(42, 42)
-		tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var tb := StyleBoxFlat.new()
-		tb.bg_color = Color(Comic.INK, 0.85 if o[2] else 0.3)
-		tb.set_corner_radius_all(21)
-		tb.border_color = Color(1, 1, 1, 0.9 if o[2] else 0.2)
-		tb.set_border_width_all(2)
-		tile.add_theme_stylebox_override("panel", tb)
-		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var glyph := UITheme.label(str(ACTION_ICONS.get(key, "•")), 24, Comic.YELLOW if o[2] else Color(1, 1, 1, 0.3))
-		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		tile.add_child(glyph)
-		row.add_child(tile)
-		var words := VBoxContainer.new()
-		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		words.add_theme_constant_override("separation", -2)
-		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var title := Comic.label(Loc.t(str(o[1])), 27, Color.WHITE if o[2] else Color(1, 1, 1, 0.4), 2 if o[2] else 0)
-		words.add_child(title)
-		# The button is as wide as its words need (Spanish runs longer: "Invocación por Sacrificio"
-		# was cut off). Only a very long effect line is trimmed, at twice the usual width.
-		var wide: float = title.get_minimum_size().x
-		if hint != "":
-			var sub := UITheme.label(Loc.t(hint) if o[2] else Loc.t("Not possible right now"), 15, Color(1, 1, 1, 0.92) if o[2] else Color(1, 1, 1, 0.35), UITheme.semi_font())
-			wide = maxf(wide, sub.get_minimum_size().x)
-			sub.clip_text = true
-			sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			words.add_child(sub)
-		title.clip_text = true
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.custom_minimum_size.x = clampf(wide + 16.0 + 42.0 + 14.0 + 14.0 + 16.0, 330.0, 660.0)
-		row.add_child(words)
-		b.pressed.connect(func():
-			Sfx.play("click", -6.0, 1.1)
-			hide_actions()
-			action_chosen.emit(id))
-		b.pivot_offset = Vector2(165, 33)
-		b.resized.connect(func(): b.pivot_offset = b.size / 2.0)
-		b.mouse_entered.connect(func():
-			if not b.disabled:
-				Sfx.play("blip", -18.0, 1.3)
-				_menu_pop(b, 1.05))
-		b.mouse_exited.connect(func(): _menu_pop(b, 1.0))
-		b.focus_entered.connect(func(): _menu_pop(b, 1.05))
-		b.focus_exited.connect(func(): _menu_pop(b, 1.0))
-		_menu.add_child(b)
-		# Each choice springs out a beat after the one before it. It answers from the first frame.
-		b.scale = Vector2(0.82, 0.82)
-		b.modulate.a = 0.0
-		var tw := create_tween().set_parallel()
-		tw.tween_property(b, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.03 * nth)
-		tw.tween_property(b, "modulate:a", 1.0, 0.08).set_delay(0.03 * nth)
-		b.set_meta("tw", tw)
-		nth += 1
-	_menu.visible = true
-	_menu.reset_size()
-	var sz := _menu.get_combined_minimum_size()
-	var vs := get_viewport_rect().size
-	var x := at.x + 24
-	if x + sz.x > vs.x - 10:
-		x = at.x - sz.x - 200
-	_menu.position = Vector2(clampf(x, 10, vs.x - sz.x - 10), clampf(at.y - sz.y / 2.0, 10, vs.y - sz.y - 10))
-	if above:
-		_menu.position = Vector2(clampf(at.x - sz.x / 2.0, 10, vs.x - sz.x - 10), maxf(10.0, at.y - sz.y))
-	_menu.scale = Vector2.ONE
-	_menu.modulate.a = 1.0
-	Sfx.play("hover", -8.0, 1.3)
-	for c in _menu.get_children():
-		if c is Button and not c.disabled:
-			c.grab_focus()
-			break
+		var col: Color = Color("ff8a8a") if key in ["attack", "direct", "surrender"] else (Color("c9a6ff") if key in ["set", "set_st", "mset", "sset"] else (Color("8fc8ff") if key in ["piles", "pause", "view", "repos", "position", "flip", "flipsummon"] else Color("e0b85a")))
+		rows.append([id, Loc.t(str(o[1])), bool(o[2]), str(ACTION_LINE_ICONS.get(key, "spark")), Loc.t(hint) if hint != "" else "", col])
+	_menu_card(at, rows, above, 76.0)
 
 
 ## (0.99.0) The phase moves (right-click the table, or hold a finger on it): one dark card with a
 ## row per move, its icon, a line between, its name and what happens next. Raul's design.
 ## options: [[action_id, label, enabled, icon, what happens next], ...]
 func show_phase_menu(at: Vector2, options: Array) -> void:
+	var rows: Array = []
+	for o in options:
+		rows.append([str(o[0]), str(o[1]), bool(o[2]), str(o[3]) if o.size() > 3 else "spark", str(o[4]) if o.size() > 4 else "", Color("e0b85a")])
+	_menu_card(at, rows, false, 84.0)
+
+
+## rows: [[action_id, name, enabled, icon, second line, icon color], ...]
+func _menu_card(at: Vector2, rows: Array, above: bool, row_h: float) -> void:
 	for c in _menu.get_children():
 		_menu.remove_child(c)
 		c.queue_free()
@@ -2893,13 +2835,15 @@ func show_phase_menu(at: Vector2, options: Array) -> void:
 	v.add_theme_constant_override("separation", 4)
 	card.add_child(v)
 	var first: Button = null
-	for o in options:
-		var id: String = o[0]
-		var on: bool = o[2]
+	var widest := 380.0
+	var made: Array = []
+	for r in rows:
+		var id: String = r[0]
+		var on: bool = r[2]
 		var b := Button.new()
 		b.disabled = not on
 		b.focus_mode = Control.FOCUS_ALL
-		b.custom_minimum_size = Vector2(380, 84)
+		b.custom_minimum_size = Vector2(380, row_h)
 		var plain := StyleBoxFlat.new()
 		plain.bg_color = Color(0, 0, 0, 0)
 		plain.set_corner_radius_all(12)
@@ -2919,26 +2863,35 @@ func show_phase_menu(at: Vector2, options: Array) -> void:
 		row.add_theme_constant_override("separation", 18)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(row)
-		var ic := UIIcons.rect(str(o[3]) if o.size() > 3 else "spark", 34, Color("e0b85a") if on else Color(1, 1, 1, 0.3))
+		var ic := UIIcons.rect(str(r[3]), 34, (r[5] as Color) if on else Color(1, 1, 1, 0.3))
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(ic)
 		var bar := ColorRect.new()
 		bar.color = Color(1, 1, 1, 0.14)
-		bar.custom_minimum_size = Vector2(2, 46)
+		bar.custom_minimum_size = Vector2(2, row_h * 0.55)
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(bar)
 		var words := VBoxContainer.new()
 		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		words.add_theme_constant_override("separation", 0)
+		words.add_theme_constant_override("separation", -2)
 		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(words)
-		var title := UITheme.label(str(o[1]), 26, Color.WHITE if on else Color(1, 1, 1, 0.42), UITheme.title_font())
+		var title := Comic.label(str(r[1]), 27, Color.WHITE if on else Color(1, 1, 1, 0.42), 3 if on else 0)
 		words.add_child(title)
-		var sub := UITheme.label(str(o[4]) if on and o.size() > 4 else Loc.t("Not possible right now"), 17, Color("8fb8f0") if on else Color(1, 1, 1, 0.38), UITheme.semi_font())
-		words.add_child(sub)
-		b.custom_minimum_size.x = maxf(380.0, maxf(title.get_minimum_size().x, sub.get_minimum_size().x) + 18 + 34 + 18 + 2 + 18 + 18 + 8)
+		var wide: float = title.get_minimum_size().x
+		var second := str(r[4]) if on else Loc.t("Not possible right now")
+		if second != "":
+			var sub := UITheme.label(second, 17, Color("9fc4f5") if on else Color(1, 1, 1, 0.38), UITheme.semi_font())
+			wide = maxf(wide, sub.get_minimum_size().x)
+			sub.clip_text = true
+			sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			words.add_child(sub)
+		title.clip_text = true
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		# (as wide as its words need: Spanish runs longer; only a very long effect line is trimmed)
+		widest = maxf(widest, clampf(wide + 18 + 34 + 18 + 2 + 18 + 18 + 8, 380.0, 700.0))
 		b.pressed.connect(func():
 			Sfx.play("click", -6.0, 1.1)
 			hide_actions()
@@ -2948,14 +2901,23 @@ func show_phase_menu(at: Vector2, options: Array) -> void:
 				Sfx.play("blip", -18.0, 1.3)
 				b.grab_focus())
 		v.add_child(b)
+		made.append(b)
 		if on and first == null:
 			first = b
+	for b2 in made:
+		(b2 as Button).custom_minimum_size.x = widest
 	_menu.visible = true
 	_menu.reset_size()
 	var sz := _menu.get_combined_minimum_size()
 	var vs := get_viewport_rect().size
-	_menu.position = Vector2(clampf(at.x + 16.0, 10, vs.x - sz.x - 10), clampf(at.y - sz.y / 2.0, 10, vs.y - sz.y - 10))
+	var x := at.x + 24
+	if x + sz.x > vs.x - 10:
+		x = at.x - sz.x - 200
+	_menu.position = Vector2(clampf(x, 10, vs.x - sz.x - 10), clampf(at.y - sz.y / 2.0, 10, vs.y - sz.y - 10))
 	_menu.pivot_offset = Vector2(0, sz.y / 2.0)
+	if above:
+		_menu.position = Vector2(clampf(at.x - sz.x / 2.0, 10, vs.x - sz.x - 10), maxf(10.0, at.y - sz.y))
+		_menu.pivot_offset = Vector2(sz.x / 2.0, sz.y)
 	_menu.scale = Vector2(0.9, 0.9)
 	_menu.modulate.a = 0.0
 	var tw := create_tween().set_parallel()

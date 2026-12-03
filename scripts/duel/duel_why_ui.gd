@@ -145,10 +145,15 @@ func _place(p: int) -> void:
 		return
 	var r := plate.get_global_rect()
 	box.reset_size()
+	# (0.99.0) Beside the Life Points plate, just over the TURN tab: yours to the right of your
+	# plate (under Lumen), theirs to the left of their plate. Under their corner it sat on the phase
+	# pill, and over yours it would sit on the card panel now that the corners stand taller.
+	var wide := float(plate.get("wide")) if plate.get("wide") != null else 0.0
+	var y := r.end.y - DuelistPanel.LP_H + 26.0 - box.size.y
 	if p == 0:
-		box.position = Vector2(r.position.x + 196.0, r.position.y - box.size.y - 10.0)
+		box.position = Vector2(r.end.x + wide + 16.0, y)
 	else:
-		box.position = Vector2(r.end.x - box.size.x - 24.0, r.end.y + 10.0)
+		box.position = Vector2(r.position.x - wide - 16.0 - box.size.x, y)
 
 
 func _chip(s: Dictionary, p: int) -> Control:

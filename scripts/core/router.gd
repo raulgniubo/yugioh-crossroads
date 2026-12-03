@@ -821,6 +821,8 @@ func _debug_args() -> void:
 						n._refresh_pick()
 			elif what == "multiplayer":
 				menu._on_online()      # (0.97.8: the Local / Online choice)
+			elif what == "mp-choose":      # dev: the Multiplayer chooser (Local / Online)
+				menu._on_online()
 			elif what.begins_with("online") or what.begins_with("local"):
 				# --open=online[:wizard:N | :renew | :help | :qr | :groups | :challenge | :card | :waiting]
 				# (--open=local: Multiplayer's Local screen; online on a phone is Local, as before)

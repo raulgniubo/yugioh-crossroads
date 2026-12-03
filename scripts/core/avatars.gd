@@ -3920,6 +3920,7 @@ func full_size() -> Vector2i:
 func full_body(key: String) -> Texture2D:
 	key = dressed(key)
 	if _full.has(key):
+		(_full[key] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ALWAYS      # (whoever asks wants it live; see full_still)
 		return (_full[key] as SubViewport).get_texture()
 	if not ready_now(key):
 		warm(key)
@@ -3970,13 +3971,30 @@ func full_act(key: String, motion: String) -> bool:
 	return st != null and bool(st.call("act", motion, 0.3))
 
 
-## Keep only these standing pictures (the others, and their models, are let go).
-func full_keep(keys: Array) -> void:
+## Hold the standing picture as it is drawn now (no more frames are spent on it): for a phone's
+## home screen. Asking for the picture again (full_body) makes it live again.
+func full_still(key: String) -> void:
+	key = dressed(key)
+	if _full.has(key) and is_instance_valid(_full[key]):
+		(_full[key] as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+## Keep only these standing pictures (the others, and their models, are let go). Two screens use
+## them and one opens over the other (Free Duel over the home screen), so each says what it wants
+## under its own `tag`, and a picture goes only when neither wants it.
+var _full_want := {}
+
+func full_keep(keys: Array, tag := "") -> void:
 	var want := {}
 	for k in keys:
 		want[dressed(str(k))] = true
+	_full_want[tag] = want
 	for k in _full.keys():
-		if not want.has(k):
+		var wanted := false
+		for t in _full_want:
+			if (_full_want[t] as Dictionary).has(k):
+				wanted = true
+		if not wanted:
 			var vp: SubViewport = _full[k]
 			_full.erase(k)
 			if is_instance_valid(vp):

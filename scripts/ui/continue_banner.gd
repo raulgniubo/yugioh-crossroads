@@ -32,7 +32,7 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	var pic := TextureRect.new()
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	pic.anchor_left = 0.3
+	pic.anchor_left = 0.36
 	pic.anchor_right = 1.0
 	pic.anchor_bottom = 1.0
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -45,8 +45,8 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	mask.add_child(pic)
 	# The dark side the words sit on, melting into the picture.
 	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.34, 0.58, 0.8])
-	g.colors = PackedColorArray([Color(0.03, 0.045, 0.1, 1.0), Color(0.03, 0.045, 0.1, 0.96), Color(0.03, 0.045, 0.1, 0.45), Color(0.03, 0.045, 0.1, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.4, 0.5, 0.66])
+	g.colors = PackedColorArray([Color(0.03, 0.045, 0.1, 1.0), Color(0.03, 0.045, 0.1, 0.97), Color(0.03, 0.045, 0.1, 0.5), Color(0.03, 0.045, 0.1, 0.0)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.width = 256
@@ -78,8 +78,8 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	add_child(_frame)
 	# What it is, its name, when, and the way back in.
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	col.position = Vector2(84, 46)
+	col.add_theme_constant_override("separation", 3)
+	col.position = Vector2(84, 20)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(col)
 	var pill := PanelContainer.new()
@@ -109,19 +109,20 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	col.add_child(trow)
 	var bar := ColorRect.new()
 	bar.color = Color("f2b83a")
-	bar.custom_minimum_size = Vector2(7, 58)
+	bar.custom_minimum_size = Vector2(7, 46)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	trow.add_child(bar)
-	var tl := Comic.label(title, 64, Color.WHITE, 5)
+	var tl := Comic.label(title, 54, Color.WHITE, 5)
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tl.set_meta("title", true)
 	trow.add_child(tl)
-	var sl := UITheme.label(sub, 26, Color(0.82, 0.86, 0.95, 0.9), UITheme.semi_font())
+	var sl := UITheme.label(sub, 24, Color(0.86, 0.89, 0.97, 0.95), Comic.chunky_font())
+	sl.add_theme_constant_override("outline_size", 0)
 	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sl)
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 14)
+	gap.custom_minimum_size = Vector2(0, 6)
 	col.add_child(gap)
 	var go := PanelContainer.new()
 	var gsb := StyleBoxFlat.new()
@@ -132,8 +133,8 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	gsb.skew = Vector2(0.2, 0)
 	gsb.content_margin_left = 44
 	gsb.content_margin_right = 52
-	gsb.content_margin_top = 8
-	gsb.content_margin_bottom = 8
+	gsb.content_margin_top = 3
+	gsb.content_margin_bottom = 3
 	gsb.shadow_color = Color(0, 0, 0, 0.35)
 	gsb.shadow_size = 6
 	gsb.shadow_offset = Vector2(0, 4)
@@ -147,7 +148,7 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	var play := UIIcons.rect("play", 30.0, Color(0.06, 0.05, 0.02))
 	play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	gh.add_child(play)
-	gh.add_child(Comic.label(go_word, 40, Color(0.06, 0.05, 0.02), 0))
+	gh.add_child(Comic.label(go_word, 36, Color(0.06, 0.05, 0.02), 0))
 	for sig in [focus_entered, focus_exited, mouse_entered, mouse_exited]:
 		sig.connect(_paint)
 	resized.connect(_fit_title.bind(tl))
@@ -169,8 +170,8 @@ func _paint() -> void:
 
 ## A long place name gets smaller letters rather than running into the picture.
 func _fit_title(tl: Label) -> void:
-	var room := size.x * 0.56
-	var sz := 64
+	var room := size.x * 0.42
+	var sz := 54
 	var f: Font = tl.get_theme_font("font")
 	while sz > 36 and f.get_string_size(tl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > room:
 		sz -= 2

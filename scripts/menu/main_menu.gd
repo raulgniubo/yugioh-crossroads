@@ -271,13 +271,32 @@ func _on_look_changed_mobile() -> void:
 	_build_background_live()
 
 
+const HOME_BG := "res://assets/ui/home_bg.jpg"         # 3840x2160
+const HOME_BG_M := "res://assets/ui/home_bg_m.jpg"     # 1920x1080: phones, tablets, lower graphics
+var _home_pic: TextureRect
+var _home_want := ""
+
+## (0.99.0) The home screen's backdrop is a painting now (the four eras' skyline over the bay at
+## dusk, Raul's), not a 3D city: nothing to build or draw each start, on any machine. The small copy
+## is up at once; the sharp one follows when it has been read: the 4K one on a computer at High or
+## above, the 1080p one on a phone, a tablet or a lower preset; a light machine keeps the small copy.
 func _build_background() -> void:
-	if Device.mobile():
-		if not Profile.changed.is_connected(_on_look_changed_mobile):
-			Profile.changed.connect(_on_look_changed_mobile)
-		if _bg_from_file():
-			return
-	_build_background_live()
+	if "--open=oldmenu" in OS.get_cmdline_user_args():
+		_build_background_live()
+		return
+	_home_pic = TextureRect.new()
+	_home_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_home_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_home_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_home_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_home_pic.texture = UiPictures.thumb(HOME_BG)
+	add_child(_home_pic)
+	if Settings.device_lite():
+		_home_want = ""
+	elif Device.mobile() or int(Settings.gfx.get("detail", 2)) < 2:
+		_home_want = HOME_BG_M
+	else:
+		_home_want = HOME_BG
 
 
 func _bg_soft_material() -> ShaderMaterial:
@@ -346,11 +365,11 @@ func _shoot_background() -> void:
 
 
 func _build_overlay() -> void:
-	# The real city in its own colors. Dark on the left where the menu sits, clear on the
-	# right where the duelists stand; a little shade top and bottom to frame it.
+	# (0.99.0) The painting in its own colors: only a little shade on the left where the list sits,
+	# and along the top and the bottom edge to frame it.
 	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.42, 0.7, 1.0])
-	grad.colors = PackedColorArray([Color(0.015, 0.025, 0.06, 0.94), Color(0.015, 0.025, 0.06, 0.8), Color(0.015, 0.025, 0.06, 0.2), Color(0.015, 0.025, 0.06, 0.0)])
+	grad.offsets = PackedFloat32Array([0.0, 0.3, 0.55, 1.0])
+	grad.colors = PackedColorArray([Color(0.015, 0.025, 0.07, 0.62), Color(0.015, 0.025, 0.07, 0.36), Color(0.015, 0.025, 0.07, 0.06), Color(0.015, 0.025, 0.07, 0.0)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.width = 256
@@ -360,12 +379,12 @@ func _build_overlay() -> void:
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.anchor_bottom = 1.0
-	tr.anchor_right = 0.8
+	tr.anchor_right = 0.7
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tr)
 	var vg := Gradient.new()
-	vg.offsets = PackedFloat32Array([0.0, 0.18, 0.62, 1.0])
-	vg.colors = PackedColorArray([Color(0, 0, 0, 0.5), Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0.01, 0.02, 0.05, 0.78)])
+	vg.offsets = PackedFloat32Array([0.0, 0.16, 0.74, 1.0])
+	vg.colors = PackedColorArray([Color(0.01, 0.02, 0.06, 0.5), Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0.01, 0.02, 0.06, 0.72)])
 	var vt := GradientTexture2D.new()
 	vt.gradient = vg
 	vt.fill_from = Vector2(0, 0)
@@ -383,26 +402,32 @@ func _build_overlay() -> void:
 
 func _build_title() -> void:
 	_title_box = Control.new()
-	_title_box.position = Vector2(52, 12)
+	_title_box.position = Vector2(64, 30)      # (0.99.0: lower, so the FPS line in the corner does not sit on YU-GI-OH!)
 	_title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_title_box)
-	var small := UITheme.label("Y U - G I - O H !", 19, UITheme.ACCENT, Comic.button_font())
-	small.position = Vector2(8, 0)
+	# A gold ring swung round the name, open at the lower left.
+	var ring := Control.new()
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.draw.connect(func():
+		ring.draw_set_transform(Vector2(214, 62), -0.1, Vector2(1.0, 0.24))
+		for k in 3:
+			ring.draw_arc(Vector2.ZERO, 236.0 - k * 5.0, deg_to_rad(138.0 + k * 14.0), deg_to_rad(418.0 - k * 22.0), 64, Color("f2b83a", 0.95 - 0.3 * k), 9.0 - 3.0 * k, true)
+		ring.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
+	_title_box.add_child(ring)
+	var small := UITheme.label("Y U - G I - O H !", 19, Color("ffc23a"), Comic.chunky_font())
+	small.position = Vector2(20, 0)
 	_title_box.add_child(small)
-	var big := UITheme.label("CROSSROADS", 80, Color.WHITE, Comic.shout_font())
-	big.position = Vector2(0, 10)
-	big.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	var big := UITheme.label("CROSSROADS", 82, Color.WHITE, Comic.shout_font())
+	big.position = Vector2(8, 10)
+	big.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 	big.add_theme_constant_override("shadow_offset_x", 0)
-	big.add_theme_constant_override("shadow_offset_y", 6)
-	big.add_theme_constant_override("shadow_outline_size", 14)
+	big.add_theme_constant_override("shadow_offset_y", 5)
+	big.add_theme_constant_override("shadow_outline_size", 12)
 	_title_box.add_child(big)
-	var rule := ColorRect.new()
-	rule.color = UITheme.ACCENT
-	rule.position = Vector2(8, 112)
-	rule.size = Vector2(64, 4)
-	_title_box.add_child(rule)
-	var tag := UITheme.label("Four eras. One story.", 21, Color(0.82, 0.86, 0.95))
-	tag.position = Vector2(84, 100)
+	var tag := UITheme.label("Four eras. One story.", 23, Color(0.92, 0.94, 1.0), Comic.chunky_font())
+	tag.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	tag.add_theme_constant_override("shadow_offset_y", 2)
+	tag.position = Vector2(118, 98)
 	_title_box.add_child(tag)
 
 
@@ -696,190 +721,15 @@ var _feat_turn := 0
 
 
 func _build_featured() -> void:
-	var holder := Control.new()
-	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(holder)
-	move_child(holder, 2)
-	var pools: Array = [[], [], [], []]
-	var spare: Array = []
-	for key in Characters.ORDER:
-		if not Avatars.has_avatar(str(key)):
-			continue
-		var era := LINEUP_ERAS.find(str(Characters.get_char(str(key)).get("era", "")))
-		if era >= 0:
-			(pools[era] as Array).append(str(key))
-		else:
-			spare.append(str(key))
-	for pool in pools:
-		(pool as Array).shuffle()
-		if (pool as Array).is_empty():
-			# Nobody from that series has a model yet: anyone will do.
-			(pool as Array).append_array(spare if not spare.is_empty() else Characters.ORDER.slice(0, 1))
+	# (0.99.0) Four duelists standing on the plaza, head to toe, under the Continue card.
 	var vs := get_viewport_rect().size
-	# Back to front, so the two in the middle stand a step ahead of the outer two.
-	var plan := [[0, 0.82, -30.0], [3, 0.82, -30.0], [1, 1.0, 0.0], [2, 1.0, 0.0]]
-	_line.resize(LINEUP)
-	for e in plan:
-		var i: int = e[0]
-		var sc: float = e[1]
-		# The picture shows a wider piece of the world than the bust it used to (room for any
-		# hair), so the slot is bigger and the slots overlap: what overlaps is empty air.
-		var sz := Vector2(592, 740) * sc * 0.9
-		# (0.99.0) Under the Continue card, between it and the pills along the bottom.
-		var mid := (CARD_X + 60.0 + vs.x - 44.0) / 2.0
-		var cx := mid + (i - 1.5) * 290.0
-		var home := Vector2(cx - sz.x / 2.0, vs.y - 118.0 - sz.y + float(e[2]) * 0.6)
-		var tex := TextureRect.new()
-		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tex.material = _fade_mat().duplicate()
-		holder.add_child(tex)
-		tex.size = sz
-		tex.position = home
-		var tex2: TextureRect = tex.duplicate()
-		tex2.material = _fade_mat().duplicate()
-		tex2.modulate.a = 0.0
-		holder.add_child(tex2)
-		var tag := Control.new()
-		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tag.position = Vector2(cx, home.y + sz.y - 92.0)
-		tag.draw.connect(_draw_name_tag.bind(tag))
-		holder.add_child(tag)
-		_line[i] = {"tex": tex, "tex2": tex2, "tag": tag, "key": "", "home": home, "pool": pools[i], "at": 0, "dim": 0.82 if sc < 1.0 else 1.0}
-	# (0.72.4) The four who stand there first: read side by side, not one after another.
-	var first: Array = []
-	for i in LINEUP:
-		first.append(str((_line[i]["pool"] as Array)[0]))
-	Avatars.read_ahead(first)
-	for i in LINEUP:
-		_set_lineup(i, str((_line[i]["pool"] as Array)[0]), true)
-		Router.pulse()
-	for i in LINEUP:
-		if (_line[i]["pool"] as Array).size() > 1:
-			Avatars.ahead(str((_line[i]["pool"] as Array)[1]))
-	var t := Timer.new()
-	t.wait_time = 3.4
-	t.autostart = true
-	if Device.mobile():
-		t.wait_time = 7.0      # (0.96.6) a phone: each newcomer is a model to read; half as often
-	t.timeout.connect(func():
-		if Device.mobile() and (_panel_open or TouchPad.menu_up() or not (_line[0]["tex"] as Control).is_visible_in_tree()):
-			return      # (0.96.6) nobody is looking at the line of duelists: it waits
-		# Take turns; a series with only one duelist keeps the one it has.
-		for tries in LINEUP:
-			var slot: Dictionary = _line[[1, 3, 2, 0][_feat_turn % LINEUP]]
-			_feat_turn += 1
-			var pool: Array = slot["pool"]
-			if pool.size() < 2:
-				continue
-			var coming := str(pool[(int(slot["at"]) + 1) % pool.size()])
-			if not Avatars.eased(coming):
-				# Their model is still being read or made ready in the background: somebody else
-				# takes this turn, and nothing on screen waits for it.
-				Avatars.ahead(coming)
-				continue
-			slot["at"] = (int(slot["at"]) + 1) % pool.size()
-			_set_lineup(_line.find(slot), coming, false)
-			break
-		# Whoever is up next, in every slot, is read ahead of time.
-		for sl in _line:
-			var pl: Array = (sl as Dictionary)["pool"]
-			if pl.size() > 1:
-				Avatars.ahead(str(pl[(int((sl as Dictionary)["at"]) + 1) % pl.size()])))
-	add_child(t)
-
-
-## The busts melt into the street at the waist instead of ending in a hard cut.
-var _fade: ShaderMaterial
-
-
-func _fade_mat() -> ShaderMaterial:
-	if _fade == null:
-		var sh := Shader.new()
-		sh.code = """
-shader_type canvas_item;
-uniform float shade = 0.0;          // 1 = a dark silhouette (while one duelist swaps for another)
-uniform float dim = 1.0;
-void fragment() {
-	vec4 c = texture(TEXTURE, UV) * COLOR;
-	c.rgb = mix(c.rgb * dim, vec3(0.035, 0.05, 0.11), shade);
-	c.a *= 1.0 - smoothstep(0.74, 0.9, UV.y);
-	// Nothing ends in a hard line at the edge of its picture.
-	c.a *= smoothstep(0.0, 0.05, UV.x) * smoothstep(1.0, 0.95, UV.x) * smoothstep(0.0, 0.03, UV.y);
-	COLOR = c;
-}
-"""
-		_fade = ShaderMaterial.new()
-		_fade.shader = sh
-	return _fade
-
-
-func _set_lineup(i: int, key: String, instant: bool) -> void:
-	var slot: Dictionary = _line[i]
-	var tex: TextureRect = slot["tex"]
-	var tag: Control = slot["tag"]
-	var mat: ShaderMaterial = tex.material
-	mat.set_shader_parameter("dim", slot["dim"])
-	var d := Characters.get_char(key)
-	var swap := func():
-		slot["key"] = key
-		tex.texture = Portraits.get_portrait(key, true)
-		tag.set_meta("name", str(d.get("short", key)).to_upper())
-		tag.set_meta("color", Color(d.get("color", Comic.BLUE)))
-		tag.queue_redraw()
-	var home: Vector2 = slot["home"]
-	if instant:
-		swap.call()
-		tex.modulate.a = 0.0
-		tag.modulate.a = 0.0
-		tex.position = home + Vector2(40, 0)
-		var tw0 := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw0.tween_property(tex, "position", home, 0.4).set_delay(0.1 + i * 0.05)
-		tw0.tween_property(tex, "modulate:a", 1.0, 0.3).set_delay(0.1 + i * 0.05)
-		tw0.tween_property(tag, "modulate:a", 1.0, 0.25).set_delay(0.25 + i * 0.05)
-		return
-	# The next duelist fades in over the one who is leaving, with a small step in from the side.
-	# The picture is asked for a moment early, so it is fully drawn before anyone sees it.
-	var nxt: TextureRect = slot["tex2"]
-	nxt.texture = Portraits.get_portrait(key, true)
-	nxt.material.set_shader_parameter("dim", slot["dim"])
-	nxt.modulate.a = 0.0
-	nxt.position = home + Vector2(26, 0)
-	var tw := create_tween()
-	tw.tween_interval(0.35)
-	tw.tween_property(tag, "modulate:a", 0.0, 0.18)
-	tw.tween_callback(func():
-		slot["key"] = key
-		tag.set_meta("name", str(d.get("short", key)).to_upper())
-		tag.set_meta("color", Color(d.get("color", Comic.BLUE)))
-		tag.queue_redraw())
-	tw.set_parallel()
-	tw.tween_property(nxt, "modulate:a", 1.0, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(nxt, "position", home, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(tex, "modulate:a", 0.0, 0.45).set_delay(0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(tex, "position", home + Vector2(-20, 0), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_property(tag, "modulate:a", 1.0, 0.3).set_delay(0.2)
-	tw.set_parallel(false)
-	tw.tween_callback(func():
-		slot["tex"] = nxt
-		slot["tex2"] = tex
-		tex.texture = null)
-
-
-func _draw_name_tag(c: Control) -> void:
-	if not c.has_meta("name"):
-		return
-	var nm := str(c.get_meta("name"))
-	var col: Color = c.get_meta("color")
-	var f := Comic.chunky_font()
-	var size := 30
-	var w := f.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 44.0
-	var r := Rect2(-w / 2.0, 0, w, 38)
-	var pts := Comic.slab(c, r, 10.0, Color(0.05, 0.075, 0.16, 0.94), Color(0.03, 0.045, 0.1, 0.96), 1.0, Vector2(0, 3))
-	c.draw_polyline(PackedVector2Array([pts[0], pts[3]]), col.lightened(0.2), 4.0, true)
-	c.draw_string(f, Vector2(r.position.x + 24, 28), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+	var mid := (CARD_X + vs.x - 44.0) / 2.0 - 20.0
+	var gap := minf(262.0, (vs.x - 44.0 - CARD_X) / 4.2)
+	var lu := HomeLineup.new()
+	lu.paused = func(): return _panel_open or TouchPad.menu_up()
+	add_child(lu)
+	move_child(lu, 3)
+	lu.setup([mid - gap * 1.5, mid - gap * 0.5, mid + gap * 0.5, mid + gap * 1.5], vs.y - 172.0, 272.0)
 
 
 ## The profile bar in the top left: your face, name and title, your Duel Points and how far
@@ -971,9 +821,6 @@ func _draw_chip() -> void:
 
 func _on_flushed() -> void:
 	_refresh_chip()
-	for i in _line.size():
-		if _line[i] != null and str(_line[i]["key"]) != "":
-			(_line[i]["tex"] as TextureRect).texture = Portraits.get_portrait(str(_line[i]["key"]), true)
 
 
 func _refresh_chip() -> void:
@@ -1062,8 +909,8 @@ var _rounds_end := 386.0
 
 func _build_footer() -> void:
 	var version: String = ProjectSettings.get_setting("application/config/version", "0.1")
-	var credit: String = Loc.t("Fan project  ·  v%s  ·  by %s") % [version, "Atlas Peak Games"]
-	var left := UITheme.label(credit, 16, Color(1, 1, 1, 0.35))
+	var credit: String = Loc.t("Fan project  ·  v%s  ·  %s") % [version, "Atlas Peak Games"]
+	var left := UITheme.label(credit, 17, Color(1, 1, 1, 0.6))
 	# (0.94.0) The rules engine reads its cards on another thread: here it was a second with the
 	# start card standing still. If it could not load, that is said once it is known.
 	OcgCore.load_ahead()
@@ -1435,8 +1282,10 @@ func _on_deck_list() -> void:
 ## (0.97.8) Multiplayer: first the way to play, Local (same Wi-Fi or a hotspot, no internet) or
 ## Online (your Duel Group, computers for now); then the same screen and the same Free Duel setup.
 func _on_online() -> void:
+	# (0.99.0, Raul's panel) MULTIPLAYER between two gold lines, two big cards (LOCAL in cyan,
+	# ONLINE in gold: an icon, a thin line, the name, what it is), and Back under them.
 	var shade := ColorRect.new()
-	shade.color = Color(0.01, 0.02, 0.05, 0.96)
+	shade.color = Color(0.01, 0.02, 0.05, 0.8)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	shade.z_index = 100
@@ -1449,53 +1298,104 @@ func _on_online() -> void:
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(cc)
+	var panel := PanelContainer.new()
+	var psb := UIShell.frame_box(22)
+	psb.border_color = Color(0.62, 0.7, 0.86, 0.4)
+	psb.set_content_margin_all(40)
+	psb.content_margin_top = 30
+	panel.add_theme_stylebox_override("panel", psb)
+	cc.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 22)
-	cc.add_child(v)
-	var t := UITheme.label("MULTIPLAYER", 56, Color.WHITE, UITheme.title_font())
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
+	v.add_theme_constant_override("separation", 30)
+	panel.add_child(v)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 40)
+	trow.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(trow)
+	for side in 2:
+		var ln := ColorRect.new()
+		ln.color = Color("e0b85a", 0.75)
+		ln.custom_minimum_size = Vector2(230, 3)
+		ln.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trow.add_child(ln)
+		if side == 0:
+			trow.add_child(Comic.label(Loc.t("MULTIPLAYER"), 72, Color.WHITE, 6, Comic.shout_font()))
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 26)
+	h.add_theme_constant_override("separation", 36)
 	v.add_child(h)
 	var phone := (Device.real_mobile() or Device.mobile()) and not Net.online_here()
-	for way in [["LOCAL", "Two players side by side: same Wi-Fi, or one phone's hotspot. No internet required.", Color("2de2e6"), true],
-			["ONLINE", "Your Duel Group, over the internet, from anywhere: computers, phones and tablets." if not phone else "This copy of the game cannot go online. Install the newest version.", UITheme.GOLD, not phone]]:
+	for way in [["LOCAL", "Two players side by side: same Wi-Fi, or one phone's hotspot. No internet required.", Color("3fd0e0"), true, "wifi_pair"],
+			["ONLINE", "Your Duel Group, over the internet, from anywhere: computers, phones and tablets." if not phone else "This copy of the game cannot go online. Install the newest version.", Color("e8b54a"), not phone, "globe"]]:
+		var wc: Color = way[2]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(520, 260)
-		var base_c := Color(0.03, 0.05, 0.11)
-		b.add_theme_stylebox_override("normal", UITheme.button_box(base_c.lerp(way[2], 0.12), way[2]))
-		var hov := UITheme.button_box(base_c.lerp(way[2], 0.34), (way[2] as Color).lightened(0.35))
-		hov.set_border_width_all(4)
+		b.custom_minimum_size = Vector2(760, 310)
+		var base_c := Color(0.045, 0.065, 0.115)
+		var mk := func(mix: float, edge: Color, w: int, glow: float) -> StyleBoxFlat:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(base_c.lerp(wc, mix), 0.97)
+			sb.border_color = edge
+			sb.set_border_width_all(w)
+			sb.set_corner_radius_all(12)
+			sb.anti_aliasing = true
+			if glow > 0.0:
+				sb.shadow_color = Color(wc, glow)
+				sb.shadow_size = 14
+			return sb
+		b.add_theme_stylebox_override("normal", mk.call(0.07, Color(wc, 0.85), 2, 0.16))
+		var hov: StyleBoxFlat = mk.call(0.2, wc.lightened(0.35), 3, 0.4)
 		b.add_theme_stylebox_override("hover", hov)
 		b.add_theme_stylebox_override("pressed", hov)
-		# (0.97.9) The focus ring is drawn ON TOP of the button: with a solid fill it hid the mouse's
-		# hover (LOCAL has the focus as the screen opens, so it never lit up). Now only an outline.
-		var foc := UITheme.button_box(Color(0, 0, 0, 0), (way[2] as Color).lightened(0.2))
+		# (0.97.9) The focus ring is drawn ON TOP of the button: only an outline, so the hover shows.
+		var foc: StyleBoxFlat = mk.call(0.0, wc.lightened(0.3), 3, 0.0)
 		foc.draw_center = false
-		foc.set_border_width_all(3)
 		b.add_theme_stylebox_override("focus", foc)
+		b.add_theme_stylebox_override("disabled", mk.call(0.0, Color(1, 1, 1, 0.15), 2, 0.0))
 		b.pivot_offset = b.custom_minimum_size / 2.0
 		b.mouse_entered.connect(func():
 			if not b.disabled:
-				b.create_tween().tween_property(b, "scale", Vector2(1.03, 1.03), 0.12))
+				b.create_tween().tween_property(b, "scale", Vector2(1.02, 1.02), 0.12))
 		b.mouse_exited.connect(func(): b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.12))
-		b.add_theme_stylebox_override("disabled", UITheme.button_box(base_c, Color(1, 1, 1, 0.15)))
 		b.disabled = not bool(way[3])
 		h.add_child(b)
+		# A soft sheen across two corners.
+		var sheen := Control.new()
+		sheen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sheen.clip_contents = true
+		sheen.draw.connect(func():
+			var sz := sheen.size
+			sheen.draw_colored_polygon(PackedVector2Array([Vector2(6, 6), Vector2(120, 6), Vector2(6, 120)]), Color(1, 1, 1, 0.05))
+			sheen.draw_colored_polygon(PackedVector2Array([Vector2(sz.x - 6, sz.y - 6), Vector2(sz.x - 120, sz.y - 6), Vector2(sz.x - 6, sz.y - 120)]), Color(1, 1, 1, 0.05)))
+		b.add_child(sheen)
+		var row := HBoxContainer.new()
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 50
+		row.offset_right = -40
+		row.add_theme_constant_override("separation", 40)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(row)
+		var ic := UIIcons.rect(str(way[4]), 128.0, (Color.WHITE if str(way[0]) == "LOCAL" else wc) if bool(way[3]) else Color(1, 1, 1, 0.3))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ic)
+		var dv := ColorRect.new()
+		dv.color = Color(1, 1, 1, 0.2)
+		dv.custom_minimum_size = Vector2(2, 190)
+		dv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(dv)
 		var bv := VBoxContainer.new()
-		bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bv.offset_left = 28
-		bv.offset_right = -28
 		bv.alignment = BoxContainer.ALIGNMENT_CENTER
-		bv.add_theme_constant_override("separation", 14)
+		bv.add_theme_constant_override("separation", 8)
+		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(bv)
-		var bt := UITheme.label(Loc.t(str(way[0])), 46, way[2] if bool(way[3]) else UITheme.TEXT_DIM, UITheme.title_font())
+		row.add_child(bv)
+		var bt := Comic.label(Loc.t(str(way[0])), 64, wc if bool(way[3]) else UITheme.TEXT_DIM, 4, Comic.shout_font())
 		bt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(bt)
-		var bl := UITheme.label(Loc.t(str(way[1])), 20, UITheme.TEXT if bool(way[3]) else UITheme.TEXT_DIM)
+		var bl := UITheme.label(Loc.t(str(way[1])), 25, UITheme.TEXT if bool(way[3]) else UITheme.TEXT_DIM)
 		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.custom_minimum_size = Vector2(430, 0)
 		bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(bl)
 		var local: bool = str(way[0]) == "LOCAL"
@@ -1505,9 +1405,7 @@ func _on_online() -> void:
 			_open_multiplayer(local))
 		if local and not Input.get_connected_joypads().is_empty():
 			b.grab_focus.call_deferred()      # (0.97.9: only with a controller; with a mouse it looked lit all the time)
-	var back := Button.new()
-	back.text = "◀  Back"
-	back.custom_minimum_size = Vector2(160, 52)
+	var back := UIShell.line_button(Loc.t("Back"), Color(0.62, 0.7, 0.86, 0.5), Vector2(300, 64), "back")
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(func(): close.call())
 	v.add_child(back)
@@ -1667,10 +1565,10 @@ func _on_free_duel() -> void:
 
 var _home_cont: Control = null
 const HOME_X := 44.0
-const HOME_W := 456.0
-const ROW_H := 84.0
-const LIST_TOP := 160.0
-const CARD_X := 610.0         # where the Continue card starts (it runs to the right edge; its lean takes ~60 px at the bottom, so this leaves a clear gap from the list)
+const HOME_W := 480.0
+const ROW_H := 80.0
+const LIST_TOP := 184.0
+const CARD_X := 628.0         # where the Continue card starts (it runs to the right edge; its lean takes ~60 px at the bottom, so this leaves a clear gap from the list)
 var _rows: Array = []
 
 
@@ -1706,10 +1604,13 @@ func _build_home() -> void:
 	]
 	var frame := Panel.new()
 	var fsb := StyleBoxFlat.new()
-	fsb.bg_color = Color(0.025, 0.04, 0.09, 0.82)
-	fsb.border_color = Color("5c7fb8", 0.38)
+	fsb.bg_color = Color(0.03, 0.045, 0.1, 0.88)
+	fsb.border_color = Color("e0b85a", 0.55)
 	fsb.set_border_width_all(2)
+	fsb.border_width_left = 4
 	fsb.set_corner_radius_all(14)
+	fsb.shadow_color = Color(0, 0, 0, 0.35)
+	fsb.shadow_size = 14
 	frame.add_theme_stylebox_override("panel", fsb)
 	frame.position = Vector2(HOME_X - 8.0, LIST_TOP - 8.0)
 	frame.size = Vector2(HOME_W + 16.0, ROW_H * modes.size() + 16.0)
@@ -1746,8 +1647,8 @@ func _place_card() -> void:
 	if _home_cont == null or not is_instance_valid(_home_cont):
 		return
 	var vs := get_viewport_rect().size
-	_home_cont.position = Vector2(CARD_X, 148.0)
-	_home_cont.size = Vector2(maxf(vs.x - 44.0 - CARD_X, 700.0), 372.0)
+	_home_cont.position = Vector2(CARD_X, 150.0)
+	_home_cont.size = Vector2(maxf(vs.x - 60.0 - CARD_X, 700.0), 236.0)
 
 
 ## Arrow keys and the stick: up and down the list; right from it to the Continue card; down from
@@ -1965,14 +1866,14 @@ func _pill(icon: String, word: String, badge: int, red: bool) -> Button:
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(0, 62)
-	b.add_theme_font_override("font", UITheme.title_font())
-	b.add_theme_font_size_override("font_size", 21)
+	b.add_theme_font_override("font", Comic.chunky_font())
+	b.add_theme_font_size_override("font_size", 23)
 	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 		b.add_theme_color_override(k, Color("ff5a5a") if red else Color.WHITE)
 	var mk := func(lit: bool) -> StyleBoxFlat:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.03, 0.045, 0.1, 0.86) if not lit else Color(0.1, 0.1, 0.16, 0.95)
-		sb.border_color = Color(1, 1, 1, 0.28) if not lit else Color("ffc23a")
+		sb.bg_color = Color(0.03, 0.045, 0.1, 0.9) if not lit else Color(0.1, 0.1, 0.16, 0.96)
+		sb.border_color = Color("e0b85a", 0.6) if not lit else Color("ffd27a")
 		sb.set_border_width_all(2)
 		sb.set_corner_radius_all(31)
 		sb.content_margin_left = 30
@@ -2011,6 +1912,11 @@ func _on_free_duel_setup() -> void:
 var _idle_t := 0.0
 func _process(delta: float) -> void:
 	_idle_t += delta
+	if _home_want != "":
+		var sharp := UiPictures.full(_home_want)
+		if sharp != null:
+			_home_pic.texture = sharp
+			_home_want = ""
 	if _idle_t > 3.0 and not Collection.covers_ready():
 		Collection.cover_step(3.0)
 

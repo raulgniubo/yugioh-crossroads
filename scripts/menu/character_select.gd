@@ -54,14 +54,14 @@ var _vs_deck_names := {}
 const W := 1920.0
 const H := 1080.0
 const PANEL_SIZE := Vector2(506, 438)
-const CELL := Vector2(102, 118)
+const CELL := Vector2(102, 114)
 # (0.99.0 revamp) The stage across the top: every duelist standing, feet on FLOOR_Y of their seat.
 const STAGE_TOP := 106.0
-const SEAT_H := 556.0
+const SEAT_H := 546.0
 const FLOOR_Y := 380.0
 const PX_PER_M := 176.0        # a duelist's height on screen: pixels per meter (one against one)
 const PX_PER_M_TAG := 160.0    # (four of them)
-const ROSTER_TOP := 668.0
+const ROSTER_TOP := 658.0
 const GRID_COLS := 16
 const GRID_X := 82.0
 const BAR_TOP := 984.0
@@ -354,7 +354,7 @@ func _ready() -> void:
 	# (0.99.0) Room around the tiles inside the scrolling area (the glow of a picked tile was cut
 	# flat at its edge), and a frame around the whole of it.
 	_grid_scroll.size = Vector2(CELL.x * GRID_COLS + 7 * (GRID_COLS - 1) + 18 + 20, CELL.y * 2 + 7 + 14)
-	_grid_scroll.position = Vector2(round((W - _grid_scroll.size.x) / 2.0), ROSTER_TOP + 46)
+	_grid_scroll.position = Vector2(round((W - _grid_scroll.size.x) / 2.0), ROSTER_TOP + 58)
 	_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_grid_scroll.follow_focus = true
@@ -2043,31 +2043,10 @@ func _build_setup() -> void:
 	fbtns.alignment = BoxContainer.ALIGNMENT_CENTER
 	fbtns.add_theme_constant_override("separation", 36)
 	fpage.add_child(fbtns)
-	var fcancel := Button.new()
-	fcancel.text = Loc.t("Cancel")
-	fcancel.custom_minimum_size = Vector2(340, 62)
-	fcancel.add_theme_font_size_override("font_size", 24)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var cs := UITheme.button_box(Color(0.04, 0.055, 0.105, 0.9) if st == "normal" else Color(0.1, 0.14, 0.26, 1.0), Color(1, 1, 1, 0.6) if st == "normal" else Color.WHITE, 10)
-		cs.set_border_width_all(2)
-		fcancel.add_theme_stylebox_override(st, cs)
+	var fcancel := UIShell.line_button(Loc.t("Cancel"), Color(1, 1, 1, 0.6), Vector2(340, 62))
 	fcancel.pressed.connect(_close_pop)
 	fbtns.add_child(fcancel)
-	var fok := Button.new()
-	fok.text = Loc.t("Confirm field")
-	fok.icon = UIIcons.tex("check", 56)
-	fok.add_theme_constant_override("icon_max_width", 28)
-	fok.add_theme_constant_override("h_separation", 14)
-	fok.custom_minimum_size = Vector2(430, 62)
-	fok.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fok.add_theme_font_override("font", Comic.chunky_font())
-	fok.add_theme_font_size_override("font_size", 28)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var os := UITheme.button_box(POP_GOLD if st == "normal" else POP_GOLD.lightened(0.15), Color("ffe08a"), 10)
-		os.set_border_width_all(2 if st == "normal" else 3)
-		fok.add_theme_stylebox_override(st, os)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
-		fok.add_theme_color_override(c, Color(0.06, 0.05, 0.02))
+	var fok := UIShell.gold_button(Loc.t("Confirm field"), "check", Vector2(430, 62))
 	fok.pressed.connect(func():
 		_field = _field_pending
 		Sfx.play("card", -10.0)

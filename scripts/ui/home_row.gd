@@ -21,14 +21,14 @@ func _init(icon: String, title: String, sub: String, sz: Vector2) -> void:
 	_icon = UIIcons.rect(icon, 40.0, Color.WHITE)
 	_icon.position = Vector2(26, (sz.y - 40.0) / 2.0)
 	add_child(_icon)
-	_title = Comic.label(title, 30, Color.WHITE, 3)
+	_title = Comic.label(title, 31, Color.WHITE, 3)
 	_title.position = Vector2(96, sz.y / 2.0 - 34.0)
 	_title.size = Vector2(sz.x - 110.0, 40)
 	_title.clip_text = true
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_title)
-	_sub = UITheme.label(sub, 17, Color(0.8, 0.85, 0.95, 0.85), UITheme.semi_font())
+	_sub = UITheme.label(sub, 18, Color(0.8, 0.85, 0.95, 0.85))
 	_sub.position = Vector2(98, sz.y / 2.0 + 6.0)
 	_sub.size = Vector2(sz.x - 110.0, 24)
 	_sub.clip_text = true
@@ -46,11 +46,9 @@ func lit() -> bool:
 
 func _paint() -> void:
 	var on := lit()
-	var ink := Color(0.06, 0.05, 0.02)
-	_title.add_theme_color_override("font_color", ink if on else Color.WHITE)
-	_title.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.0) if on else Color(0, 0, 0, 0.6))
-	_sub.add_theme_color_override("font_color", Color(ink, 0.85) if on else Color(0.8, 0.85, 0.95, 0.85))
-	_icon.modulate = ink if on else Color.WHITE
+	_title.add_theme_color_override("font_color", Color("fff1c4") if on else Color.WHITE)
+	_sub.add_theme_color_override("font_color", Color(1, 0.97, 0.88, 0.95) if on else Color(0.8, 0.85, 0.95, 0.85))
+	_icon.modulate = Color("ffe08a") if on else Color.WHITE
 	queue_redraw()
 
 
@@ -58,11 +56,14 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	if lit():
-		# Gold, pointing right past the list.
-		var pts := PackedVector2Array([Vector2(-6, 3), Vector2(w - 8, 3), Vector2(w + 26, h / 2.0), Vector2(w - 8, h - 3), Vector2(-6, h - 3)])
-		draw_colored_polygon(pts, Color("f2b83a"))
-		var top := PackedVector2Array([Vector2(-6, 3), Vector2(w - 8, 3), Vector2(w + 10, h * 0.26), Vector2(-6, h * 0.26)])
-		draw_colored_polygon(top, Color(1, 0.93, 0.6, 0.35))
-		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[4]]), Color("ffe08a"), 2.0, true)
+		# Gold-tinted glass, brightest at the left, with a thin gold line over and under it and a
+		# chevron at the right pointing to the big card.
+		var pts := PackedVector2Array([Vector2(-6, 2), Vector2(w + 6, 2), Vector2(w + 6, h - 2), Vector2(-6, h - 2)])
+		draw_polygon(pts, PackedColorArray([Color("d9a23a", 0.62), Color("d9a23a", 0.2), Color("d9a23a", 0.2), Color("d9a23a", 0.62)]))
+		draw_line(Vector2(-6, 2), Vector2(w + 6, 2), Color("ffe08a", 0.9), 2.0)
+		draw_line(Vector2(-6, h - 2), Vector2(w + 6, h - 2), Color("ffe08a", 0.9), 2.0)
+		draw_rect(Rect2(-8, 2, 5, h - 4), Color("ffd27a"))
+		var cx := w - 22.0
+		draw_polyline(PackedVector2Array([Vector2(cx, h / 2.0 - 13), Vector2(cx + 11, h / 2.0), Vector2(cx, h / 2.0 + 13)]), Color.WHITE, 3.5, true)
 	else:
-		draw_line(Vector2(14, h - 1), Vector2(w - 14, h - 1), Color(1, 1, 1, 0.08), 1.0)
+		draw_line(Vector2(14, h - 1), Vector2(w - 14, h - 1), Color(1, 1, 1, 0.1), 1.0)
