@@ -4516,8 +4516,13 @@ func mate_act(p: int, motion: String) -> void:
 	var m: RoamFigure = _mates[p]
 	if motion == "lose":
 		m.play_once("lose")
-	else:
-		m.act(motion, 0.2, 1.0)
+	elif m._hold <= 0.0 and m.act(motion, 0.25, 1.0):      # (never over something they are already doing)
+		m._hold = minf(m._hold, 2.6)
+
+
+func mate_mouth(p: int, secs: float) -> void:
+	if has_mate(p):
+		(_mates[p] as RoamFigure).mouth_for(secs)
 
 
 func has_mate(p: int) -> bool:

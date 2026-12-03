@@ -741,11 +741,28 @@ func _tag_label(p: int, waiting_seat: int) -> String:
 func _tag_kind(kind: String) -> String:
 	if _tag.is_empty():
 		return kind
-	if kind == "low":
-		return "tag_low"
-	if kind == "win" and randf() < 0.8:
-		return "tag_win"
-	return kind
+	return kind      # (the team's own lines are the partner's to say: see _mate_say)
+
+
+## (0.99.0, Tag) The duelist who waits speaks too, from their corner: their name on the bubble, their
+## own voice, their mouth. `last`: also after the duel is decided (the words of a team that won).
+func _mate_say(p: int, kind: String, last := false) -> bool:
+	if _tag.is_empty() or _autoplay or ocg == null or ((_decided or _finished) and not last):
+		return false
+	var seat := 1 - int(ocg.d.seat[p])
+	var key := str(_tag["keys"][p][seat])
+	var line := Characters.line(key, kind)
+	if line == "":
+		return false
+	var en := Characters.last_en
+	var mine: bool = p == ME and seat == ocg.my_seat
+	hud.say(p, line, str(_tag["names"][p][seat]))
+	var secs := maxf(Voices.length(key, en, mine), 1.2)
+	Voices.say_kind(key, kind, en, mine, kind in ["tag_win", "tag_low"])
+	board.mate_mouth(p, secs)
+	board.mate_act(p, "chat")
+	_last_talk[p] = Time.get_ticks_msec() / 1000.0
+	return true
 
 
 ## (0.99.0) A team's two duelists trade places: the one coming in takes the corner panel, the plate
@@ -1887,6 +1904,10 @@ func _last_words(won: bool, tied: bool) -> void:
 		await get_tree().create_timer(maxf(1.5, n + 0.35)).timeout
 		if not is_inside_tree():
 			return
+		if not _tag.is_empty() and kind == "win" and _mate_say(p, "tag_win", true):
+			await get_tree().create_timer(2.2).timeout
+			if not is_inside_tree():
+				return
 	_lumen_last(won)
 
 
@@ -1943,6 +1964,10 @@ func _say_last(p: int, kind: String) -> float:
 	hud.say(p, line)
 	var n := Voices.length(who, Characters.last_en, p == ME)
 	Voices.say_kind(who, kind, Characters.last_en, p == ME)
+	if not _tag.is_empty() and kind == "win":
+		# (a team that wins: the partner has the last word)
+		get_tree().create_timer(maxf(1.7, n + 0.4)).timeout.connect(func(): _mate_say(p, "tag_win", true))
+		n += 2.2
 	return n
 
 
@@ -2062,6 +2087,11 @@ func _talk(p: int, kind: String, chance := 1.0, min_gap := 2.5, card_id := 0, ab
 	if now - float(_last_talk[p]) < min_gap:
 		return
 	var who := _speaker(p) if p == ME else _opp_key
+	if not _tag.is_empty() and kind in ["react", "taunt", "big_hit", "destroyed", "comeback"] and randf() < 0.38:
+		# (0.99.0) Two against two: the partner has things to say as well.
+		if _mate_say(p, kind):
+			_mate_react(1 - p, "listen", 0.4)
+			return
 	if kind == "attack" and card_id > 0:
 		# Your duelist sends a famous monster in by name.
 		var cry: Array = Voices.call_line(who, card_id, true)
@@ -2088,6 +2118,38 @@ func _talk(p: int, kind: String, chance := 1.0, min_gap := 2.5, card_id := 0, ab
 	# (What they say about a hit comes after the sound they made taking it, not instead of it.)
 	Voices.say_kind(who, kind, Characters.last_en, p == ME, kind in ["hurt", "hurt_big"] and now - float(_ouch_at[p]) < 1.5)
 	board.duelist_gesture(p, kind)
+	# (0.99.0) The partner beside them is in it too, and so is the one across the table.
+	if kind in ["ace", "big_hit", "comeback", "fusion", "synchro", "xyz", "ritual", "direct"]:
+		_mate_react(p, "cheer", 0.7)
+		_mate_react(1 - p, "worry", 0.4)
+	elif kind in ["negate", "chain", "trap"]:
+		_mate_react(p, "agree", 0.6)
+	elif kind in ["low", "tag_low", "hurt_big"]:
+		_mate_react(p, "worry", 0.8)
+	elif kind in ["ace_lost", "destroyed", "negated"]:
+		_mate_react(p, "ouch", 0.7)
+	elif kind in ["turn", "draw", "taunt", "react", "battle", "end"]:
+		_mate_react(p, "listen", 0.45)
+
+
+## (0.99.0, Tag) The duelist who waits beside their partner reacts to what happens: a cheer for the
+## big moments, a nod, a start when the team is hit, an ear when their partner speaks. One thing at
+## a time, never over a gesture of their own, and not more often than every few seconds.
+var _mate_last := [0.0, 0.0]
+const MATE_MOVES := {"cheer": ["fist_pump", "cheer", "cheer2"], "agree": ["agree"], "worry": ["alert", "back_off"],
+	"ouch": ["back_off", "head_hold"], "listen": ["listen", "agree"]}
+
+func _mate_react(p: int, what: String, chance := 1.0) -> void:
+	if _tag.is_empty() or _autoplay or _finished or randf() > chance:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(_mate_last[p]) < 2.5:
+		return
+	var pool: Array = MATE_MOVES.get(what, [])
+	if pool.is_empty():
+		return
+	_mate_last[p] = now
+	board.mate_act(p, str(pool[randi() % pool.size()]))
 
 
 func _play_event(ev: Dictionary) -> void:
@@ -2725,14 +2787,18 @@ func _play_event(ev: Dictionary) -> void:
 							board.cam_release(0.5))
 				Sfx.play("damage")
 				hud.react(p, "hurt")
+				_mate_react(p, "worry", 0.6)      # (the partner starts when the team is hit)
+				_mate_react(1 - p, "cheer", 0.35)
 				if _decided:
 					pass
 				elif p == ME and not _tag.is_empty() and ev["lp"] <= 2000 and not _said_low_me:
 					_said_low_me = true
 					_talk(ME, "low", 1.0, 0.0)
+					get_tree().create_timer(2.0).timeout.connect(func(): _mate_say(ME, "tag_low"))
 				elif p == AI and ev["lp"] <= 2000 and not _said_low:
 					_said_low = true
 					_talk(AI, "low", 1.0, 0.0)
+					get_tree().create_timer(2.0).timeout.connect(func(): _mate_say(AI, "tag_low"))
 					_lumen("comeback" if _me_was_low else "their_low")
 				if _decided:
 					pass

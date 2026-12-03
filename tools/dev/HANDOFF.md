@@ -3020,3 +3020,11 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - 21:10 Dec 2: 0.99.0 BUILT from c2bfafdc and DELIVERED (mac zip, windows update, apk, ios xcode zip sent in the chat),
   installed on Raul's Mac (old app in _to_delete/0.98.4). iOS check pushed (run "iOS check 2026-12-02-1958").
   Left: read the iOS check result, final pictures (/tmp/tgs_*.png from run tg9) to Raul, final report in Spanish.
+- 21:55 Dec 2: Raul asked again (20:04-20:07): BOTH corners, both duelists FULL BODY side by side, drawn the same, the
+  one in play a step ahead; animations must not get in each other's way. DONE in 275807c1: DuelistPanel.wide / DUO_W
+  (both slabs grow 124 px, _front shifts), live picture uncut over the wider strip (cut_x), partner name at the foot of
+  their strip, board._mate_pos (0.56 m / 0.68 m to -x, 0.5 back), _mate_step only for a much shorter partner, a nod
+  ("agree") at the hand-over, board.mate_act at the end. Checked in pictures at 1280x720 and in the phone layout
+  (/tmp/fotos/tag_1..4, tag_esquinas_zoom.png: sent to Raul). The FIRST 0.99.0 builds (sent 21:10, installed on the
+  Mac) have the old corner: REBUILDING now (/tmp/mk_mobile.log, /tmp/mk_release.log); then send, reinstall on the Mac,
+  iOS check, final report.

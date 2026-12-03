@@ -138,7 +138,8 @@ func live_size() -> Vector2i:
 ## theirs to the left). The corner's camera films the two together.
 var duo := false
 var wide := 0.0           # how much wider the slab is for the second duelist
-const DUO_W := 124.0      # the room the partner takes beside the duelist in play
+const DUO_W := 152.0      # the room the partner takes beside the duelist in play (arms included)
+const DUO_IN := 26.0      # the two stand this much further in from the screen's edge, so no arm is cut by it
 const DUO_FADE := 30.0    # theirs: the picture's soft left edge, past the partner
 
 func set_duo(on: bool) -> void:
@@ -162,7 +163,7 @@ func live_pan() -> float:
 	if not duo:
 		return 0.0
 	var clip := portrait.get_parent() as Control
-	return ((_live_right() - LIVE_EXTRA) * 0.5 if side == 0 else (wide + DUO_FADE) * 0.5) / clip.size.y
+	return (((_live_right() - LIVE_EXTRA) * 0.5 if side == 0 else (wide + DUO_FADE) * 0.5) - DUO_IN) / clip.size.y
 
 
 func go_live(tex: Texture2D) -> void:
@@ -263,7 +264,7 @@ func _mate_build() -> void:
 	var col := side_color()
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(194, SIZE.y - 54) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 56)      # (at the foot of the partner's strip)
+	cap.position = Vector2(208, SIZE.y - 54) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 56)      # (at the foot of the partner's strip)
 	add_child(cap)
 	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
 	mate_name = Comic.label("", 15, Color.WHITE)
@@ -271,7 +272,7 @@ func _mate_build() -> void:
 	var y := 0.0
 	for l in [mate_tag, mate_name, mate_counts]:
 		(l as Label).position = Vector2(0, y)
-		(l as Label).size = Vector2(DUO_W - 6.0, 20)
+		(l as Label).size = Vector2(DUO_W - 18.0, 20)
 		(l as Label).clip_text = true
 		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		(l as Label).add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.08, 0.95))

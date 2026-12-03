@@ -301,15 +301,15 @@ var _coach_text := ""
 
 signal said(p: int, text: String)      # a duelist's line went up (their figure moves its mouth for it)
 
-func say(p: int, text: String) -> void:
-	if text.strip_edges() != "":
+func say(p: int, text: String, as_name := "") -> void:
+	if text.strip_edges() != "" and as_name == "":      # (the partner's own mouth is moved by whoever makes them speak)
 		said.emit(p, text)
 		# A voice blip so a line is heard as well as read: yours a little higher than theirs.
 		Sfx.play("hey", -11.0, 1.15 if p == 0 else 0.82)
 	if text == "":
 		return
 	var b := _bubbles[p] as SpeechBox
-	b.set_line(player_names[p], text)
+	b.set_line(as_name if as_name != "" else player_names[p], text)      # (as_name: a Tag Duel's waiting partner speaks)
 	var vs := get_viewport_rect().size
 	if p == 1:
 		b.position = Vector2(vs.x - DuelistPanel.SIZE.x - (_plates[1] as DuelistPanel).wide - b.size.x + 30, 96)
