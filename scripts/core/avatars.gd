@@ -3946,6 +3946,12 @@ func full_body(key: String) -> Texture2D:
 	return vp.get_texture()
 
 
+## Whether `key`'s standing picture is still held (it is let go when no seat shows them).
+func full_has(key: String) -> bool:
+	key = dressed(key)
+	return _full.has(key) and is_instance_valid(_full[key])
+
+
 ## How tall the full-body picture is in meters (0 until it is framed).
 func full_view(key: String) -> float:
 	key = dressed(key)

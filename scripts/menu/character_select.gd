@@ -54,7 +54,7 @@ var _vs_deck_names := {}
 const W := 1920.0
 const H := 1080.0
 const PANEL_SIZE := Vector2(506, 438)
-const CELL := Vector2(102, 124)
+const CELL := Vector2(102, 118)
 # (0.99.0 revamp) The stage across the top: every duelist standing, feet on FLOOR_Y of their seat.
 const STAGE_TOP := 106.0
 const SEAT_H := 556.0
@@ -161,7 +161,8 @@ func _refresh_tag() -> void:
 		var on: bool = mode == now
 		var col := Color("ffc23a")      # (0.99.0: gold for whichever is on, like the rest of the gold marks)
 		for st in ["normal", "hover", "pressed", "focus"]:
-			var sb := UITheme.button_box(col if on else (Color(1, 1, 1, 0.08) if st == "hover" else Color(0, 0, 0, 0)), Color(0, 0, 0, 0), 20)
+			var sb := UITheme.button_box(col if on else (Color(1, 1, 1, 0.08) if st == "hover" else Color(0, 0, 0, 0)), Color(0, 0, 0, 0), 8)
+			sb.skew = Vector2(0.16, 0)
 			b.add_theme_stylebox_override(st, sb)
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(fc, Comic.INK if on else UITheme.TEXT_DIM)
@@ -202,6 +203,7 @@ var _field_name: Label
 var _field_swatch: ColorRect
 var _quote: Label
 var _reward: Label
+var _reward2: Label
 var _medal_line: Label
 var _vs: Label
 var _go: Button
@@ -211,8 +213,10 @@ var _pending: Array = []      # [TextureRect, key]: roster portraits still to lo
 var _bg: AcademyBackdrop      # the still world picture behind everything
 var _bg_path := ""
 var _big_wait := {}           # side -> key: a big portrait waiting for its model (read on a worker thread)
-var _my_cards: HBoxContainer      # the three versions of the deck of the duelist you play as
-var _their_cards: HBoxContainer   # the three versions of the rival's deck
+var _my_cards: BoxContainer        # the versions of the deck of the duelist you play as, or your own Decks
+var _their_cards: BoxContainer     # the versions of the rival's deck
+var _mine_side := {}
+var _their_side := {}
 var _mine_box: VBoxContainer      # your own decks (when you play as yourself)
 var _their_other: OptionButton    # or one of your decks for them
 var _their_other_keys: Array = []
@@ -279,10 +283,10 @@ func _ready() -> void:
 		_field = "auto"
 	# The world of the rival's era, still, under a dark shade so the panels read over it.
 	_bg_path = _picture_for()
-	_bg = AcademyBackdrop.new(0.5, _bg_path)
+	_bg = AcademyBackdrop.new(0.12, _bg_path)      # (0.99.0: the world shows; the header and the roster get their own dark bands)
 	add_child(_bg)
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.032, 0.075, 0.3)
+	dim.color = Color(0.02, 0.032, 0.075, 0.08)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -301,19 +305,34 @@ func _ready() -> void:
 	var top_back := Button.new()
 	top_back.text = "◀  Back"
 	top_back.add_theme_font_size_override("font_size", 18)
-	top_back.position = Vector2(64, 48)
-	top_back.size = Vector2(104, 40)
+	top_back.position = Vector2(64, 38)
+	top_back.size = Vector2(124, 46)
 	top_back.tooltip_text = "Back to the main menu (Esc)"
 	top_back.pressed.connect(close)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var tbs := StyleBoxFlat.new()
+		tbs.bg_color = Color(0.07, 0.1, 0.2, 0.95) if st == "normal" else Color(0.12, 0.16, 0.3, 1.0)
+		tbs.border_color = Color(0.62, 0.72, 0.9, 0.4) if st == "normal" else Color("ffc23a")
+		tbs.set_border_width_all(2)
+		tbs.set_corner_radius_all(8)
+		tbs.skew = Vector2(0.18, 0)
+		tbs.content_margin_left = 14
+		tbs.content_margin_right = 14
+		top_back.add_theme_stylebox_override(st, tbs)
 	_root.add_child(top_back)
 	var header := UITheme.label("FREE DUEL", 64, Color.WHITE, Comic.shout_font())
 	_header = header
 	header.position = Vector2(226, 22)
 	_root.add_child(header)
 	var bar := ColorRect.new()
-	bar.color = UITheme.ACCENT
-	bar.position = Vector2(228, 98)
+	bar.color = Color("ffc23a")
+	bar.position = Vector2(228, 96)
 	bar.size = Vector2(118, 4)
+	var bar_tail := ColorRect.new()      # (the gold piece, then a quiet line to the end of the title)
+	bar_tail.color = Color(1, 1, 1, 0.16)
+	bar_tail.position = Vector2(346, 98)
+	bar_tail.size = Vector2(maxf(header.get_combined_minimum_size().x - 118.0, 40.0), 2)
+	_root.add_child(bar_tail)
 	_root.add_child(bar)
 	_build_picker()
 	_build_slots()
@@ -332,13 +351,31 @@ func _ready() -> void:
 	# (0.80.2) With 43 duelists the roster is five rows: it scrolls (wheel, drag of the bar, and the
 	# arrows / controller follow the focused tile), three rows on show, never under the bottom edge.
 	_grid_scroll = ScrollContainer.new()
-	_grid_scroll.size = Vector2(CELL.x * GRID_COLS + 7 * (GRID_COLS - 1) + 18, BAR_TOP - ROSTER_TOP - 56)
-	_grid_scroll.position = Vector2(round((W - _grid_scroll.size.x) / 2.0), ROSTER_TOP + 50)
+	# (0.99.0) Room around the tiles inside the scrolling area (the glow of a picked tile was cut
+	# flat at its edge), and a frame around the whole of it.
+	_grid_scroll.size = Vector2(CELL.x * GRID_COLS + 7 * (GRID_COLS - 1) + 18 + 20, CELL.y * 2 + 7 + 14)
+	_grid_scroll.position = Vector2(round((W - _grid_scroll.size.x) / 2.0), ROSTER_TOP + 46)
 	_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_grid_scroll.follow_focus = true
+	var gframe := Panel.new()
+	var gfsb := StyleBoxFlat.new()
+	gfsb.bg_color = Color(0.03, 0.05, 0.1, 0.62)
+	gfsb.border_color = Color(0.62, 0.72, 0.9, 0.3)
+	gfsb.set_border_width_all(2)
+	gfsb.set_corner_radius_all(16)
+	gfsb.anti_aliasing = true
+	gframe.add_theme_stylebox_override("panel", gfsb)
+	gframe.position = _grid_scroll.position - Vector2(4, 4)
+	gframe.size = _grid_scroll.size + Vector2(8, 8)
+	gframe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(gframe)
 	_root.add_child(_grid_scroll)
-	_grid_scroll.add_child(_grid)
+	var gpad := MarginContainer.new()
+	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		gpad.add_theme_constant_override(m, 10)
+	_grid_scroll.add_child(gpad)
+	gpad.add_child(_grid)
 	_refresh_all()
 	_enter()
 	_focus_opp.call_deferred()
@@ -514,31 +551,35 @@ func _draw_backdrop() -> void:
 	var top := o.y + STAGE_TOP - 4.0
 	var bot := o.y + STAGE_TOP + SEAT_H
 	var right := _backdrop.size.x
-	# The stage: two halves washed in each team's color, split by a slash of light.
+	# (0.99.0) A dark band for the header and one for everything under the stage; the stage itself
+	# keeps the world in sight, in warm evening light on your side and cold night on theirs.
+	var navy := Color(0.035, 0.055, 0.115)
+	_backdrop.draw_rect(Rect2(0, 0, right, top), Color(navy, 0.94))
+	_backdrop.draw_rect(Rect2(0, bot, right, _backdrop.size.y - bot), Color(navy, 0.9))
 	var lp := PackedVector2Array([Vector2(0, top), Vector2(mid + 80, top), Vector2(mid - 80, bot), Vector2(0, bot)])
 	var rp := PackedVector2Array([Vector2(mid + 80, top), Vector2(right, top), Vector2(right, bot), Vector2(mid - 80, bot)])
-	_backdrop.draw_polygon(lp, PackedColorArray([Color(a.darkened(0.55), 0.34), Color(a.darkened(0.3), 0.3), Color(a.darkened(0.75), 0.55), Color(a.darkened(0.85), 0.6)]))
-	_backdrop.draw_polygon(rp, PackedColorArray([Color(b.darkened(0.3), 0.3), Color(b.darkened(0.55), 0.34), Color(b.darkened(0.85), 0.6), Color(b.darkened(0.75), 0.55)]))
-	_backdrop.draw_line(Vector2(0, top), Vector2(right, top), Color(1, 1, 1, 0.12), 1.5)
-	_backdrop.draw_line(Vector2(0, bot), Vector2(right, bot), Color(1, 1, 1, 0.12), 1.5)
-	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color("e0b85a", 0.35), 12.0, true)
+	_backdrop.draw_polygon(lp, PackedColorArray([Color(a, 0.16), Color(a.darkened(0.2), 0.12), Color(a.darkened(0.85), 0.66), Color(a.darkened(0.85), 0.7)]))
+	_backdrop.draw_polygon(rp, PackedColorArray([Color(b.darkened(0.3), 0.26), Color(b.darkened(0.2), 0.3), Color(b.darkened(0.88), 0.72), Color(b.darkened(0.88), 0.7)]))
+	_backdrop.draw_line(Vector2(0, top), Vector2(right, top), Color(0.62, 0.72, 0.9, 0.35), 2.0)
+	_backdrop.draw_line(Vector2(0, bot), Vector2(right, bot), Color(0.62, 0.72, 0.9, 0.28), 2.0)
+	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color("f2a53a", 0.3), 12.0, true)
 	_backdrop.draw_line(Vector2(mid + 80, top), Vector2(mid - 80, bot), Color("ffd47a"), 3.0, true)
-	# A lit disc under each duelist's feet; the seat being chosen glows brightest.
+	# One thin bright ring of light under each duelist; the seat being chosen is the brightest.
 	for side in _slots:
 		var pb: Control = _slots[side]["button"]
 		if not pb.visible:
 			continue
-		var col: Color = Color("ffb347") if side in teams[0] else Color("43d9ff")
+		var col: Color = Color("ff9a3d") if side in teams[0] else Color("38c8ff")
 		var c := o + pb.position + Vector2(pb.size.x / 2.0, FLOOR_Y + 2.0)
-		var rx := minf(pb.size.x * 0.36, 170.0)
+		var rx := minf(pb.size.x * 0.34, 165.0)
 		var on: bool = side == _picking
-		_backdrop.draw_set_transform(c, 0.0, Vector2(1.0, 0.2))
-		_backdrop.draw_circle(Vector2.ZERO, rx * 1.3, Color(col, 0.1))
-		_backdrop.draw_circle(Vector2.ZERO, rx * 1.12, Color(col, 0.14))
-		_backdrop.draw_circle(Vector2.ZERO, rx, Color(col.darkened(0.45), 0.55 if on else 0.42))
-		_backdrop.draw_arc(Vector2.ZERO, rx * 0.8, 0.0, TAU, 64, Color(col, 0.35), 3.0, true)
-		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col, 0.35), 18.0, true)
-		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 64, Color(col.lightened(0.45), 1.0 if on else 0.8), 6.0 if on else 4.0, true)
+		_backdrop.draw_set_transform(c, 0.0, Vector2(1.0, 0.17))
+		_backdrop.draw_circle(Vector2.ZERO, rx * 1.3, Color(col, 0.07))
+		_backdrop.draw_circle(Vector2.ZERO, rx * 1.12, Color(col, 0.1))
+		_backdrop.draw_circle(Vector2.ZERO, rx * 0.96, Color(col.darkened(0.55), 0.4))
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 72, Color(col, 0.3 if on else 0.2), 22.0, true)
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 72, Color(col, 0.55), 11.0, true)
+		_backdrop.draw_arc(Vector2.ZERO, rx, 0.0, TAU, 72, Color(col.lightened(0.55), 1.0 if on else 0.85), 5.0 if on else 4.0, true)
 		_backdrop.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -905,6 +946,11 @@ func _refresh_slots() -> void:
 	for side in _slots:
 		var sl: Dictionary = _slots[side]
 		if not (sl["button"] as Control).visible:
+			# (0.99.0) A seat out of sight forgets who was in it: its standing picture is let go
+			# below, and when the seat comes back it must ask for a new one (it showed a white block).
+			sl["key"] = ""
+			(sl["portrait"] as TextureRect).texture = null
+			_big_wait.erase(side)
 			continue
 		var key := _seat_key(side)
 		if key == "":
@@ -912,6 +958,9 @@ func _refresh_slots() -> void:
 		var info := Portraits.info(key)
 		var col: Color = info.get("color", UITheme.ACCENT)
 		var changed: bool = sl["key"] != key
+		# The same duelist, but their picture was let go meanwhile (they left another seat): ask again.
+		if not changed and bool(sl["full"]) and not _big_wait.has(side) and not Avatars.full_has(key):
+			changed = true
 		sl["key"] = key
 		if changed or (sl["portrait"] as TextureRect).texture == null:
 			_big_wait[side] = key
@@ -1179,11 +1228,15 @@ func _top_pill(text: String, mark: String, col: Color, icon := "") -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.text = text + "   " + mark
-	b.add_theme_font_size_override("font_size", 16)
-	b.custom_minimum_size = Vector2(0, 42)
-	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.03, 0.05, 0.11, 0.78), Color(col, 0.45), 21))
+	b.add_theme_font_size_override("font_size", 18)
+	b.custom_minimum_size = Vector2(0, 48)
+	var tpn := UITheme.button_box(Color(0.03, 0.05, 0.11, 0.86), Color("e0b85a", 0.75), 10)
+	tpn.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal", tpn)
 	for st in ["hover", "pressed", "focus"]:
-		b.add_theme_stylebox_override(st, UITheme.button_box(Color(col.darkened(0.6), 0.95), col, 21))
+		var tph := UITheme.button_box(Color(0.1, 0.1, 0.18, 0.96), Color("ffd27a"), 10)
+		tph.set_border_width_all(2)
+		b.add_theme_stylebox_override(st, tph)
 	for st in ["font_color", "font_hover_color", "font_pressed_color"]:
 		b.add_theme_color_override(st, Color.WHITE)
 	return b
@@ -1197,8 +1250,12 @@ func _build_mode_switch() -> void:
 	if not versus.is_empty() and not versus.has("rid"):
 		return
 	var pill := PanelContainer.new()
-	var psb := UITheme.button_box(Color(0.02, 0.035, 0.08, 0.85), Color(1, 1, 1, 0.18), 24)
-	psb.set_content_margin_all(4)
+	var psb := UITheme.button_box(Color(0.02, 0.035, 0.08, 0.9), Color(0.62, 0.72, 0.9, 0.35), 12)
+	psb.set_border_width_all(2)
+	psb.skew = Vector2(0.16, 0)
+	psb.set_content_margin_all(5)
+	psb.content_margin_left = 10
+	psb.content_margin_right = 10
 	pill.add_theme_stylebox_override("panel", psb)
 	pill.position = Vector2(_header.position.x + _header.get_combined_minimum_size().x + 36.0, 30)
 	_root.add_child(pill)
@@ -1236,6 +1293,16 @@ func _build_mode_switch() -> void:
 		_mode_segs[mode] = b
 		if mode in ["tag", "vs"]:
 			_tag_head = b
+	# Two gold strokes leaning with it, running off the header (Raul's concept).
+	var stripes := Control.new()
+	stripes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stripes.draw.connect(func():
+		var x0 := pill.position.x + pill.size.x + 34.0
+		for k in 2:
+			var xx := x0 + k * 16.0
+			stripes.draw_line(Vector2(xx + 20.0, 0), Vector2(xx - 2.0, STAGE_TOP - 4.0), Color("e0b85a", 0.85 - 0.35 * k), 4.0 - k, true))
+	pill.resized.connect(stripes.queue_redraw)
+	_root.add_child(stripes)
 	pill.tooltip_text = Loc.t("A Tag Duel: you and a partner against two duelists. Each team shares its Life Points and its field; each duelist has their own Deck and hand, and the turns go round the four of you.")
 	_refresh_tag()
 
@@ -1452,7 +1519,7 @@ func _roster_card(key: String) -> Control:
 		hsb.set_corner_radius_all(16)
 		hsb.anti_aliasing = true
 		hsb.shadow_color = Color(mark, 0.75 if chosen else 0.5)
-		hsb.shadow_size = 16 if chosen else 9
+		hsb.shadow_size = 10 if chosen else 7
 		halo.add_theme_stylebox_override("panel", hsb)
 		halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		halo.offset_left = -3
@@ -1496,7 +1563,13 @@ func _roster_card(key: String) -> Control:
 	_fit_tile(pt, key)
 	_zoom_tiles.append(pt)
 	pt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(pt)
+	# (0.99.0) Cut to the card's own box too: tall hair came out over the card's top edge.
+	var pbox := Control.new()
+	pbox.clip_contents = true
+	pbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(pbox)
+	pbox.add_child(pt)
 	var band := TextureRect.new()
 	var bg2 := Gradient.new()
 	bg2.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
@@ -1821,41 +1894,44 @@ func _build_setup() -> void:
 	_build_pop()
 	var v: VBoxContainer = _pop_pages["mine"]
 
-	# ---- YOUR DECK: your own decks (as yourself), or the three versions of theirs (as a duelist).
-	var mine := _glass_card(v, "YOUR DECK")
-	(mine.get_node("Head") as HBoxContainer).add_child(_small_button("See deck", _peek_mine))
+	# ---- (0.99.0, Raul's Deck panel) The choices as a column of cards on the left (the ace, how
+	# strong, what it is called; the one picked is outlined and ticked), and on the right the ace
+	# big, the name and "See deck". The same panel for a CPU's Deck and for yours.
+	_deck_pick = OptionButton.new()      # (kept out of sight: the list of your Decks is filled through it)
+	_deck_pick.visible = false
+	v.add_child(_deck_pick)
+	var mine_ui := _deck_panel(v, _peek_mine)
+	_my_cards = mine_ui["list"]
+	_mine_side = mine_ui
 	_mine_box = VBoxContainer.new()
 	_mine_box.add_theme_constant_override("separation", 6)
-	mine.add_child(_mine_box)
-	_deck_pick = OptionButton.new()
-	_deck_pick.fit_to_longest_item = false
-	_deck_pick.add_theme_font_size_override("font_size", 17)
-	_deck_pick.item_selected.connect(func(i):
-		if str(_deck_keys[i]) == "":
-			return   # (a heading in the list)
-		_my_deck = _deck_keys[i]
-		_refresh_slots()
-		_refresh_deck_row())
-	_mine_box.add_child(_deck_pick)
+	(mine_ui["extra"] as VBoxContainer).add_child(_mine_box)
 	_deck_row = HBoxContainer.new()
-	_deck_row.add_theme_constant_override("separation", 8)
+	_deck_row.add_theme_constant_override("separation", 6)
+	_deck_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_deck_row.custom_minimum_size = Vector2(0, 62)
 	_mine_box.add_child(_deck_row)
-	_deck_note = UITheme.label("", 14, UITheme.TEXT_DIM)
+	_deck_note = UITheme.label("", 15, UITheme.TEXT_DIM)
+	_deck_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_deck_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_deck_note.custom_minimum_size = Vector2(520, 0)
 	_mine_box.add_child(_deck_note)
-	_my_cards = HBoxContainer.new()
-	_my_cards.add_theme_constant_override("separation", 10)
-	mine.add_child(_my_cards)
 
-	# ---- THEIR DECK: three versions of it as cards, or one of your own decks.
-	var theirs := _glass_card(_pop_pages["theirs"], "THEIR DECK")
-	_theirs_card = theirs.get_parent()
-	var th_head := theirs.get_node("Head") as HBoxContainer
+	var theirs_ui := _deck_panel(_pop_pages["theirs"], _peek_deck)
+	_their_cards = theirs_ui["list"]
+	_their_side = theirs_ui
+	_theirs_card = _pop_pages["theirs"]
 	_their_other = OptionButton.new()
-	_their_other.add_theme_font_size_override("font_size", 14)
-	_their_other.custom_minimum_size = Vector2(190, 30)
+	_their_other.add_theme_font_size_override("font_size", 19)
+	_their_other.custom_minimum_size = Vector2(400, 54)
+	_their_other.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_their_other.fit_to_longest_item = false
 	_their_other.tooltip_text = Loc.t("Or give them one of your own decks (to see how it plays from the other side).")
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var obs := UITheme.button_box(Color(0.09, 0.125, 0.22, 0.95) if st == "normal" else Color(0.14, 0.19, 0.33, 1.0), Color(0.62, 0.7, 0.86, 0.3) if st == "normal" else POP_GOLD, 10)
+		obs.content_margin_left = 22
+		obs.content_margin_right = 14
+		_their_other.add_theme_stylebox_override(st, obs)
 	_their_other_keys = [""]
 	_their_other.add_item(Loc.t("Their own deck"))
 	for md in Collection.my_decks():
@@ -1870,32 +1946,134 @@ func _build_setup() -> void:
 		Sfx.play("card", -8.0)
 		_refresh_slots()
 		_refresh_versions())
-	th_head.add_child(_their_other)
-	th_head.add_child(_small_button("See deck", _peek_deck))
-	_their_cards = HBoxContainer.new()
-	_their_cards.add_theme_constant_override("separation", 10)
-	theirs.add_child(_their_cards)
+	_their_other.visible = false
+	_pop_head.add_child(_their_other)
+	_pop_head.move_child(_their_other, _pop_head.get_child_count() - 2)      # (before the X)
 
-	# ---- THE FIELD: every arena as a small picture, in a row you scroll sideways.
-	var fld := _glass_card(_pop_pages["field"], "FIELD")
-	_field_card = fld.get_parent()
-	_field_name = UITheme.label("", 15, UITheme.TEXT, UITheme.semi_font())
+	# ---- THE FIELD (0.99.0, Raul's panel): the chosen one big on the left, all of them on the right.
+	var fpage: VBoxContainer = _pop_pages["field"]
+	fpage.add_theme_constant_override("separation", 16)
+	_field_card = fpage
+	_field_swatch = ColorRect.new()
+	var fcols := HBoxContainer.new()
+	fcols.add_theme_constant_override("separation", 26)
+	fpage.add_child(fcols)
+	var fl := VBoxContainer.new()
+	fl.add_theme_constant_override("separation", 14)
+	fl.custom_minimum_size = Vector2(600, 0)
+	fcols.add_child(fl)
+	var pmask := Panel.new()
+	var pmsb := StyleBoxFlat.new()
+	pmsb.bg_color = Color.WHITE
+	pmsb.set_corner_radius_all(14)
+	pmsb.anti_aliasing = true
+	pmask.add_theme_stylebox_override("panel", pmsb)
+	pmask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	pmask.custom_minimum_size = Vector2(600, 338)
+	pmask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fl.add_child(pmask)
+	_field_big = TextureRect.new()
+	_field_big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_field_big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_field_big.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_field_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pmask.add_child(_field_big)
+	var atag := PanelContainer.new()
+	var atsb := StyleBoxFlat.new()
+	atsb.bg_color = POP_GOLD
+	atsb.set_corner_radius_all(18)
+	atsb.content_margin_left = 14
+	atsb.content_margin_right = 18
+	atsb.content_margin_top = 5
+	atsb.content_margin_bottom = 5
+	atag.add_theme_stylebox_override("panel", atsb)
+	atag.position = Vector2(18, 18)
+	atag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pmask.add_child(atag)
+	var ath := HBoxContainer.new()
+	ath.add_theme_constant_override("separation", 8)
+	atag.add_child(ath)
+	ath.add_child(UIIcons.rect("gear", 24.0, Color(0.06, 0.05, 0.02)))
+	ath.add_child(Comic.label(Loc.t("Automatic").to_upper(), 19, Color(0.06, 0.05, 0.02), 0))
+	_field_auto_tag = atag
+	var nrow := HBoxContainer.new()
+	nrow.add_theme_constant_override("separation", 14)
+	fl.add_child(nrow)
+	var nbar := ColorRect.new()
+	nbar.color = POP_GOLD
+	nbar.custom_minimum_size = Vector2(6, 40)
+	nbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nrow.add_child(nbar)
+	_field_big_name = Comic.label("", 36, Color.WHITE, 4)
+	nrow.add_child(_field_big_name)
+	_pop_divider(fl, Color(1, 1, 1, 0.2))
+	var irow := HBoxContainer.new()
+	irow.add_theme_constant_override("separation", 12)
+	fl.add_child(irow)
+	var iic := UIIcons.rect("info", 26.0, Color(0.8, 0.85, 0.95, 0.9))
+	iic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	irow.add_child(iic)
+	_field_blurb = UITheme.label("", 19, Color(0.82, 0.86, 0.95, 0.95))
+	_field_blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_field_blurb.custom_minimum_size = Vector2(540, 56)
+	irow.add_child(_field_blurb)
+	var fr := VBoxContainer.new()
+	fr.add_theme_constant_override("separation", 10)
+	fcols.add_child(fr)
+	var fhead := HBoxContainer.new()
+	fr.add_child(fhead)
+	fhead.add_child(Comic.label(Loc.t("FIELD"), 21, Color.WHITE, 2))
+	_field_name = UITheme.label("", 17, UITheme.TEXT, UITheme.semi_font())
 	_field_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_field_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	(fld.get_node("Head") as HBoxContainer).add_child(_field_name)
-	_field_swatch = ColorRect.new()
+	fhead.add_child(_field_name)
 	var asc := ScrollContainer.new()
-	asc.custom_minimum_size = Vector2(960, 0)
+	asc.custom_minimum_size = Vector2(1030, 500)
 	asc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	fld.add_child(asc)
-	var agrid := GridContainer.new()      # (0.99.0 revamp: every field at once, in the panel)
-	agrid.columns = 6
-	agrid.add_theme_constant_override("h_separation", 8)
-	agrid.add_theme_constant_override("v_separation", 8)
+	fr.add_child(asc)
+	var agrid := GridContainer.new()
+	agrid.columns = 5
+	agrid.add_theme_constant_override("h_separation", 10)
+	agrid.add_theme_constant_override("v_separation", 10)
 	asc.add_child(agrid)
-	agrid.resized.connect(func(): asc.custom_minimum_size.y = minf(agrid.size.y, 560.0))
 	for key in ["auto"] + FieldThemes.ORDER:
 		agrid.add_child(_arena_tile(str(key)))
+	_pop_divider(fpage, Color(0.62, 0.7, 0.86, 0.35))
+	var fbtns := HBoxContainer.new()
+	fbtns.alignment = BoxContainer.ALIGNMENT_CENTER
+	fbtns.add_theme_constant_override("separation", 36)
+	fpage.add_child(fbtns)
+	var fcancel := Button.new()
+	fcancel.text = Loc.t("Cancel")
+	fcancel.custom_minimum_size = Vector2(340, 62)
+	fcancel.add_theme_font_size_override("font_size", 24)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var cs := UITheme.button_box(Color(0.04, 0.055, 0.105, 0.9) if st == "normal" else Color(0.1, 0.14, 0.26, 1.0), Color(1, 1, 1, 0.6) if st == "normal" else Color.WHITE, 10)
+		cs.set_border_width_all(2)
+		fcancel.add_theme_stylebox_override(st, cs)
+	fcancel.pressed.connect(_close_pop)
+	fbtns.add_child(fcancel)
+	var fok := Button.new()
+	fok.text = Loc.t("Confirm field")
+	fok.icon = UIIcons.tex("check", 56)
+	fok.add_theme_constant_override("icon_max_width", 28)
+	fok.add_theme_constant_override("h_separation", 14)
+	fok.custom_minimum_size = Vector2(430, 62)
+	fok.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fok.add_theme_font_override("font", Comic.chunky_font())
+	fok.add_theme_font_size_override("font_size", 28)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var os := UITheme.button_box(POP_GOLD if st == "normal" else POP_GOLD.lightened(0.15), Color("ffe08a"), 10)
+		os.set_border_width_all(2 if st == "normal" else 3)
+		fok.add_theme_stylebox_override(st, os)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		fok.add_theme_color_override(c, Color(0.06, 0.05, 0.02))
+	fok.pressed.connect(func():
+		_field = _field_pending
+		Sfx.play("card", -10.0)
+		_refresh_setup()
+		_close_pop())
+	fbtns.add_child(fok)
 
 	# ---- THE BAR along the bottom.
 	var bar := PanelContainer.new()
@@ -1912,17 +2090,12 @@ func _build_setup() -> void:
 	_dif_card = dchip
 	row.add_child(dchip)
 	var dpage: VBoxContainer = _pop_pages["difficulty"]
-	var drow := HBoxContainer.new()
-	drow.add_theme_constant_override("separation", 10)
-	dpage.add_child(drow)
+	dpage.add_theme_constant_override("separation", 16)
+	var dbar: Array = _seg_bar(3, 76.0, 30)
+	dpage.add_child(dbar[0])
 	for i in 3:
-		var db := Button.new()
+		var db: Button = dbar[1][i]
 		db.text = ["Easy", "Normal", "Hard"][i]
-		db.toggle_mode = true
-		db.custom_minimum_size = Vector2(300, 70)
-		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		db.add_theme_font_size_override("font_size", 24)
-		_pick_style(db)
 		db.pressed.connect(func():
 			_difficulty = i + 1
 			Settings.free_difficulty = _difficulty
@@ -1931,15 +2104,49 @@ func _build_setup() -> void:
 			_close_pop())
 		db.mouse_entered.connect(func(): _diff_hint(i + 1))
 		db.focus_entered.connect(func(): _diff_hint(i + 1))
-		drow.add_child(db)
 		_diff_btns.append(db)
-	_diff_note = UITheme.label("", 17, UITheme.TEXT)
+	_diff_note = UITheme.label("", 21, UITheme.TEXT)
 	_diff_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_diff_note.custom_minimum_size = Vector2(930, 52)
+	_diff_note.custom_minimum_size = Vector2(960, 64)
 	dpage.add_child(_diff_note)
-	_reward = UITheme.label("", 17, UITheme.GOLD, UITheme.semi_font())
-	dpage.add_child(_reward)
-	_rules_chip = _bar_chip("RULES", 0, func(): _open_pop("rules", Loc.t("RULES")), "cards")
+	_pop_divider(dpage)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 22)
+	dpage.add_child(prow)
+	var pic_i := UIIcons.rect("cards", 40.0, POP_CYAN)
+	pic_i.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(pic_i)
+	var pdv := ColorRect.new()
+	pdv.color = Color(POP_CYAN, 0.7)
+	pdv.custom_minimum_size = Vector2(2, 50)
+	pdv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(pdv)
+	var pl := UITheme.label(Loc.t("DUEL POINTS"), 24, Color.WHITE, UITheme.title_font())
+	pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(pl)
+	var pbox := PanelContainer.new()
+	var pbs := UITheme.button_box(Color(0.05, 0.07, 0.135, 0.92), Color(0.62, 0.7, 0.86, 0.35), 10)
+	pbs.set_border_width_all(2)
+	pbs.content_margin_left = 40
+	pbs.content_margin_right = 40
+	pbs.content_margin_top = 10
+	pbs.content_margin_bottom = 10
+	pbox.add_theme_stylebox_override("panel", pbs)
+	prow.add_child(pbox)
+	var ph := HBoxContainer.new()
+	ph.add_theme_constant_override("separation", 40)
+	pbox.add_child(ph)
+	_reward = UITheme.label("", 25, POP_GOLD, UITheme.title_font())
+	ph.add_child(_reward)
+	var pmid := ColorRect.new()
+	pmid.color = Color(POP_CYAN, 0.6)
+	pmid.custom_minimum_size = Vector2(2, 26)
+	pmid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ph.add_child(pmid)
+	_reward2 = UITheme.label("", 25, POP_GOLD, UITheme.title_font())
+	ph.add_child(_reward2)
+	_rules_chip = _bar_chip("RULES", 0, func(): _open_pop("rules", Loc.t("DUEL RULES")), "cards")
 	row.add_child(_rules_chip)
 	# The field: its picture (they are good to look at), its name on it; a tap opens them all.
 	_field_chip = Button.new()
@@ -1951,7 +2158,7 @@ func _build_setup() -> void:
 		_field_chip.add_theme_stylebox_override(st, _bar_box(false))
 	for st in ["hover", "focus"]:
 		_field_chip.add_theme_stylebox_override(st, _bar_box(true))
-	_field_chip.pressed.connect(func(): _open_pop("field", Loc.t("FIELD")))
+	_field_chip.pressed.connect(func(): _open_pop("field", Loc.t("SELECT FIELD")))
 	var fmask := Panel.new()
 	var fmsb := StyleBoxFlat.new()
 	fmsb.bg_color = Color.WHITE
@@ -2009,8 +2216,9 @@ func _build_setup() -> void:
 	row.add_child(gap)
 
 	# ---- RULES: how the duel is played, then the house rules (each button steps through its choices).
-	var rul := _glass_card(_pop_pages["rules"], "RULES")
-	_rules_card = rul.get_parent()
+	var rul: VBoxContainer = _pop_pages["rules"]
+	rul.add_theme_constant_override("separation", 12)
+	_rules_card = rul
 	_match_btn = CheckButton.new()
 	_turbo_btn = CheckButton.new()
 	_fate_off_btn = CheckButton.new()
@@ -2018,37 +2226,21 @@ func _build_setup() -> void:
 	_engine_btn = CheckButton.new()
 	# (The rules engine runs every duel now; Settings has the switch back to the classic rules.)
 	_engine_btn.button_pressed = true
-	var groups: Array = [[_turbo_btn, "TYPE", ["Standard", "Turbo Duel"], ["A normal duel at the table.", "Both duelists ride runners. Spells need Speed Counters."]],
-			[_match_btn, "LENGTH", ["1 duel", "Best of 3"], ["One duel decides it.", "First to win two duels. You can swap Side Deck cards between duels."]],
-			[_fate_off_btn, "DESTINY DRAW", ["On", "Off"], ["Once per duel, at 2000 Life Points or less (or under half of your opponent's), you choose the card you draw. Hard opponents can do it too.", "Every draw is the top card, as usual."]]]
-	var rules := HBoxContainer.new()
-	rules.add_theme_constant_override("separation", 10)
-	rul.add_child(rules)
+	var groups: Array = [[_turbo_btn, "TYPE", ["Standard", "Turbo Duel"], ["A normal duel at the table.", "Both duelists ride runners. Spells need Speed Counters."], "layers"],
+			[_match_btn, "LENGTH", ["1 duel", "Best of 3"], ["One duel decides it.", "First to win two duels. You can swap Side Deck cards between duels."], "clock"],
+			[_fate_off_btn, "DESTINY DRAW", ["On", "Off"], ["Once per duel, at 2000 Life Points or less (or under half of your opponent's), you choose the card you draw. Hard opponents can do it too.", "Every draw is the top card, as usual."], "shuffle"]]
 	for grp in groups:
 		var cb: CheckButton = grp[0]
-		var gv := VBoxContainer.new()
-		gv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		gv.add_theme_constant_override("separation", 2)
-		rules.add_child(gv)
+		var bar2: Array = _seg_bar(2, 58.0, 22)
+		var rowp := _rule_row(rul, str(grp[4]), str(grp[1]), bar2[0])
 		if cb == _turbo_btn:
-			_turbo_gv = gv
-		gv.add_child(UITheme.label(Loc.t(str(grp[1])), 13, UITheme.TEXT_DIM, UITheme.semi_font()))
-		var gh := HBoxContainer.new()
-		gh.add_theme_constant_override("separation", 4)
-		gv.add_child(gh)
-		var pair: Array = []
+			_turbo_gv = rowp
+		var pair: Array = bar2[1]
 		for k in 2:
-			var ob := Button.new()
+			var ob: Button = pair[k]
 			ob.text = str(grp[2][k])
 			ob.tooltip_text = str(grp[3][k])
-			ob.toggle_mode = true
-			ob.clip_text = true
-			ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ob.add_theme_font_size_override("font_size", 14)
-			_pick_style(ob)
 			ob.button_pressed = (k == 1) == cb.button_pressed
-			gh.add_child(ob)
-			pair.append(ob)
 		if cb == _turbo_btn:
 			_turbo_pair = pair
 		if cb == _match_btn:
@@ -2061,8 +2253,9 @@ func _build_setup() -> void:
 				(pair[0] as Button).set_pressed_no_signal(k == 0)
 				(pair[1] as Button).set_pressed_no_signal(k == 1)
 				_paint_chips())
+	_pop_divider(rul)
 	var rrow := HBoxContainer.new()
-	rrow.add_theme_constant_override("separation", 6)
+	rrow.add_theme_constant_override("separation", 14)
 	rul.add_child(rrow)
 	var lp_b := Button.new()
 	var first_b := Button.new()
@@ -2078,10 +2271,10 @@ func _build_setup() -> void:
 		g_b.add_theme_color_override("font_color", UITheme.GOLD if _run > 0 else UITheme.TEXT)
 		hand_b.text = Loc.t("Hand of %d") % _hand_n
 		_paint_chips()
+	var pill_icons := {lp_b: "heart", hand_b: "cards", first_b: "hand", g_b: "pair"}
 	for rb in [lp_b, hand_b, first_b, g_b]:
-		UITheme.chip(rb)
+		_rule_pill(rb, str(pill_icons[rb]))
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rb.add_theme_font_size_override("font_size", 14)
 		rb.clip_text = true
 		rrow.add_child(rb)
 	lp_b.tooltip_text = "Starting Life Points for both duelists."
@@ -2139,6 +2332,10 @@ func _build_setup() -> void:
 
 
 ## ---- (0.99.0 revamp) The panel that opens over the screen: a Deck, the rules or the field.
+const POP_GOLD := Color("f2a93b")
+const POP_CYAN := Color("3fd0e0")
+var _pop_icon: TextureRect
+var _pop_head: HBoxContainer
 var _pop_layer: Control
 var _pop_panel: PanelContainer
 var _pop_title: Label
@@ -2166,25 +2363,50 @@ func _build_pop() -> void:
 			_close_pop())
 	_pop_layer.add_child(dim)
 	_pop_panel = PanelContainer.new()
-	var sb := UITheme.panel_box(Color(0.035, 0.055, 0.12, 0.97), 22, Color(UITheme.ACCENT, 0.55))
-	sb.set_content_margin_all(22)
+	# (0.99.0) Raul's panels: dark, a thin gold edge, the title in leaning capitals over a short
+	# gold line, a square X to close.
+	var sb := UITheme.panel_box(Color(0.04, 0.055, 0.105, 0.98), 18, Color(POP_GOLD, 0.85))
+	sb.set_content_margin_all(26)
+	sb.content_margin_top = 22
 	sb.set_border_width_all(2)
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 22
 	_pop_panel.add_theme_stylebox_override("panel", sb)
-	_pop_panel.custom_minimum_size = Vector2(980, 0)
+	_pop_panel.custom_minimum_size = Vector2(1040, 0)
 	_pop_layer.add_child(_pop_panel)
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 12)
+	pv.add_theme_constant_override("separation", 14)
 	_pop_panel.add_child(pv)
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
 	pv.add_child(head)
-	_pop_title = UITheme.label("", 30, Color.WHITE, UITheme.title_font())
-	_pop_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_pop_title)
+	_pop_icon = UIIcons.rect("cards", 40.0, POP_GOLD)
+	_pop_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pop_icon.visible = false
+	head.add_child(_pop_icon)
+	var tcol := VBoxContainer.new()
+	tcol.add_theme_constant_override("separation", 4)
+	tcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(tcol)
+	_pop_title = Comic.label("", 38, Color.WHITE, 4)
+	tcol.add_child(_pop_title)
+	var tline := ColorRect.new()
+	tline.color = POP_GOLD
+	tline.custom_minimum_size = Vector2(120, 4)
+	tline.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tcol.add_child(tline)
+	_pop_head = head
 	var x := Button.new()
-	x.text = "✕"
-	x.custom_minimum_size = Vector2(52, 46)
-	x.add_theme_font_size_override("font_size", 22)
+	x.icon = UIIcons.tex("close", 48)
+	x.add_theme_constant_override("icon_max_width", 24)
+	x.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	x.custom_minimum_size = Vector2(58, 54)
+	x.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	x.tooltip_text = Loc.t("Close")
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var xs := UITheme.button_box(Color(0.09, 0.13, 0.24, 0.95) if st == "normal" else Color(0.14, 0.2, 0.36, 1.0), Color(0.62, 0.7, 0.86, 0.3) if st == "normal" else POP_GOLD, 10)
+		x.add_theme_stylebox_override(st, xs)
 	x.pressed.connect(_close_pop)
 	head.add_child(x)
 	for page in ["mine", "theirs", "field", "rules", "difficulty"]:
@@ -2205,6 +2427,12 @@ func _open_pop(page: String, title: String) -> void:
 	for k in _pop_pages:
 		(_pop_pages[k] as Control).visible = k == page
 	_pop_title.text = title
+	_pop_icon.visible = page == "field"
+	if _their_other != null:
+		_their_other.visible = page == "theirs"
+	if page == "field":
+		_field_pending = _field
+		_paint_field_pick()
 	_pop_panel.reset_size()
 	_center_pop()
 	_pop_layer.visible = true
@@ -2246,6 +2474,7 @@ func _open_deck(side: String) -> void:
 	var key := _seat_key(side)
 	var nm := str(Portraits.info(key).get("name", key)).to_upper()
 	if side == "me":
+		_refresh_versions()
 		_open_pop("mine", Loc.t("YOUR DECK") + "  ·  " + nm)
 		return
 	if not versus.is_empty():
@@ -2447,70 +2676,172 @@ func _version_card(key: String, v: String, on: bool, col: Color, pick: Callable)
 	var dk := _version_key_of(key, v)
 	var ok := CardData.has_deck(_base_of(key))
 	var facts: Array = _version_facts(key, dk) if ok else [0, 0, 0, 0]
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(206, 102)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.toggle_mode = true
-	b.button_pressed = on
-	UITheme.clip_safe(b)
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal", UITheme.panel_box(Color(0.03, 0.05, 0.12, 0.72), 14, Color(1, 1, 1, 0.14)))
-	for st in ["hover", "focus"]:
-		b.add_theme_stylebox_override(st, UITheme.panel_box(Color(0.07, 0.1, 0.2, 0.92), 14, col.lightened(0.15)))
-	var lit := UITheme.panel_box(Color(col.darkened(0.6), 0.95), 14, col.lightened(0.3))
-	lit.set_border_width_all(3)
-	for st in ["pressed", "hover_pressed"]:
-		b.add_theme_stylebox_override(st, lit)
-	var art := TextureRect.new()
-	_card_pic(art, int(facts[0]))
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	art.position = Vector2(8, 9)
-	art.size = Vector2(58, 84)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if not on:
-		art.modulate = Color(0.72, 0.72, 0.78)
-	b.add_child(art)
 	var steps := {"starter": 1, "standard": 2, "full": 3, "anime1": 1, "anime2": 2}
-	var pips := HBoxContainer.new()
-	pips.position = Vector2(78, 12)
-	pips.add_theme_constant_override("separation", 4)
-	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(pips)
-	for i in 3:
-		var p := ColorRect.new()
-		p.color = col.lightened(0.25) if i < int(steps[v]) else Color(1, 1, 1, 0.18)
-		p.custom_minimum_size = Vector2(22, 6)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pips.add_child(p)
-	var vn := UITheme.label(Loc.t(str(VERSION_NAME[v])).to_upper(), 17, Color.WHITE if on else Color(1, 1, 1, 0.85), UITheme.title_font())
-	vn.position = Vector2(78, 22)
-	vn.size = Vector2(120, 24)
-	vn.clip_text = true
-	vn.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(vn)
-	# (an anime version says which part of the show: "Battle City", "Neos and the Neo-Spacians")
-	var how := Loc.t(str(VERSION_HOW[v]))
-	if v in DeckTiers.ANIME_VERSIONS:
-		var dn := Loc.t(CardData.deck_name(DeckTiers.anime_key(_base_of(key), v)))
-		how = dn.get_slice(" · ", 1) if dn.contains(" · ") else dn
-	var st2 := UITheme.label(how, 13, Color(1, 1, 1, 0.92) if on else UITheme.TEXT_DIM, UITheme.semi_font())
-	st2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	st2.position = Vector2(78, 48)
-	st2.size = Vector2(122, 60)
-	st2.add_theme_constant_override("line_spacing", -3)
-	st2.max_lines_visible = 3
-	st2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(st2)
 	var lines: Array = [Loc.t("%d monsters") % int(facts[1])]
 	if int(facts[3]) > 0:
 		lines.append(Loc.t("%d Extra") % int(facts[3]))
 	lines.append(Loc.t("%d Spells and Traps") % int(facts[2]))
+	var b := _deck_card(int(facts[0]), int(steps[v]), Loc.t(str(VERSION_NAME[v])), _version_how(key, v), on, col)
 	b.tooltip_text = "%s: %s\n%s" % [Loc.t(str(VERSION_NAME[v])), Loc.t(str(VERSION_HOW[v])), "  ·  ".join(lines)]
 	b.pressed.connect(func():
 		Sfx.play("card", -8.0)
 		pick.call(v))
 	return b
+
+
+## What a version is called under its kind: the part of the show for an anime one ("Crash Town").
+func _version_how(key: String, v: String) -> String:
+	var how := Loc.t(str(VERSION_HOW[v]))
+	if v in DeckTiers.ANIME_VERSIONS:
+		var dn := Loc.t(CardData.deck_name(DeckTiers.anime_key(_base_of(key), v)))
+		how = dn.get_slice(" · ", 1) if dn.contains(" · ") else dn
+	return how
+
+
+## One choice in the Deck panel's column: the ace, three bars for how strong (0: none), a name in
+## leaning capitals and a line under it. The one picked is outlined in `col` and ticked.
+func _deck_card(ace: int, bars: int, title: String, sub: String, on: bool, col: Color) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(560, 150)
+	b.toggle_mode = true
+	b.button_pressed = on
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var lite := col.lightened(0.3)
+	var nb := UITheme.panel_box(Color(0.045, 0.06, 0.12, 0.9), 16, Color(0.62, 0.7, 0.86, 0.22))
+	nb.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal", nb)
+	for st in ["hover", "focus"]:
+		var hb := UITheme.panel_box(Color(0.075, 0.1, 0.19, 0.96), 16, Color(1, 1, 1, 0.65))
+		hb.set_border_width_all(2)
+		b.add_theme_stylebox_override(st, hb)
+	var lit := UITheme.panel_box(Color(0.075, 0.085, 0.19, 0.98), 16, lite)
+	lit.set_border_width_all(3)
+	lit.shadow_color = Color(col, 0.35)
+	lit.shadow_size = 10
+	for st in ["pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(st, lit)
+	var art := TextureRect.new()
+	_card_pic(art, ace)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.position = Vector2(22, 12)
+	art.size = Vector2(86, 126)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(art)
+	var y := 30.0
+	if bars > 0:
+		var pips := HBoxContainer.new()
+		pips.position = Vector2(138, 22)
+		pips.add_theme_constant_override("separation", 6)
+		pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(pips)
+		for i in 3:
+			var p := ColorRect.new()
+			p.color = lite if i < bars else Color(1, 1, 1, 0.2)
+			p.custom_minimum_size = Vector2(40, 9)
+			p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pips.add_child(p)
+		y = 40.0
+	var vn := Comic.label(title.to_upper(), 30, Color.WHITE, 3)
+	vn.position = Vector2(138, y)
+	vn.size = Vector2(360, 40)
+	vn.clip_text = true
+	vn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	vn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(vn)
+	var st2 := UITheme.label(sub, 20, Color(0.86, 0.89, 0.96))
+	st2.position = Vector2(138, y + 44.0)
+	st2.size = Vector2(400, 28)
+	st2.clip_text = true
+	st2.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	st2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(st2)
+	if on:
+		var tick := UIIcons.rect("check", 34.0, lite)
+		tick.position = Vector2(506, 26)
+		b.add_child(tick)
+	return b
+
+
+## The Deck panel's two halves: {"list": the column of choices, "big": the ace, "glow", "cap": its
+## name, "extra": room under it, "see": the See deck button}.
+func _deck_panel(page: Control, peek: Callable) -> Dictionary:
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	page.add_child(cols)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(590, 500)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	cols.add_child(sc)
+	var pad := MarginContainer.new()
+	for m in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		pad.add_theme_constant_override(m, 10)
+	sc.add_child(pad)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 14)
+	pad.add_child(list)
+	var side := PanelContainer.new()
+	var ssb := UITheme.panel_box(Color(0.055, 0.06, 0.13, 0.85), 16, Color(0.62, 0.7, 0.86, 0.14))
+	ssb.set_content_margin_all(18)
+	side.add_theme_stylebox_override("panel", ssb)
+	side.custom_minimum_size = Vector2(600, 500)
+	cols.add_child(side)
+	var sv := VBoxContainer.new()
+	sv.alignment = BoxContainer.ALIGNMENT_CENTER
+	sv.add_theme_constant_override("separation", 14)
+	side.add_child(sv)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(236, 344)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sv.add_child(holder)
+	var glow := Panel.new()
+	glow.position = Vector2(4, 4)
+	glow.size = Vector2(228, 336)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(glow)
+	var big := TextureRect.new()
+	big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	big.size = Vector2(236, 344)
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(big)
+	var cap := Comic.label("", 34, Color.WHITE, 4)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cap.custom_minimum_size = Vector2(560, 0)
+	cap.clip_text = true
+	sv.add_child(cap)
+	var see := Button.new()
+	see.text = Loc.t("See deck")
+	see.custom_minimum_size = Vector2(300, 56)
+	see.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	see.add_theme_font_override("font", Comic.chunky_font())
+	see.add_theme_font_size_override("font_size", 24)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var es := UITheme.button_box(Color(0.06, 0.075, 0.14, 0.95) if st == "normal" else Color(0.14, 0.13, 0.1, 1.0), POP_GOLD if st == "normal" else Color("ffe08a"), 10)
+		es.set_border_width_all(2 if st == "normal" else 3)
+		see.add_theme_stylebox_override(st, es)
+	see.pressed.connect(peek)
+	sv.add_child(see)
+	var extra := VBoxContainer.new()
+	extra.add_theme_constant_override("separation", 6)
+	sv.add_child(extra)
+	return {"list": list, "big": big, "glow": glow, "cap": cap, "extra": extra, "see": see}
+
+
+## The right half of a Deck panel: this ace, lit in this color, under this name.
+func _paint_deck_side(ui: Dictionary, ace: int, caption: String, col: Color) -> void:
+	if ui.is_empty():
+		return
+	_card_pic(ui["big"], ace)
+	(ui["cap"] as Label).text = caption.to_upper()
+	_fit_line_w(ui["cap"], 34, 540.0)
+	var gs := StyleBoxFlat.new()
+	gs.bg_color = Color(col, 0.5)
+	gs.set_corner_radius_all(8)
+	gs.shadow_color = Color(col, 0.55)
+	gs.shadow_size = 26
+	(ui["glow"] as Panel).add_theme_stylebox_override("panel", gs)
 
 
 ## The two rows of version cards, drawn again for whoever is picked.
@@ -2539,20 +2870,45 @@ func _refresh_versions() -> void:
 			_refresh_versions()))
 	var sd := _seat_deck(_deck_for)
 	_their_other.select(maxi(0, _their_other_keys.find(sd)) if not sd.begins_with("@") else 0)
+	var their_dk := _deck_of(_deck_for)
+	if sd != "" and not sd.begins_with("@"):
+		_paint_deck_side(_their_side, _deck_ace(their_dk), CardData.deck_name(their_dk), ocol)      # (one of your Decks in their hands)
+	else:
+		_paint_deck_side(_their_side, int(_version_facts(tk, _version_key_of(tk, tv))[0]) if CardData.has_deck(_base_of(tk)) else 0,
+				Loc.t(str(VERSION_NAME.get(tv, tv))) + "  ·  " + _version_how(tk, tv), ocol)
 	# As yourself: your own decks. As a duelist: the three versions of their deck.
 	var as_char := _me != "player"
 	_mine_box.visible = not as_char
-	_my_cards.visible = as_char
+	var mcol: Color = Portraits.info(_me).get("color", UITheme.ACCENT)
+	_my_cards.visible = true
 	if as_char:
-		var mcol: Color = Portraits.info(_me).get("color", UITheme.ACCENT)
 		var mv := _version_in(_me, _my_deck)
 		for v in DeckTiers.versions_of(_base_of(_me)):
 			_my_cards.add_child(_version_card(_me, str(v), str(v) == mv, mcol, func(pv: String):
 				_my_deck = _version_key_of(_me, pv)
 				_refresh_slots()
 				_refresh_versions()))
+		if mv != "":
+			_paint_deck_side(_mine_side, int(_version_facts(_me, _my_deck)[0]), Loc.t(str(VERSION_NAME.get(mv, mv))) + "  ·  " + _version_how(_me, mv), mcol)
+	else:
+		# Your own Decks, each a card of the column.
+		for i in _deck_keys.size():
+			var dkey := str(_deck_keys[i])
+			if dkey == "":
+				continue
+			var n_cards := CardData.deck_list(dkey).size()
+			var dc := _deck_card(_deck_ace(dkey), 0, CardData.deck_name(dkey), Loc.t("%d cards") % n_cards, dkey == _my_deck, mcol)
+			dc.pressed.connect(func():
+				Sfx.play("card", -8.0)
+				_my_deck = dkey
+				_deck_pick.select(i)
+				_refresh_slots()
+				_refresh_deck_row()
+				_refresh_versions())
+			_my_cards.add_child(dc)
+		_paint_deck_side(_mine_side, _deck_ace(_my_deck), CardData.deck_name(_my_deck), mcol)
 	if refocus != "":
-		var row2: HBoxContainer = _their_cards if refocus == "their" else _my_cards
+		var row2: BoxContainer = _their_cards if refocus == "their" else _my_cards
 		for c in row2.get_children():
 			if (c as Button).button_pressed:
 				(c as Button).grab_focus.call_deferred()
@@ -2560,13 +2916,145 @@ func _refresh_versions() -> void:
 
 ## A choice button: the picked one is filled bright so it is obvious which is on.
 func _pick_style(b: Button) -> void:
-	var on := UITheme.button_box(UITheme.ACCENT, UITheme.ACCENT, 8)
+	var on := UITheme.button_box(POP_GOLD, POP_GOLD, 8)
 	on.content_margin_left = 8
 	on.content_margin_right = 8
 	for st in ["pressed", "hover_pressed"]:
 		b.add_theme_stylebox_override(st, on)
 	for c in ["font_pressed_color", "font_hover_pressed_color"]:
 		b.add_theme_color_override(c, Color(0.02, 0.05, 0.08))
+
+
+## (0.99.0) A joined bar of choices: one outline, and the chosen one fills gold from edge to edge.
+## Returns [the bar, its buttons].
+func _seg_bar(n: int, h := 58.0, font := 22) -> Array:
+	var holder := PanelContainer.new()
+	var hsb := StyleBoxFlat.new()
+	hsb.bg_color = Color(0.075, 0.105, 0.19, 0.96)
+	hsb.border_color = Color(0.62, 0.7, 0.86, 0.5)
+	hsb.set_border_width_all(2)
+	hsb.set_corner_radius_all(10)
+	hsb.set_content_margin_all(2)
+	holder.add_theme_stylebox_override("panel", hsb)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 0)
+	holder.add_child(hb)
+	var btns: Array = []
+	for i in n:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.clip_text = true
+		b.custom_minimum_size = Vector2(0, h)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_override("font", UITheme.title_font())
+		b.add_theme_font_size_override("font_size", font)
+		for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			var bs := StyleBoxFlat.new()
+			bs.bg_color = POP_GOLD if st in ["pressed", "hover_pressed"] else (Color(1, 1, 1, 0.07) if st == "hover" else Color(0, 0, 0, 0))
+			if st == "focus":
+				bs.draw_center = false
+				bs.border_color = Color(1, 0.95, 0.75, 0.9)
+				bs.set_border_width_all(2)
+			bs.corner_radius_top_left = 8 if i == 0 else 0
+			bs.corner_radius_bottom_left = 8 if i == 0 else 0
+			bs.corner_radius_top_right = 8 if i == n - 1 else 0
+			bs.corner_radius_bottom_right = 8 if i == n - 1 else 0
+			bs.content_margin_left = 10
+			bs.content_margin_right = 10
+			b.add_theme_stylebox_override(st, bs)
+		for c in ["font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(c, Color(0.06, 0.05, 0.02))
+		for c in ["font_color", "font_hover_color", "font_focus_color"]:
+			b.add_theme_color_override(c, Color.WHITE)
+		b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.3))
+		hb.add_child(b)
+		btns.append(b)
+		if i < n - 1:
+			var sep := ColorRect.new()
+			sep.color = Color(0.62, 0.7, 0.86, 0.3)
+			sep.custom_minimum_size = Vector2(2, 0)
+			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			hb.add_child(sep)
+	return [holder, btns]
+
+
+## One rule of the rules panel: a framed row with its icon, a thin line, its name, and its choices.
+func _rule_row(parent: Control, icon: String, label: String, bar: Control) -> PanelContainer:
+	var pc := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.07, 0.135, 0.92)
+	sb.border_color = Color(0.62, 0.7, 0.86, 0.22)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 14
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	pc.add_theme_stylebox_override("panel", sb)
+	parent.add_child(pc)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 22)
+	pc.add_child(h)
+	var ic := UIIcons.rect(icon, 34.0, POP_CYAN)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(ic)
+	var dv := ColorRect.new()
+	dv.color = Color(POP_CYAN, 0.6)
+	dv.custom_minimum_size = Vector2(2, 40)
+	dv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(dv)
+	var l := UITheme.label(Loc.t(label).to_upper(), 22, Color.WHITE, UITheme.title_font())
+	l.custom_minimum_size = Vector2(280, 0)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(l)
+	bar.custom_minimum_size.x = 600
+	h.add_child(bar)
+	return pc
+
+
+func _pop_divider(parent: Control, col := POP_CYAN) -> void:
+	var d := ColorRect.new()
+	d.color = Color(col, 0.7)
+	d.custom_minimum_size = Vector2(0, 2)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(d)
+
+
+## A pill of the rules panel that steps through its choices: an icon and what is set now.
+func _rule_pill(b: Button, icon: String) -> void:
+	b.icon = UIIcons.tex(icon, 48)
+	b.add_theme_constant_override("icon_max_width", 24)
+	b.add_theme_constant_override("h_separation", 10)
+	b.custom_minimum_size = Vector2(0, 52)
+	b.add_theme_font_size_override("font_size", 18)
+	for st in ["normal", "hover", "pressed", "focus"]:
+		var ps := UITheme.button_box(Color(0.09, 0.125, 0.22, 0.95) if st == "normal" else Color(0.14, 0.19, 0.33, 1.0), Color(0.62, 0.7, 0.86, 0.28) if st == "normal" else POP_GOLD, 10)
+		ps.content_margin_left = 16
+		ps.content_margin_right = 16
+		b.add_theme_stylebox_override(st, ps)
+
+
+# ---- the field panel (0.99.0): what is chosen big on the left, every field on the right, and a
+# button to confirm (a tap in the grid only shows it).
+var _field_pending := "auto"
+var _field_big: TextureRect
+var _field_big_name: Label
+var _field_blurb: Label
+var _field_auto_tag: Control
+
+func _paint_field_pick() -> void:
+	if _field_big == null:
+		return
+	var th := FieldThemes.resolve(_field_pending, _opp)
+	_field_big.texture = arena_picture(str(th["key"]))
+	_field_big_name.text = Loc.t(str(th["name"]))
+	_field_auto_tag.visible = _field_pending == "auto"
+	var blurb := Loc.t(str(th.get("blurb", "")))
+	_field_blurb.text = (Loc.t("Field chosen automatically") + ("  ·  " + blurb if blurb != "" else "")) if _field_pending == "auto" else blurb
+	for k in _arena_tiles:
+		(_arena_tiles[k][0] as Button).set_pressed_no_signal(str(k) == _field_pending)
 
 
 ## The arena picker: a real picture of each place (made by tools/arena_shots), its name under
@@ -2612,13 +3100,20 @@ var _arena_wait := {}      # arena tile key -> the picture it waits for
 
 func _arena_tile(key: String) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(150, 98)
+	b.custom_minimum_size = Vector2(196, 140)
 	b.toggle_mode = true
 	UITheme.clip_safe(b)
-	b.add_theme_stylebox_override("normal", UITheme.button_box(Color(0.05, 0.075, 0.16, 0.9), Color(1, 1, 1, 0.14), 8))
-	b.add_theme_stylebox_override("hover", UITheme.button_box(Color(0.09, 0.13, 0.25, 0.95), Color(UITheme.ACCENT, 0.9), 8))
-	var on := UITheme.button_box(Color(0.09, 0.13, 0.25, 0.95), UITheme.ACCENT, 8)
+	var nb := UITheme.button_box(Color(0.06, 0.085, 0.16, 0.95), Color(0.62, 0.7, 0.86, 0.25), 10)
+	nb.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal", nb)
+	var hb := UITheme.button_box(Color(0.1, 0.14, 0.26, 0.98), Color(1, 1, 1, 0.7), 10)
+	hb.set_border_width_all(2)
+	b.add_theme_stylebox_override("hover", hb)
+	b.add_theme_stylebox_override("focus", hb)
+	var on := UITheme.button_box(Color(0.1, 0.12, 0.2, 0.98), POP_GOLD, 10)
 	on.set_border_width_all(3)
+	on.shadow_color = Color(POP_GOLD, 0.35)
+	on.shadow_size = 8
 	b.add_theme_stylebox_override("pressed", on)
 	b.add_theme_stylebox_override("hover_pressed", on)
 	var pic := TextureRect.new()
@@ -2627,35 +3122,41 @@ func _arena_tile(key: String) -> Button:
 	UITheme.clip_safe(pic)
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(pic)
-	pic.position = Vector2(4, 4)
-	pic.size = Vector2(142, 70)
+	pic.position = Vector2(5, 5)
+	pic.size = Vector2(186, 92)
 	if key == "auto":
-		var tag := UITheme.label("AUTO", 13, Color(0.06, 0.07, 0.12), UITheme.semi_font())
-		var tb := StyleBoxFlat.new()
-		tb.bg_color = UITheme.ACCENT
-		tb.set_corner_radius_all(4)
-		tb.content_margin_left = 7
-		tb.content_margin_right = 7
-		tb.content_margin_top = 1
-		tb.content_margin_bottom = 1
-		tag.add_theme_stylebox_override("normal", tb)
-		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(tag)
-		tag.position = Vector2(8, 8)
-	var l := UITheme.label("", 13, UITheme.TEXT, UITheme.semi_font())
+		# (Auto has no picture of its own in the grid: a dark plate with a gear and AUTO in gold.)
+		var cover := ColorRect.new()
+		cover.color = Color(0.05, 0.07, 0.13, 1.0)
+		cover.position = pic.position
+		cover.size = pic.size
+		cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(cover)
+		var ac := CenterContainer.new()
+		ac.position = pic.position
+		ac.size = pic.size
+		ac.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ac)
+		var ah := HBoxContainer.new()
+		ah.add_theme_constant_override("separation", 10)
+		ac.add_child(ah)
+		ah.add_child(UIIcons.rect("gear", 32.0, POP_GOLD))
+		ah.add_child(Comic.label("AUTO", 32, POP_GOLD, 2))
+	var l := UITheme.label("", 15, UITheme.TEXT, UITheme.semi_font())
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.clip_text = true
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_constant_override("line_spacing", -4)
+	l.max_lines_visible = 2
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(l)
-	l.position = Vector2(4, 76)
-	l.size = Vector2(142, 20)
+	l.position = Vector2(6, 98)
+	l.size = Vector2(184, 38)
 	l.name = "Name"
 	b.pressed.connect(func():
-		_field = key
+		_field_pending = key
 		Sfx.play("card", -10.0)
-		_refresh_setup()
-		_close_pop())
+		_paint_field_pick())
 	_arena_tiles[key] = [b, pic]
 	return b
 
@@ -2670,10 +3171,9 @@ func _paint_arena(key: String) -> void:
 		_arena_wait.erase(key)
 	var b: Button = _arena_tiles[key][0]
 	var nl := b.get_node("Name") as Label
-	nl.text = Loc.t(str(th["name"]))
-	_shrink(nl, 13, 9)      # (0.80.0: "Arena de la Academia de Duelos" was cut off)
+	nl.text = Loc.t("Automatic") if key == "auto" else Loc.t(str(th["name"]))
 	b.tooltip_text = (Loc.t("The opponent's home field") + ":  " if key == "auto" else "") + Loc.t(str(th["name"])) + "\n" + Loc.t(str(th.get("blurb", "")))
-	b.set_pressed_no_signal(key == _field)
+	b.set_pressed_no_signal(key == (_field_pending if (_pop_layer != null and _pop_layer.visible and (_pop_pages["field"] as Control).visible) else _field))
 
 
 func _step_field(dir: int) -> void:
@@ -2747,7 +3247,8 @@ func _refresh_setup() -> void:
 	_quote.text = "\u201c%s\u201d" % said if said != "" else ""
 	_quote.visible = not _tag_on() and versus.is_empty()
 	_paint_chips()
-	_reward.text = Loc.t("Win +%d Duel Points  ·  Lose +40") % (120 + 60 * _difficulty)
+	_reward.text = Loc.t("Win +%d") % (120 + 60 * _difficulty)
+	_reward2.text = Loc.t("Lose +%d") % 40
 	if _medal_line:
 		var held: Array = Collection.medals(_opp)
 		var parts: Array = []

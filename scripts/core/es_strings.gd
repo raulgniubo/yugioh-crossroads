@@ -9939,4 +9939,10 @@ const ES := {
 	"Win this duel": "Ganar este duelo",
 	"Lose this duel": "Perder este duelo",
 	"GOALS": "OBJETIVOS",
+	"Win +%d": "Ganar +%d",
+	"Lose +%d": "Perder +%d",
+	"DUEL RULES": "REGLAS DEL DUELO",
+	"SELECT FIELD": "SELECCIONAR CAMPO",
+	"Confirm field": "Confirmar campo",
+	"Field chosen automatically": "Campo elegido automáticamente",
 }
