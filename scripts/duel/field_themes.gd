@@ -107,9 +107,11 @@ vec3 ground_color(vec2 p, int kind, float t) {
 		// (0.99.0) A real lawn is nearly one green: slow, slight changes of tone, mown in stripes;
 		// the blades themselves come from the detail texture (ground_detail).
 		float n = g_fbm(p * 0.7);
-		vec3 g = mix(vec3(0.15, 0.38, 0.07), vec3(0.29, 0.55, 0.12), n);
+		// (a living lawn: olive more than emerald, drier and yellower in places, darker in others)
+		vec3 g = mix(vec3(0.15, 0.27, 0.075), vec3(0.31, 0.43, 0.13), n);
+		g = mix(g, vec3(0.43, 0.44, 0.17), smoothstep(0.5, 0.78, g_fbm(p * 0.33 + 17.0)) * 0.45);
+		g = mix(g, vec3(0.1, 0.2, 0.07), smoothstep(0.55, 0.8, g_fbm(p * 0.5 + 41.0)) * 0.35);
 		g *= 0.92 + 0.16 * g_noise(p * vec2(38.0, 9.0));
-		g *= 0.93 + 0.07 * smoothstep(0.42, 0.58, fract(p.x * 0.42));
 		vec2 fc = floor(p * 7.0);
 		float fl = step(0.985, g_hash(fc)) * (1.0 - smoothstep(0.12, 0.3, length(fract(p * 7.0) - 0.5)));
 		g = mix(g, mix(vec3(1.0, 0.95, 0.55), vec3(1.0, 0.62, 0.82), g_hash(fc + 3.0)), fl);
@@ -407,11 +409,17 @@ vec3 ground_detail(vec3 c, vec2 p) {
 uniform float g_dapple = 0.0;
 vec3 ground_sun(vec3 c, vec2 p, float t) {
 	if (g_dapple <= 0.0) { return c; }
-	vec2 w = p * 0.14 + vec2(sin(t * 0.31) * 0.03, cos(t * 0.23) * 0.025) + 4.0;
-	float big = g_fbm(w);
-	float leaf = g_fbm(p * 0.9 + vec2(t * 0.05, 0.0));
-	float sun = smoothstep(0.42, 0.56, big * 0.72 + leaf * 0.28);
-	return c * mix(vec3(1.0), mix(vec3(0.36, 0.5, 0.58), vec3(1.36, 1.24, 0.9), sun), g_dapple);
+	// Low sun from the far left: the trees' shade lies long across the grass, in the same
+	// direction everywhere. q runs along the shadows (x) and across them (y).
+	vec2 q = vec2(p.x * 0.819 + p.y * 0.574, -p.x * 0.574 + p.y * 0.819);
+	vec2 sway = vec2(sin(t * 0.31) * 0.05, cos(t * 0.23) * 0.04);
+	float crown = g_fbm(vec2(q.x * 0.075, q.y * 0.24) + sway + 4.0);
+	float leaf = g_fbm(vec2(q.x * 0.5, q.y * 1.1) + sway * 3.0);
+	float sun = smoothstep(0.43, 0.53, crown * 0.74 + leaf * 0.26);
+	// Trunks: narrow bands of shade, a little uneven, every few metres.
+	float tr = abs(fract(q.y * 0.115 + 0.06 * g_noise(vec2(q.x * 0.12, 3.0)) + 0.3) - 0.5);
+	sun *= smoothstep(0.018, 0.045, tr);
+	return c * mix(vec3(1.0), mix(vec3(0.34, 0.45, 0.6), vec3(1.42, 1.26, 0.86), sun), g_dapple);
 }
 """
 
@@ -425,7 +433,44 @@ const DETAIL := {
 	10: ["wood", 0.8, 0.4, 0.0], 16: ["wood", 0.85, 0.4, 1.0],
 }
 ## Grounds under trees: how much of the sun-through-leaves light they take.
-const DAPPLE := {1: 0.9, 13: 0.75, 17: 1.0}
+const DAPPLE := {1: 0.92, 13: 0.8, 17: 1.0}
+
+## The same sun-through-leaves light for things standing on such a ground (grass tufts): a small
+## copy of the noise above with the same numbers, so their light and shade line up with the ground's.
+const SUN_GLSL := """
+float t_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+vec2 t_grad(vec2 i) { float a = t_hash(i) * 6.2831853; return vec2(cos(a), sin(a)); }
+float t_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float a = dot(t_grad(i), f);
+	float b = dot(t_grad(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+	float c = dot(t_grad(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+	float d = dot(t_grad(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+	return clamp(0.5 + 0.95 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y), 0.0, 1.0);
+}
+float t_fbm(vec2 p) {
+	float a = 0.5;
+	float s = 0.0;
+	for (int i = 0; i < 4; i++) { s += a * t_noise(p); p = mat2(vec2(1.62, 1.22), vec2(-1.22, 1.62)) * p + vec2(13.7, 7.1); a *= 0.5; }
+	return s;
+}
+vec3 t_sun(vec3 c, vec2 p, float t, float k) {
+	vec2 q = vec2(p.x * 0.819 + p.y * 0.574, -p.x * 0.574 + p.y * 0.819);
+	vec2 sway = vec2(sin(t * 0.31) * 0.05, cos(t * 0.23) * 0.04);
+	float crown = t_fbm(vec2(q.x * 0.075, q.y * 0.24) + sway + 4.0);
+	float leaf = t_fbm(vec2(q.x * 0.5, q.y * 1.1) + sway * 3.0);
+	float sun = smoothstep(0.43, 0.53, crown * 0.74 + leaf * 0.26);
+	float tr = abs(fract(q.y * 0.115 + 0.06 * t_noise(vec2(q.x * 0.12, 3.0)) + 0.3) - 0.5);
+	sun *= smoothstep(0.018, 0.045, tr);
+	return c * mix(vec3(1.0), mix(vec3(0.34, 0.45, 0.6), vec3(1.42, 1.26, 0.86), sun), k);
+}
+"""
 static var _det_tex := {}
 
 

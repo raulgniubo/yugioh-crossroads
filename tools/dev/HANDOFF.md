@@ -3084,3 +3084,27 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - (final for this round) Raul picked the open design: the duelists stand in the open (a faint glow of the
   team color behind them, picture soft on its sides and top), over a pointed Life Points plate with a gold rim
   (`_plate`, drawn over the foot of the picture by `_draw_plate`); name plates straddle the plate's top edge.
+
+## 0.99.0, seventh round (Raul's designs)
+
+- **UIShell** (`scripts/ui/ui_shell.gd`): the frame, headings, notes and buttons of the new panels.
+  New panels and dialogs should start from `UIShell.make()` / `frame_box()`.
+- **UIIcons**: line icons from SVG strings; add an icon there, never as a font glyph.
+- **Home screen**: backdrop is a painting (`assets/ui/home_bg*.jpg`: 4K on PC at High+, 1080p on
+  phones and lower presets, the thumb on light machines). `HomeLineup` shows four standing
+  duelists (the same pictures as Free Duel: `Avatars.full_body`, kept per screen with
+  `full_keep(keys, tag)`; held still on phones with `full_still`). `--open=oldmenu` shows the old one.
+- **Free Duel panels** (field / rules / difficulty / Deck) live in `character_select.gd`
+  (`_seg_bar`, `_rule_row`, `_deck_panel`, `_deck_card`). The field is chosen in the grid and
+  applied with Confirm.
+- **Duel HUD**: `_menu_card` draws both the card's menu and the phase menu; a long press on the
+  table opens the phase menu (`_tick_hold`). Lasting-effect chips sit beside the LP plates.
+- **Fields**: `FieldThemes.GROUND_GLSL` now ends with `ground_detail` (textures in `assets/ground`,
+  baked by `tools/dev/bake_grounds.py`; table `DETAIL`) and `ground_sun` (table `DAPPLE`).
+  `FieldThemes.with_shadows()` turns a ground shader from unshaded to shadow-receiving when the
+  level has shadows. The frame, center line, emblem and zone plates are in `DuelBoard._build_mat`
+  and `_zone`; `DuelBoard.trim(p)` is their colour (gold in "day" themes). `_stone_rim` is off
+  (`--old-rim` brings it back). Cloud sky: `DuelBoard.SKY_GLSL` (PC only; `--plain-sky`).
+  After changing a field's look run `tools/arena_shots.tscn` to redo `assets/arenas/*.jpg`.
+- `tools/inspect_shots.tscn`: pictures of the card panel for every card kind, the card menu, the
+  phase menu, the Graveyard viewer and the pause card (fast: no duel is played).

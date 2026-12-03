@@ -275,6 +275,7 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 void fragment() {
 	vec2 p = (UV - 0.5) * size + shift;
 	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
+	col *= 1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15)));
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * haze_amount);
 }
@@ -1793,6 +1794,78 @@ func _grove(rng: RandomNumberGenerator) -> void:
 			_blob(fp + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.09, 0.05, 0.09), petals[i % 3]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+## (0.99.0) Real tufts of grass standing round the field and at its edges (never on it: the cards
+## lie there), swaying a little, lit and shaded by the same sun-through-leaves as the ground under
+## them. One mesh drawn many times: 3000 on a computer at High, half below, 700 on a phone, none on
+## the lightest machines.
+func _tufts(rng: RandomNumberGenerator, dapple: float, base := Color(0.1, 0.2, 0.06), tip := Color(0.4, 0.52, 0.17)) -> void:
+	if Settings.device_lite():
+		return
+	var n := 700 if Device.mobile() else (3000 if int(Settings.gfx.get("detail", 2)) >= 2 else 1500)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for b in 8:
+		var a := rng.randf() * TAU
+		var lean := Vector3(sin(a), 0, cos(a)) * rng.randf_range(0.04, 0.17)
+		var foot := Vector3(rng.randf_range(-0.07, 0.07), 0, rng.randf_range(-0.07, 0.07))
+		var side := Vector3(cos(a), 0, -sin(a)) * 0.02
+		var h := rng.randf_range(0.14, 0.33)
+		st.set_uv(Vector2(0, 0))
+		st.add_vertex(foot - side)
+		st.set_uv(Vector2(0, 0))
+		st.add_vertex(foot + side)
+		st.set_uv(Vector2(0, 1))
+		st.add_vertex(foot + lean + Vector3(0, h, 0))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = st.commit()
+	mm.instance_count = n
+	var i := 0
+	while i < n:
+		# (thickest close round the field, thinning with distance)
+		var d := 1.0 + pow(rng.randf(), 1.6) * 11.0
+		var x := rng.randf_range(-1.0, 1.0) * (6.0 + d)
+		var z := rng.randf_range(-1.0, 1.0) * (3.85 + d)
+		if absf(x) < 6.02 and absf(z) < 3.88:
+			continue
+		var sc := rng.randf_range(0.8, 1.7)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.3), sc)), Vector3(x, 0.0, z)))
+		i += 1
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec3 base_c : source_color = vec3(0.1, 0.2, 0.06);
+uniform vec3 tip_c : source_color = vec3(0.4, 0.52, 0.17);
+uniform float dapple = 0.9;
+varying vec3 tint;
+""" + FieldThemes.SUN_GLSL + """
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = UV.y;
+	VERTEX.x += sin(TIME * 1.7 + w.x * 0.9 + w.z * 0.7) * 0.04 * h;
+	VERTEX.z += cos(TIME * 1.3 + w.x * 0.6) * 0.025 * h;
+	vec3 c = mix(base_c, tip_c * (0.85 + 0.3 * t_hash(floor(w.xz * 3.0))), h);
+	c *= 1.0 - 0.3 * smoothstep(5.0, 15.0, length(w.xz * vec2(0.72, 1.15)));
+	tint = t_sun(c, w.xz, TIME, dapple);
+}
+void fragment() {
+	ALBEDO = tint;
+}
+"""
+	var gm := ShaderMaterial.new()
+	gm.shader = sh
+	gm.set_shader_parameter("base_c", base)
+	gm.set_shader_parameter("tip_c", tip)
+	gm.set_shader_parameter("dapple", dapple)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = gm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.set_meta("keep", true)
+	add_child(mmi)
+
+
 func _blob(pos: Vector3, size: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -1840,6 +1913,7 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 void fragment() {
 	vec2 p = (UV - 0.5) * 260.0;
 	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
+	col *= 1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15)));
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * 0.85);
 }
@@ -1871,6 +1945,7 @@ void fragment() {
 			# the red dorm on the left and the yellow one on the right, the three dorm colors on
 			# flag poles, cherry trees, the volcano, and the sea all the way round.
 			_stone_rim(Color(0.8, 0.78, 0.72))
+			_tufts(rng, 0.92)
 			var main := prop("academy_main", Vector3(0, -0.05, -50.0), 0.0, 52.0)
 			if main == null:
 				box(Vector3(40, 14, 16), Vector3(0, 7, -46), mat(Color(0.9, 0.9, 0.92), 0.7), false)
@@ -1931,6 +2006,7 @@ void fragment() {
 		"meadow":
 			_stone_rim(Color(0.62, 0.6, 0.55))
 			_grove(rng)
+			_tufts(rng, 0.92)
 			for i in spots.size():
 				var p: Vector3 = spots[i]
 				if i % 3 == 0:

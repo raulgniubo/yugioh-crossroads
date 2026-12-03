@@ -149,7 +149,8 @@ func _build_environment() -> void:
 		sm.set_shader_parameter("ground_horizon_color", theme["sky_horizon"])
 		sm.set_shader_parameter("ground_color", Color(theme["base"]).darkened(0.5))
 		sm.set_shader_parameter("day", 1.0 if theme.get("day", false) else 0.0)
-		sm.set_shader_parameter("sun_dir", Basis.from_euler(Vector3(deg_to_rad(-62.0), deg_to_rad(-18.0), 0)) * Vector3(0, 0, 1))
+		var sun_e := Vector3(deg_to_rad(-44.0), deg_to_rad(-38.0), 0) if theme.get("day", false) else Vector3(deg_to_rad(-62.0), deg_to_rad(-18.0), 0)
+		sm.set_shader_parameter("sun_dir", Basis.from_euler(sun_e) * Vector3(0, 0, 1))
 		sm.set_shader_parameter("seed", float(hash(str(theme.get("name", ""))) % 97))
 		sky.sky_material = sm
 		sky.radiance_size = Sky.RADIANCE_SIZE_128
@@ -197,6 +198,12 @@ func _build_environment() -> void:
 	key.light_color = Color("fff1d6") if theme.get("day", false) else Color("e6f3ff")
 	key.light_energy = 1.25 if theme.get("day", false) else 0.75
 	key.rotation_degrees = Vector3(-62, -18, 0)
+	if theme.get("day", false) and not turbo:
+		# (0.99.0) Out in the open the sun stands lower, off to the far left: shadows are long,
+		# the light is warmer, and what it does not reach is cooler.
+		key.rotation_degrees = Vector3(-44, -38, 0)
+		key.light_color = Color("ffe6bf")
+		key.light_energy = 1.4
 	# (0.97.5) A phone level without shadows draws none here either: this light cast them on every
 	# level, for the table and again for each live portrait (430,000 of a phone duel's 620,000
 	# triangles were shadows the level had turned off). Computers keep them as they were.
@@ -244,7 +251,7 @@ func _build_environment() -> void:
 ## side's own colour, lightened, in the lit arenas of the night.
 func trim(p: int) -> Color:
 	if theme.get("day", false):
-		return Color("ffe9b0")
+		return Color("fff1cf")
 	return Color(theme["accent"] if p == 0 else theme["accent2"]).lightened(0.35)
 
 
@@ -331,7 +338,7 @@ void fragment() {
 	float wild = step(0.5, float(surface));
 	if (surface > 0) {
 		// Open-air fields: the ground is the mat, the markings are painted on it.
-		col = ground_sun(ground_detail(ground_lit(p, surface, TIME), p), p, TIME) * (0.9 + 0.04 * vig);      // (level with the land around it: the field is part of the ground)
+		col = ground_sun(ground_detail(ground_lit(p, surface, TIME), p), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));      // (level with the land around it; darker toward the edges of the picture)
 	}
 	float dark_p = dark_paint;
 	if (field_surface > 0 && field_r > 0.01) {
@@ -376,7 +383,7 @@ void fragment() {
 		vec3 fcol = mix(ta, tf, step(0.0, -p.y));
 		vec2 c = vec2(5.75, 3.6);
 		vec2 k = abs(p) - c;
-		float fr = line_aa(abs(max(k.x, k.y)), 0.009) * step(max(k.x, k.y), 0.02);
+		float fr = line_aa(abs(max(k.x, k.y)), 0.006) * step(max(k.x, k.y), 0.02);
 		float inner = line_aa(abs(max(k.x + 0.11, k.y + 0.11)), 0.004) * step(0.7, max(-k.x, -k.y)) * 0.6;
 		float deco = f_fill(sd_dia(k, vec2(0.14)), 0.2);
 		deco = max(deco, f_fill(sd_dia(k - vec2(-0.36, 0.0), vec2(0.2, 0.05)), 0.25));
@@ -386,26 +393,28 @@ void fragment() {
 		deco = max(deco, (1.0 - smoothstep(0.1, 0.24, abs(sd_dia(k + 0.27, vec2(0.11))))) * 0.9);
 		float fa = max(max(fr, inner), deco);
 		float halo = (1.0 - smoothstep(0.0, 0.16, abs(max(k.x, k.y)))) * step(max(k.x, k.y), 0.16);
-		col = mix(col, fcol, fa * 0.92 * wild);
-		col += fcol * halo * 0.07 * wild * (1.0 - dark_p);
+		col = mix(col, fcol, fa * 0.9 * wild);
+		col += fcol * halo * 0.1 * wild * (1.0 - dark_p);
 		float lx = abs(p.x);
-		float taper = mix(0.02, 0.004, smoothstep(0.9, 5.4, lx));
-		float cl = line_aa(abs(p.y), taper) * step(1.0, lx) * (1.0 - smoothstep(5.1, 5.55, lx));
+		float taper = mix(0.013, 0.003, smoothstep(0.7, 5.4, lx));
+		float cl = line_aa(abs(p.y), taper) * step(0.62, lx) * (1.0 - smoothstep(5.1, 5.55, lx));
 		cl = max(cl, f_fill(sd_dia(vec2(lx - 4.35, p.y), vec2(0.12, 0.08)), 0.3));
 		vec3 lc = mix(ta, tb, step(0.0, p.x));
 		col = mix(col, lc, cl * 0.9 * wild);
 		col += lc * (1.0 - smoothstep(0.0, 0.1, abs(p.y))) * step(1.0, lx) * (1.0 - smoothstep(4.6, 5.5, lx)) * 0.06 * wild * (1.0 - dark_p);
-		float em = 1.0 - smoothstep(0.1, 0.24, abs(sd_dia(p, vec2(0.2, 0.25))));
-		for (int i = 0; i < 3; i++) {
-			float fi = float(i);
-			float ln = 0.74 - 0.17 * fi;
-			float t = (lx - 0.24) / ln;
-			float yc = 0.085 * fi - 0.05 - 0.28 * t * t;
-			float th = 0.038 * (1.0 - t);
-			em = max(em, (1.0 - smoothstep(0.0, 0.014, abs(p.y - yc) - th)) * step(0.0, t) * step(t, 1.0));
-		}
+		// The emblem: a four-point star where the two lines cross (the crossroads), set in a
+		// fine ring with a small mark at each of the four ways; its heart is half yours, half theirs.
+		float rr = length(p);
+		float star = 1.0 - smoothstep(0.0, 0.05, pow(abs(p.x) / 0.5, 0.6) + pow(abs(p.y) / 0.5, 0.6) - 1.0);
+		float ring = line_aa(abs(rr - 0.4), 0.008);
+		vec2 ap = abs(p);
+		float marks = max(f_fill(sd_dia(ap - vec2(0.4, 0.0), vec2(0.05, 0.035)), 0.4), f_fill(sd_dia(ap - vec2(0.0, 0.4), vec2(0.035, 0.05)), 0.4));
+		vec2 dg = abs(vec2(p.x + p.y, p.x - p.y)) * 0.7071;
+		float rays = line_aa(min(dg.x, dg.y), 0.006) * step(0.12, rr) * step(rr, 0.3);
+		float em = max(max(star, ring), max(marks, rays * 0.8));
 		col = mix(col, ta, em * 0.95 * wild);
-		col = mix(col, tb, f_fill(sd_dia(p, vec2(0.085, 0.11)), 0.3) * wild);
+		col = mix(col, mix(ta, tb, smoothstep(-0.012, 0.012, p.x)) * 1.08, (1.0 - smoothstep(0.0, 0.03, pow(abs(p.x) / 0.19, 0.6) + pow(abs(p.y) / 0.19, 0.6) - 1.0)) * wild);
+		col = mix(col, vec3(1.0), (1.0 - smoothstep(0.0, 0.03, rr - 0.035)) * 0.85 * wild * (1.0 - dark_p));
 	}
 	ALBEDO = col;
 }
