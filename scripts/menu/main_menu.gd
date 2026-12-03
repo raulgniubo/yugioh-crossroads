@@ -1670,7 +1670,7 @@ const HOME_X := 44.0
 const HOME_W := 456.0
 const ROW_H := 84.0
 const LIST_TOP := 160.0
-const CARD_X := 540.0         # where the Continue card starts (it runs to the right edge)
+const CARD_X := 610.0         # where the Continue card starts (it runs to the right edge; its lean takes ~60 px at the bottom, so this leaves a clear gap from the list)
 var _rows: Array = []
 
 
