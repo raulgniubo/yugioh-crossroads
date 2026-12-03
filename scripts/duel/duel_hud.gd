@@ -224,6 +224,14 @@ func set_duo(on: bool) -> void:
 		_spirit_pic.offset_right += (_plates[0] as DuelistPanel).wide - was
 
 
+func is_duo() -> bool:
+	return (_plates[0] as DuelistPanel).duo
+
+
+func is_live(p: int) -> bool:
+	return _panels[p] != null and (_panels[p] as DuelistPanel).live
+
+
 func live_pan(p: int) -> float:
 	return (_plates[p] as DuelistPanel).live_pan()
 

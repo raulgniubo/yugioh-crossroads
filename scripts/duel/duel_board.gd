@@ -4523,6 +4523,30 @@ func mate_act(p: int, motion: String) -> void:
 		m._hold = minf(m._hold, 2.6)
 
 
+## (0.99.0) The partner's own face-off pose in the opening (the same pose they would strike in play).
+func mate_gesture(p: int, kind: String) -> void:
+	if not has_mate(p):
+		return
+	var fig: RoamFigure = _mates[p]
+	if kind == "intro":
+		var sig: Array = SIGNATURE.get(str(_mkey.get(p, "")), [])
+		var fo := str(sig[0]) if not sig.is_empty() else str(STYLE_FACEOFF.get(str(style_of(str(_mkey.get(p, "")))), "challenge"))
+		if fo != "challenge" and fig.act(fo, 0.2, 1.0):
+			fig._hold = minf(fig._hold, 3.2)
+			return
+	if not fig.gesture("challenge" if kind == "intro" else "chat", 0.2):
+		fig.do_nod()
+
+
+## (0.99.0) The live corner picture drawn at a new size (a Tag Duel's wider corner).
+func resize_live(p: int, px: Vector2i) -> Texture2D:
+	if not _pview.has(p):
+		return null
+	var vp := _pview[p] as SubViewport
+	vp.size = px
+	return vp.get_texture()
+
+
 func mate_mouth(p: int, secs: float) -> void:
 	if has_mate(p):
 		(_mates[p] as RoamFigure).mouth_for(secs)
@@ -5068,6 +5092,10 @@ func intro_hold() -> void:
 		_cam_tween.kill()
 	cam_pos = Vector3(2.2, 1.2, -DUELIST_Z + 4.6)
 	cam_target = Vector3(0.0, 1.55, -DUELIST_Z)
+	if has_mate(1):
+		# (a Tag Duel: the pair nearly head on, so the partner is not hidden behind the one in play)
+		cam_pos = Vector3(-1.0, 1.3, -DUELIST_Z + 5.4)
+		cam_target = Vector3(-0.3, 1.45, -DUELIST_Z - 0.2)
 	cam_weight = 1.0
 
 
@@ -5079,7 +5107,7 @@ func intro_duelists() -> void:
 	var oz := -DUELIST_Z
 	intro_hold()
 	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "cam_pos", Vector3(1.2, 1.5, oz + 3.3), 1.5)
+	tw.tween_property(self, "cam_pos", Vector3(-0.55, 1.45, oz + 4.1) if has_mate(1) else Vector3(1.2, 1.5, oz + 3.3), 1.5)
 	_cam_tween = tw
 	await get_tree().create_timer(1.5).timeout
 	tw.kill()

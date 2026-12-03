@@ -793,6 +793,8 @@ func _debug_args() -> void:
 						n._start_duel()
 					elif what.begins_with("freeduel-tab"):
 						n._step_era(int(what.substr(12)))
+					elif what == "freeduel-tag":      # dev: the Tag Duel switched on (pictures of the partner tiles)
+						n._tag_head.pressed.emit()
 					elif what == "freeduel-random":
 						n._random_opponent()
 					elif what.begins_with("freeduel-opp"):

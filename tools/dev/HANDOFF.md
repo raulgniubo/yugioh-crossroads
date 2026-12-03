@@ -3046,3 +3046,17 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
 - Checked in pictures on the computer layout and the phone layout (lowest level). Full CI passed after this change
   (tests 0 failures, replays 3/3 and 3/3 with --tag), and one two-copy Tag room duel (vs).
 - Known and left as is: in the table's own view the partner stands behind and to the side of the duelist (seen in close-ups).
+
+### 0.99.0, fifth round (Dec 2, 23:30)
+- Bug found from Raul's photos: with the real opening (coin / rock-paper-scissors) the corners went live BEFORE
+  `_tag` was set, so they never widened for two: the still partner picture showed (a "ghost" over the LP) and the
+  partner overlapped the name. Fix: the opening sets `_tag` from cfg["tag"] first; `_tag_seats` also widens late
+  corners and redraws them (`board.resize_live`). My earlier pictures used --human-test, which skips the opening:
+  use `/tmp/oshot.sh <prefix> <secs> ... [--opening-auto] [--shown-coin]` with `--open-shots=` (dev snaps in duel_scene).
+- The opening of a Tag Duel shows all four: each team's pair framed nearly head on, the partner's own plate, line,
+  voice and pose (`_mate_intro`, `board.mate_gesture`). The fly-in intro frames the pair too.
+- Tag corners: no Deck / hand / GY numbers (Raul's call); the partner caption is tag + name at the strip's foot.
+- Setup screen: partner tiles clipped to their rounded shape; small card lines shrink to fit (`_fit_line`).
+- Online and nearby duels: the host's coin is played out on both screens (`OpeningGame.shown_first`, heads = host);
+  in a Match the loser of the last duel still chooses. Checked headless with both copies off autoplay (room5b) and
+  offline with `--shown-coin`. Two drawn copies at once run out of memory here.

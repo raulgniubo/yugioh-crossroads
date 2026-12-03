@@ -230,6 +230,9 @@ func _remember() -> void:
 # ------------------------------------------------------------------ the games
 
 func _run() -> void:
+	if shown_first >= 0:
+		await _shown_coin()
+		return
 	if _mode == "":
 		_switch.visible = false
 		_line.text = Loc.t("Pick how to settle it.")
@@ -276,6 +279,18 @@ func _coin() -> int:
 	_speak(1, Loc.t("Tails.") if pick == 0 else Loc.t("Heads."))
 	_line.text = ""
 	var side := randi() % 2          # 0 heads, 1 tails
+	await _toss(side)
+	var won := side == pick
+	_burst(_stage.size / 2.0 + Vector2(0, 90), UITheme.GOLD if won else opp_color, 34)
+	_title.text = Loc.t("HEADS!") if side == 0 else Loc.t("TAILS!")
+	_line.text = Loc.t("You called it.") if won else Loc.t("%s called it.") % opp_name
+	Sfx.play("sparkle" if won else "phase", -4.0)
+	await get_tree().create_timer(0.9).timeout
+	return 0 if won else 1
+
+
+## The coin goes up and comes down on `side` (0 heads, 1 tails).
+func _toss(side: int) -> void:
 	# Up it goes: a high arc, a dozen turns, landing on the side that was drawn.
 	Sfx.play("whoosh", -3.0, 1.4)
 	var turns := 7.0 + float(randi() % 3)
@@ -306,13 +321,38 @@ func _coin() -> int:
 		b.tween_property(self, "_coin_y", 0.0, 0.09).set_ease(Tween.EASE_IN)
 		await b.finished
 		Sfx.play("blip", -12.0, 0.8)
-	var won := side == pick
-	_burst(_stage.size / 2.0 + Vector2(0, 90), UITheme.GOLD if won else opp_color, 34)
+
+
+## (0.99.0) Online and nearby duels: the toss is made once, on the screen that runs the duel, and
+## played out the same on both. Heads is the host's side of the coin, tails the guest's.
+var shown_first := -1          # set: 1 you start, 0 they do (the toss already made)
+var heads_mine := true         # this screen is the host's
+
+func _shown_coin() -> void:
+	_switch.visible = false
+	_hands_show = false
+	_coin_show = true
+	_coin_y = 0.0
+	_coin_spin = 0.6
+	_clear_buttons()
+	var heads_name := me_name if heads_mine else opp_name
+	var tails_name := opp_name if heads_mine else me_name
+	_title.text = Loc.t("COIN TOSS")
+	_line.text = Loc.t("Heads: %s  ·  Tails: %s") % [heads_name, tails_name]
+	_speak(0 if heads_mine else 1, Loc.t("Heads!"))
+	_speak(1 if heads_mine else 0, Loc.t("Tails!"))
+	await get_tree().create_timer(1.3).timeout
+	var you_first := shown_first == 1
+	var side := 0 if you_first == heads_mine else 1
+	await _toss(side)
+	_burst(_stage.size / 2.0 + Vector2(0, 90), me_color if you_first else opp_color, 34)
 	_title.text = Loc.t("HEADS!") if side == 0 else Loc.t("TAILS!")
-	_line.text = Loc.t("You called it.") if won else Loc.t("%s called it.") % opp_name
-	Sfx.play("sparkle" if won else "phase", -4.0)
-	await get_tree().create_timer(0.9).timeout
-	return 0 if won else 1
+	_line.text = Loc.t("You go first") if you_first else Loc.t("%s goes first") % opp_name
+	Sfx.play("sparkle" if you_first else "phase", -4.0)
+	if board:
+		board.duelist_gesture(0 if you_first else 1, "big_hit")
+	await get_tree().create_timer(1.4).timeout
+	await _leave(you_first)
 
 
 ## Returns 0 / 1 like _coin, or -2 to switch games. Ties are thrown again.

@@ -150,13 +150,26 @@ func _build_tag_tiles() -> void:
 		b.visible = false
 		b.tooltip_text = "Choose your partner" if side == "mate" else "Choose their second duelist"
 		host.add_child(b)
+		# (0.99.0) The picture and the name band are cut to the tile's rounded shape, inside its rim
+		# (a plain clip left their square corners poking out past the rounded border).
+		var mask := Panel.new()
+		var msb := StyleBoxFlat.new()
+		msb.bg_color = Color.WHITE
+		msb.set_corner_radius_all(9)
+		msb.anti_aliasing = true
+		mask.add_theme_stylebox_override("panel", msb)
+		mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		mask.position = Vector2(4, 4)
+		mask.size = b.size - Vector2(8, 8)
+		mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(mask)
 		var pic := TextureRect.new()
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		pic.position = Vector2(-8, 22)
+		pic.position = Vector2(-12, 18)
 		pic.size = Vector2(150, 188)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(pic)
+		mask.add_child(pic)
 		var head := UITheme.label(Loc.t("PARTNER") if side == "mate" else Loc.t("2ND RIVAL"), 13, Color.WHITE, UITheme.semi_font())
 		head.position = Vector2(0, 3)
 		head.size = Vector2(134, 18)
@@ -165,10 +178,10 @@ func _build_tag_tiles() -> void:
 		b.add_child(head)
 		var shade := ColorRect.new()
 		shade.color = Color(0, 0, 0, 0.62)
-		shade.position = Vector2(0, 148)
-		shade.size = Vector2(134, 28)
+		shade.position = Vector2(-4, 144)
+		shade.size = Vector2(134, 32)
 		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(shade)
+		mask.add_child(shade)
 		var nm := UITheme.label("", 17, Color.WHITE, UITheme.title_font())
 		nm.position = Vector2(4, 151)
 		nm.size = Vector2(126, 22)
@@ -223,6 +236,7 @@ func _refresh_tag() -> void:
 		elif _net_tag_mode == "coop":
 			foot = Loc.t("You two against two CPUs")
 		(_tag_head.get_meta("foot") as Label).text = foot
+		_fit_line(_tag_head.get_meta("foot") as Label)
 var _picking := "opp"
 var _era := ""
 var _difficulty := 1
@@ -998,10 +1012,24 @@ func _extra_button(at: Vector2, sz: Vector2, col: Color, head: String, mid: Stri
 		l.position = Vector2(14, float(r[4]))
 		l.size = Vector2(sz.x - 24.0, 24)
 		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.set_meta("full_size", int(r[1]))
 		b.add_child(l)
+		_fit_line(l)
 	_root.add_child(b)
 	return b
+
+
+## (0.99.0) A line on a small card shrinks its letters to fit its width (longer in Spanish) rather than
+## being cut off; past the smallest size it ends in "...".
+func _fit_line(l: Label) -> void:
+	var full := int(l.get_meta("full_size", l.get_theme_font_size("font_size")))
+	var font := l.get_theme_font("font")
+	var size := full
+	while size > 10 and font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > l.size.x - 2.0:
+		size -= 1
+	l.add_theme_font_size_override("font_size", size)
 
 
 func _build_tabs() -> void:

@@ -298,6 +298,18 @@ func _start() -> void:
 			# across the bottom, the two of them squared up, VS, and the game for the first turn
 			# right there between them.
 			board.add_duelists(_me_key, _opp_key)
+			# (0.99.0) A Tag Duel opens with all four on the field: each team's two side by side.
+			var tg0: Dictionary = cfg.get("tag", {})
+			var duo_open := not tg0.is_empty() and not bool(cfg.get("turbo", false))
+			var mate_keys := ["", ""]
+			var mate_names := ["", ""]
+			if duo_open:
+				mate_keys = [str(tg0.get("mate", "joey")), str(tg0.get("opp2", "bakura"))]
+				mate_names = [str(tg0.get("mate_name", Portraits.info(mate_keys[0]).get("name", mate_keys[0]))),
+					str(tg0.get("opp2_name", Characters.get_char(mate_keys[1]).get("name", mate_keys[1])))]
+				_tag = {"keys": [[_me_key, mate_keys[0]], [_opp_key, mate_keys[1]]], "names": [[me_name, mate_names[0]], [opp_name, mate_names[1]]]}
+				board.add_mates(mate_keys[0], mate_keys[1])
+				Avatars.read_ahead(mate_keys)
 			_go_live()
 			hud.set_chrome(false)
 			var dz := DuelBoard.DUELIST_Z
@@ -306,8 +318,14 @@ func _start() -> void:
 			var opp_sub: String = Loc.t("%s Deck") % CardData.deck_name(opp_deck)
 			if str(opp.get("title", "")) != "":
 				opp_sub = "%s  ·  %s" % [Loc.t(str(opp["title"])), opp_sub]
-			board.cam_cut(Vector3(2.4, 1.25, -dz + 4.8), Vector3(0.0, 1.5, -dz))
-			board.cam_drift(Vector3(1.3, 1.5, -dz + 3.4), 2.6)
+			if duo_open:
+				# (the pair, nearly head on: the one who starts a step ahead, their partner beside them)
+				opp_sub = Loc.t("Tag team with %s") % mate_names[1]
+				board.cam_cut(Vector3(-1.0, 1.35, -dz + 5.4), Vector3(-0.3, 1.4, -dz - 0.2))
+				board.cam_drift(Vector3(-0.55, 1.45, -dz + 4.1), 5.4)
+			else:
+				board.cam_cut(Vector3(2.4, 1.25, -dz + 4.8), Vector3(0.0, 1.5, -dz))
+				board.cam_drift(Vector3(1.3, 1.5, -dz + 3.4), 2.6)
 			# The face-off: the music steps back while the two of them have their say.
 			Voices.focus(true)
 			await get_tree().create_timer(0.3).timeout
@@ -315,17 +333,27 @@ func _start() -> void:
 			var opp_line := _opp_intro()
 			var opp_len := maxf(2.5, Voices.length(_opp_key, Characters.last_en, false) + 0.5)
 			hud.name_plate(1, opp_name, opp_sub, opp_col, opp_len - 0.6, opp_line)
+			_dev_snap("lead1", 1.0)
 			Voices.say_kind(_opp_key, "intro", Characters.last_en, false)
 			board.duelist_gesture(1, "intro")
 			await get_tree().create_timer(opp_len).timeout
-			board.cam_cut(Vector3(-2.4, 1.25, dz - 4.8), Vector3(0.0, 1.5, dz))
-			board.cam_drift(Vector3(-1.3, 1.5, dz - 3.4), 2.2)
+			if duo_open:
+				await _mate_intro(1, mate_keys[1], mate_names[1], opp_name, Color(Characters.get_char(mate_keys[1]).get("color", opp_col)))
+				board.cam_cut(Vector3(-1.3, 1.35, dz - 5.4), Vector3(-0.25, 1.4, dz + 0.2))
+				board.cam_drift(Vector3(-0.8, 1.45, dz - 4.1), 5.4)
+			else:
+				board.cam_cut(Vector3(-2.4, 1.25, dz - 4.8), Vector3(0.0, 1.5, dz))
+				board.cam_drift(Vector3(-1.3, 1.5, dz - 3.4), 2.2)
 			var my_line := Loc.t(Characters.line(_me_key, "intro"))
 			var my_len := maxf(2.0, Voices.length(_me_key, Characters.last_en, true) + 0.5)
-			hud.name_plate(0, me_name, Loc.t("%s Deck") % CardData.deck_name(my_deck), me_col, my_len - 0.5, my_line)
+			var my_sub := (Loc.t("Tag team with %s") % mate_names[0]) if duo_open else (Loc.t("%s Deck") % CardData.deck_name(my_deck))
+			hud.name_plate(0, me_name, my_sub, me_col, my_len - 0.5, my_line)
+			_dev_snap("lead0", 1.0)
 			Voices.say_kind(_me_key, "intro", Characters.last_en, true)
 			board.duelist_gesture(0, "intro")
 			await get_tree().create_timer(my_len).timeout
+			if duo_open:
+				await _mate_intro(0, mate_keys[0], mate_names[0], me_name, Color(Portraits.info(mate_keys[0]).get("color", me_col)))
 			# Over your shoulder, the whole field between you and them.
 			board.cam_cut(Vector3(3.0, 2.5, dz + 3.9), Vector3(-2.4, 1.2, -dz))
 			board.cam_drift(Vector3(2.6, 2.7, dz + 3.5), 8.0)
@@ -344,11 +372,16 @@ func _start() -> void:
 				og.opp_name = str(opp.get("short", opp_name)) if str(opp.get("short", "")) != "" else opp_name
 				og.me_color = me_info.get("color", Profile.color())
 				og.opp_color = Color(opp.get("color", Color("ff5a6e")))
+				if "--shown-coin" in OS.get_cmdline_user_args():      # dev: the online toss, played out offline
+					og.shown_first = 0
 				hud.add_child(og)
+				_dev_snap("game", 2.0)
+				_dev_snap("game2", 5.2)
 				first = ME if await og.finished else AI
 			_opened = true
 			board.cam_release(1.1)
 			hud.set_chrome(true)
+			_dev_snap("corners", 9.0)
 	if _autoplay and cfg.has("first_turn"):
 		first = int(cfg["first_turn"])
 	if cfg.has("first") and int(cfg["first"]) in [0, 1] and _puzzle.is_empty() and ms.is_empty():
@@ -503,6 +536,14 @@ func _start() -> void:
 		hud.name_plate(1, opp_name, (Loc.t("Tag team with %s") % str(_tag["names"][AI][1])) if not _tag.is_empty() else (Loc.t("%s Deck") % CardData.deck_name(opp_deck)), Color(opp.get("color", UITheme.DANGER)), 1.4)
 		board.duelist_gesture(1, "intro")
 		_talk(AI, "intro", 1.0, 0.0)
+		if not _tag.is_empty() and board.has_mate(AI):
+			# (their partner steps up too, with their own plate)
+			var t2: Array = _tag["names"][AI]
+			var k2 := str(_tag["keys"][AI][1])
+			get_tree().create_timer(1.5).timeout.connect(func():
+				if is_inside_tree():
+					hud.name_plate(1, str(t2[1]), Loc.t("Tag team with %s") % str(t2[0]), Color(Characters.get_char(k2).get("color", UITheme.DANGER)), 1.3)
+					board.mate_gesture(AI, "intro"))
 		if fly:
 			await board.intro_duelists()
 		# Boss rules are said out loud before the first draw.
@@ -722,12 +763,47 @@ func _tag_seats() -> void:
 		return
 	board.add_mates(str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1]))
 	Avatars.read_ahead([str(_tag["keys"][ME][1]), str(_tag["keys"][AI][1])])
+	if not board.turbo and not hud.is_duo():
+		# (the corners went live before the duel knew it was a Tag Duel: they widen for two now,
+		# and their pictures are drawn again at the new size)
+		hud.set_duo(true)
+		board.portrait_pan = [hud.live_pan(0), hud.live_pan(1)]
+		for tp in 2:
+			if hud.is_live(tp):
+				var tex := board.resize_live(tp, hud.live_size(tp))
+				if tex != null:
+					hud.go_live(tp, tex)
 	for tp in 2:
 		hud.tag_chip(tp, str(_tag["keys"][tp][1]), str(_tag["names"][tp][1]), false, _tag_label(tp, 1))
 		if int(ocg.d.seat[tp]) == 1:
 			await _tag_event(tp, 1, true)
 	hud.set_hand_waiting(_mate_now())
 	_update_counts()
+
+
+## (0.99.0) In a Tag Duel's opening, after each team's first duelist: their partner's own line, plate and pose.
+func _mate_intro(p: int, key: String, shown: String, lead: String, col: Color) -> void:
+	var line := Loc.t(Characters.line(key, "intro"))
+	var secs := maxf(2.0, Voices.length(key, Characters.last_en, false) + 0.4)
+	hud.name_plate(p, shown, Loc.t("Tag team with %s") % lead, col, secs - 0.5, line)
+	Voices.say_kind(key, "intro", Characters.last_en, false)
+	board.mate_mouth(p, secs - 0.6)
+	board.mate_gesture(p, "intro")
+	_dev_snap("mate%d" % p, 1.0)
+	await get_tree().create_timer(secs).timeout
+
+
+## Dev (--open-shots=<prefix>): a picture of the opening at a moment, to /tmp/<prefix>_<what>.png.
+func _dev_snap(what: String, delay: float) -> void:
+	var prefix := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--open-shots="):
+			prefix = a.substr(13)
+	if prefix == "":
+		return
+	await get_tree().create_timer(delay).timeout
+	if is_inside_tree():
+		get_viewport().get_texture().get_image().save_png("/tmp/%s_%s.png" % [prefix, what])
 
 
 ## What the tile of a team's waiting duelist says over their name.
@@ -1033,15 +1109,30 @@ func _start_net(cfg: Dictionary) -> void:
 		await get_tree().create_timer(0.35).timeout
 		Voices.shout(_me_key, _opp_key, Voices.DUEL)
 		Voices.focus(false)
+		if ms.is_empty():
+			# (0.99.0) Who starts is seen on both screens: the coin the host tossed, played out
+			# the same way here and there (in a Match the loser of the last duel chose instead).
+			var og := OpeningGame.new()
+			og.board = board
+			og.me_key = _me_key
+			og.opp_key = _opp_key
+			og.me_name = str(_tag["names"][ME][0]) if not _tag.is_empty() else me_name
+			og.opp_name = opp_name
+			og.me_color = Profile.color()
+			og.opp_color = Color(opp.get("color", Color("ff5a6e")))
+			og.shown_first = 1 if first == ME else 0
+			og.heads_mine = net.host
+			hud.set_chrome(false)
+			hud.add_child(og)
+			_dev_snap("netcoin", 4.6)
+			await og.finished
+			hud.set_chrome(true)
 	await hud.banner("DUEL!", Comic.YELLOW)
 	var events: Array = await ocg.begin_guest() if not net.host else ocg.begin()
 	await _play(events)
 	if not _autoplay:
 		var who := Loc.t("You go first") if first == ME else Loc.t("%s goes first") % opp_name
-		var how := ""
-		if net.host and ms.is_empty():
-			how = Loc.t("Coin toss: ")
-		await hud.banner(how + who, UITheme.TEXT)
+		await hud.banner(who, UITheme.TEXT)
 	_loop()
 
 

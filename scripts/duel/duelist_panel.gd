@@ -149,6 +149,11 @@ func set_duo(on: bool) -> void:
 	wide = DUO_W if on else 0.0
 	_front.offset_left = wide if side == 0 else -wide
 	_front.offset_right = wide if side == 0 else -wide
+	# (Tag: no Deck / hand / Graveyard numbers in the corners; the table and the hand show them,
+	# and the room goes to the two duelists)
+	counts.visible = not on
+	if mate_counts != null:
+		mate_counts.visible = not on
 	queue_redraw()
 
 
@@ -264,11 +269,12 @@ func _mate_build() -> void:
 	var col := side_color()
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(208, SIZE.y - 54) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 56)      # (at the foot of the partner's strip)
+	cap.position = Vector2(208, SIZE.y - 38) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 40)      # (at the foot of the partner's strip: their tag and name)
 	add_child(cap)
 	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
 	mate_name = Comic.label("", 15, Color.WHITE)
 	mate_counts = UITheme.label("", 13, Color(0.86, 0.9, 1.0), UITheme.semi_font())
+	mate_counts.visible = not duo
 	var y := 0.0
 	for l in [mate_tag, mate_name, mate_counts]:
 		(l as Label).position = Vector2(0, y)
