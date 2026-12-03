@@ -3017,3 +3017,6 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   The partner is drawn on every graphics level now. The still (set_mate's picture) only shows when a corner is not live.
   Builds of the old look were stopped: REBUILD after the pictures are right (make_mobile + make_release), then Mac
   install, iOS check, pictures to Raul. Release notes row is already in the doc (text still right).
+- 21:10 Dec 2: 0.99.0 BUILT from c2bfafdc and DELIVERED (mac zip, windows update, apk, ios xcode zip sent in the chat),
+  installed on Raul's Mac (old app in _to_delete/0.98.4). iOS check pushed (run "iOS check 2026-12-02-1958").
+  Left: read the iOS check result, final pictures (/tmp/tgs_*.png from run tg9) to Raul, final report in Spanish.
