@@ -1398,6 +1398,10 @@ func _finish() -> void:
 			Router.toast(Loc.t("Third win over %s: their deck is now in My Decks.") % str(Characters.get_char(_opp_key).get("short", _opp_key)))
 	Sfx.play("win" if won else "lose")
 	Music.play("victory" if won else "defeat")
+	if not _tag.is_empty() and not tied:
+		# (0.99.0) The two who wait take it in too.
+		board.mate_act(ME, "cheer" if won else "lose")
+		board.mate_act(AI, "lose" if won else "cheer")
 	if won and board.arena != null:
 		# Yours: fireworks over the arena, confetti over the field, the house on its feet.
 		board.arena.celebrate([Color(board.theme["accent"]), Color("ff5a7a"), Color("ffd84a"), Color(board.theme["accent2"]), Color("5affc0")])

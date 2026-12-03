@@ -126,25 +126,34 @@ func live_size() -> Vector2i:
 	var clip := portrait.get_parent() as Control
 	var w := clip.size.x
 	if side == 0:
-		w += LIVE_EXTRA + (DUO_R if duo else LIVE_EXTRA)
+		w += LIVE_EXTRA + _live_right()
 	elif duo:
-		w += DUO_L
+		w += wide + DUO_FADE
 	return Vector2i(int(w) * 2, int(clip.size.y) * 2)
 
 
-## (0.99.0) Tag Duels: the live picture takes in both duelists of the team, side by side: the one in
-## play where they always stand, their partner at their shoulder (yours to the right, over the slab's
-## top edge; theirs to the left, behind the numbers). The camera films the two of them together.
+## (0.99.0) Tag Duels: the corner holds both duelists of the team, side by side, drawn the same way:
+## the one in play where they always stand, a step ahead, their partner right beside them. Both
+## corners grow wider for the two of them (the name and the numbers move over: yours to the right,
+## theirs to the left). The corner's camera films the two together.
 var duo := false
-const DUO_R := 250.0      # yours: how far the picture reaches to the right of the strip
-const DUO_L := 140.0      # theirs: how far to the left of it
+var wide := 0.0           # how much wider the slab is for the second duelist
+const DUO_W := 124.0      # the room the partner takes beside the duelist in play
+const DUO_FADE := 30.0    # theirs: the picture's soft left edge, past the partner
 
 func set_duo(on: bool) -> void:
 	if duo == on:
 		return
 	duo = on
-	if side == 1:
-		lp_label.position.x += -34.0 if on else 34.0      # (the number makes room for the partner's face)
+	wide = DUO_W if on else 0.0
+	_front.offset_left = wide if side == 0 else -wide
+	_front.offset_right = wide if side == 0 else -wide
+	queue_redraw()
+
+
+## How far past its strip your live picture reaches on the right.
+func _live_right() -> float:
+	return (wide + 56.0) if duo else LIVE_EXTRA
 
 
 ## How far off the middle of the live picture the duelist in play stands, as a part of its height
@@ -153,7 +162,7 @@ func live_pan() -> float:
 	if not duo:
 		return 0.0
 	var clip := portrait.get_parent() as Control
-	return ((DUO_R - LIVE_EXTRA) * 0.5 if side == 0 else DUO_L * 0.5) / clip.size.y
+	return ((_live_right() - LIVE_EXTRA) * 0.5 if side == 0 else (wide + DUO_FADE) * 0.5) / clip.size.y
 
 
 func go_live(tex: Texture2D) -> void:
@@ -166,18 +175,19 @@ func go_live(tex: Texture2D) -> void:
 	mat.shader = sh
 	if side == 0:
 		clip.clip_contents = false
-		portrait.size = Vector2(clip.size.x + LIVE_EXTRA + (DUO_R if duo else LIVE_EXTRA), clip.size.y)
+		portrait.size = Vector2(clip.size.x + LIVE_EXTRA + _live_right(), clip.size.y)
 		portrait.position = Vector2(-LIVE_EXTRA, 0)
-		mat.set_shader_parameter("cut_x", (LIVE_EXTRA + clip.size.x) / portrait.size.x)
+		# (below the slab's top edge the picture ends where the duelists' strip does: two wide in a Tag Duel)
+		mat.set_shader_parameter("cut_x", (LIVE_EXTRA + clip.size.x + wide) / portrait.size.x)
 		mat.set_shader_parameter("cut_y", -clip.position.y / clip.size.y)
 		mat.set_shader_parameter("soft_r", 0.06 if duo else 0.08)
 		mat.set_shader_parameter("soft_t", 0.035)
 	else:
 		if duo:
 			clip.clip_contents = false      # (the picture is as tall as the slab: only its left side reaches out, and fades)
-		portrait.size = Vector2(clip.size.x + (DUO_L if duo else 0.0), clip.size.y)
-		portrait.position = Vector2(-DUO_L if duo else 0.0, 0)
-		mat.set_shader_parameter("soft_l", 0.16 if duo else 0.10)
+		portrait.size = Vector2(clip.size.x + ((wide + DUO_FADE) if duo else 0.0), clip.size.y)
+		portrait.position = Vector2(-(wide + DUO_FADE) if duo else 0.0, 0)
+		mat.set_shader_parameter("soft_l", 0.07 if duo else 0.10)
 		mat.set_shader_parameter("soft_b", 0.05)
 	if mate != null:
 		mate.visible = not duo      # (the partner is in the live picture now: no still of them)
@@ -198,7 +208,7 @@ var mate_name: Label
 var mate_counts: Label
 var _mate_home := Vector2.ZERO
 var _mate_tw: Tween
-const MATE_SIZES := [Vector2(330, 412), Vector2(262, 328)]      # (yours stands in the open: a little larger)
+const MATE_SIZES := [Vector2(292, 365), Vector2(292, 365)]      # (yours stands in the open: a little larger)
 const MATE_SHADES := [Color(0.7, 0.75, 0.92), Color(0.6, 0.64, 0.8)]
 const MATE_SHADER := """
 shader_type canvas_item;
@@ -232,19 +242,20 @@ func _mate_build() -> void:
 	mat.shader = sh
 	mate.material = mat
 	if side == 0:
-		# Yours stands behind the slab, over its top edge, at your duelist's shoulder.
-		mate_box.show_behind_parent = true
-		mate_box.position = Vector2.ZERO
-		_mate_home = Vector2(60, -257)      # (the still's head sits at about 49% across, 40% down)
-		mat.set_shader_parameter("soft_r", 0.12)
-	else:
-		# Theirs is inside the slab, behind the numbers, at their duelist's other shoulder.
+		# (when the corner is not live: a still of the partner in a strip of their own, beside yours)
 		mate_box.clip_contents = true
-		mate_box.position = Vector2(150, 0)
-		mate_box.size = Vector2(SIZE.x - 150, SIZE.y - 2)
-		_mate_home = Vector2(46, -60)
-		mat.set_shader_parameter("soft_l", 0.22)
-		mat.set_shader_parameter("soft_b", 0.08)
+		mate_box.position = Vector2(150, -130)
+		mate_box.size = Vector2(40 + DUO_W, SIZE.y + 130)
+		_mate_home = Vector2(-52, -22)
+		mat.set_shader_parameter("soft_r", 0.1)
+	else:
+		# (theirs, when not live: a still of the partner in a strip of their own, left of theirs)
+		mate_box.clip_contents = true
+		mate_box.position = Vector2(SIZE.x - 190 - DUO_W, 0)
+		mate_box.size = Vector2(DUO_W + 40, SIZE.y - 2)
+		_mate_home = Vector2(-62, -66)
+		mat.set_shader_parameter("soft_l", 0.1)
+		mat.set_shader_parameter("soft_b", 0.05)
 	mate.position = _mate_home
 	mate_box.add_child(mate)
 	add_child(mate_box)
@@ -252,22 +263,22 @@ func _mate_build() -> void:
 	var col := side_color()
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(196, -52) if side == 0 else Vector2(116, SIZE.y + 4)
+	cap.position = Vector2(194, SIZE.y - 54) if side == 0 else Vector2(SIZE.x - 190 - DUO_W + 6, SIZE.y - 56)      # (at the foot of the partner's strip)
 	add_child(cap)
 	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
-	mate_name = Comic.label("", 17, Color.WHITE)
+	mate_name = Comic.label("", 15, Color.WHITE)
 	mate_counts = UITheme.label("", 13, Color(0.86, 0.9, 1.0), UITheme.semi_font())
 	var y := 0.0
 	for l in [mate_tag, mate_name, mate_counts]:
 		(l as Label).position = Vector2(0, y)
-		(l as Label).size = Vector2(150 if side == 0 else 200, 20)
+		(l as Label).size = Vector2(DUO_W - 6.0, 20)
 		(l as Label).clip_text = true
-		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if side == 0 else HORIZONTAL_ALIGNMENT_RIGHT
+		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		(l as Label).add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.08, 0.95))
 		(l as Label).add_theme_constant_override("outline_size", 6)
 		(l as Label).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cap.add_child(l)
-		y += 15.0 if l == mate_tag else 21.0
+		y += 14.0 if l == mate_tag else 18.0
 
 
 ## The duelist who waits behind the one in play. `swap`: they have just traded places (the one who
@@ -328,12 +339,13 @@ func _process(delta: float) -> void:
 
 
 func _shape() -> PackedVector2Array:
-	var w := SIZE.x
+	var w := SIZE.x + (wide if side == 0 else 0.0)
 	var h := SIZE.y
 	if side == 0:
 		# Bottom left: the free (right) edge leans out toward the bottom, so every row fits.
 		return PackedVector2Array([Vector2(-4, 0), Vector2(w - 60, 0), Vector2(w, h + 4), Vector2(-4, h + 4)])
-	return PackedVector2Array([Vector2(60, -4), Vector2(w + 4, -4), Vector2(w + 4, h), Vector2(0, h)])
+	w = SIZE.x
+	return PackedVector2Array([Vector2(60 - wide, -4), Vector2(w + 4, -4), Vector2(w + 4, h), Vector2(-wide, h)])
 
 
 ## Everything here is drawn under the character and the text.
@@ -360,6 +372,6 @@ func _draw() -> void:
 		var f := Comic.button_font()
 		var word := Loc.t("TURN")
 		var tw := f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-		var tab := Comic.quad(Rect2(SIZE.x - 168 - tw, -30, tw + 44, 28) if side == 0 else Rect2(84, SIZE.y + 2, tw + 44, 28), 8.0)
+		var tab := Comic.quad(Rect2(SIZE.x + wide - 168 - tw, -30, tw + 44, 28) if side == 0 else Rect2(84 - wide, SIZE.y + 2, tw + 44, 28), 8.0)
 		Comic.shape(self, tab, Comic.YELLOW, Comic.ORANGE, 0.0, Vector2(0, 2))
 		draw_string(f, tab[3] + Vector2(20, -7), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Comic.INK)

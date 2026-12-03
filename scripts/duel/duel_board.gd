@@ -4445,14 +4445,15 @@ var _mkey := {}
 ## (At their partner's shoulder, half a step back: the corner's camera films the two together. Both
 ## teams' partners stand toward -x: that is the open side of each corner's picture, yours to the
 ## right of your duelist on screen, theirs to the left of theirs.)
-const MATE_AT := Vector3(-0.56, 0.0, 0.72)
+const MATE_AT := Vector3(-0.56, 0.0, 0.5)
 ## How far to the partner's side each corner's camera aims, as a part of the picture's height
 ## (the picture is wider on that side when it holds two: see DuelistPanel.live_pan).
 var portrait_pan := [0.0, 0.0]
 
 func _mate_pos(p: int) -> Vector3:
 	var side := 1.0 if p == 0 else -1.0
-	return Vector3(MATE_AT.x, 0.0, side * (DUELIST_Z + MATE_AT.z))
+	# (their corner's camera frames closer: the same room on screen is a longer step there)
+	return Vector3(MATE_AT.x * (1.0 if p == 0 else 1.22), 0.0, side * (DUELIST_Z + MATE_AT.z))
 
 
 func add_mates(me2: String, opp2: String) -> void:
@@ -4508,6 +4509,17 @@ func _mate_rest(fig: RoamFigure) -> void:
 	fig.process_mode = Node.PROCESS_MODE_INHERIT
 
 
+## The partner who waits does something too: cheers when the team wins, hangs their head when it loses.
+func mate_act(p: int, motion: String) -> void:
+	if not has_mate(p):
+		return
+	var m: RoamFigure = _mates[p]
+	if motion == "lose":
+		m.play_once("lose")
+	else:
+		m.act(motion, 0.2, 1.0)
+
+
 func has_mate(p: int) -> bool:
 	return _mates.has(p) and is_instance_valid(_mates[p])
 
@@ -4547,6 +4559,7 @@ func tag_swap(p: int, quick := false) -> void:
 		_mate_rest(out)
 		return
 	_swapping[p] = true
+	out.act("agree", 0.15, 1.0)      # (a nod to the partner as they hand the turn over)
 	var col: Color = theme["accent"] if p == 0 else theme["accent2"]
 	DuelFx.ring(self, plate + Vector3(0, 0.05, 0), col, 0.3, 2.0, 0.5, 0.07)
 	DuelFx.glow(self, plate + Vector3(0, 1.2, 0), col.lightened(0.4), 1.6, 0.35, 0.5, 2.0)
@@ -4973,8 +4986,8 @@ func _update_portrait(p: int, k: float, delta := 0.0) -> void:
 	_mate_step(p, h.y, delta)
 
 
-## (0.99.0) The partner behind a taller duelist would show only their hair over the corner's slab:
-## they stand on a step that brings their head a little above their partner's (never below the floor).
+## (0.99.0) A partner much shorter than the duelist beside them would sink out of the corner's
+## picture: they stand on a low step that keeps their head near their partner's.
 var _mbone := {}
 var _swapping := {}
 
@@ -4990,7 +5003,7 @@ func _mate_step(p: int, head_y: float, delta: float) -> void:
 	if _mbone.has(p) and is_instance_valid(_mbone[p][0]):
 		var sk2: Skeleton3D = _mbone[p][0]
 		tall = (sk2.global_transform * sk2.get_bone_global_pose(int(_mbone[p][1])).origin).y + 0.06 - m.global_position.y
-	var want := clampf(head_y + 0.30 - tall, 0.0, 0.85)
+	var want := clampf(head_y - 0.1 - tall, 0.0, 0.6)      # (only a partner a good deal shorter: up to a hand under their partner's head)
 	m.position.y = want if delta <= 0.0 else lerpf(m.position.y, want, 1.0 - exp(-delta * 5.0))
 
 

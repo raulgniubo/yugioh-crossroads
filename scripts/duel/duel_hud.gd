@@ -216,8 +216,12 @@ func set_seat(p: int, key: String, shown_name: String) -> void:
 
 ## (Tag, live pictures) Both corners film their two duelists together (see DuelistPanel.set_duo).
 func set_duo(on: bool) -> void:
+	var was: float = (_plates[0] as DuelistPanel).wide
 	for p in 2:
 		(_plates[p] as DuelistPanel).set_duo(on)
+	if _spirit_pic != null and is_instance_valid(_spirit_pic):
+		_spirit_pic.offset_left += (_plates[0] as DuelistPanel).wide - was
+		_spirit_pic.offset_right += (_plates[0] as DuelistPanel).wide - was
 
 
 func live_pan(p: int) -> float:
@@ -308,9 +312,9 @@ func say(p: int, text: String) -> void:
 	b.set_line(player_names[p], text)
 	var vs := get_viewport_rect().size
 	if p == 1:
-		b.position = Vector2(vs.x - DuelistPanel.SIZE.x - b.size.x + 30, 96)
+		b.position = Vector2(vs.x - DuelistPanel.SIZE.x - (_plates[1] as DuelistPanel).wide - b.size.x + 30, 96)
 	else:
-		b.position = Vector2(DuelistPanel.SIZE.x - 40, vs.y - DuelistPanel.SIZE.y - 30 - b.size.y)
+		b.position = Vector2(DuelistPanel.SIZE.x + (_plates[0] as DuelistPanel).wide - 40, vs.y - DuelistPanel.SIZE.y - 30 - b.size.y)
 	b.pivot_offset = Vector2(b.size.x if p == 1 else 0.0, 0.0 if p == 1 else b.size.y)
 	b.scale = Vector2(0.8, 0.8)
 	b.rotation = 0.0
@@ -2094,8 +2098,8 @@ func show_spirit(tex: Texture2D) -> void:
 	_spirit_pic.anchor_right = 0.0
 	_spirit_pic.anchor_top = 1.0
 	_spirit_pic.anchor_bottom = 1.0
-	_spirit_pic.offset_left = 360.0
-	_spirit_pic.offset_right = 580.0
+	_spirit_pic.offset_left = 360.0 + (_plates[0] as DuelistPanel).wide      # (a Tag Duel's wider corner: she floats past it)
+	_spirit_pic.offset_right = 580.0 + (_plates[0] as DuelistPanel).wide
 	_spirit_pic.offset_top = -(DuelistPanel.SIZE.y + 196.0)
 	_spirit_pic.offset_bottom = -(DuelistPanel.SIZE.y + 196.0) + 220.0
 	_spirit_pic.pivot_offset = Vector2(110, 110)
