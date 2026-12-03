@@ -3078,3 +3078,6 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   thinker's "to Battle Phase" into "end turn"). Checked: 0 attacks before turn 4 in the --tag replay run.
 - Online and nearby: the host's coin toss is shown on both screens; partners act while the other talks in the
   opening and fidget while waiting; texts: waiting hand line, the results reason said from your side.
+- (later the same day) The corners became floating cards after Raul's concept: cut corners, thin gold rim,
+  blue (you) / dark red (them) gradient, STRIP 236 (one against one fits "TÚ  LP 8000"), DUO_W 200, TOP_CH 250,
+  LP row 80 (LP 46 px, bar 10 px), name plates, 12-14 px in from the screen's edges.

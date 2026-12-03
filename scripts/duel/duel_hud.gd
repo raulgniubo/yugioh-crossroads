@@ -172,17 +172,17 @@ func _build_plates() -> void:
 	var opp := _plate(1)
 	opp.anchor_left = 1.0
 	opp.anchor_right = 1.0
-	opp.offset_left = -DuelistPanel.size_of(1).x
-	opp.offset_right = 0
-	opp.offset_top = 0
-	opp.offset_bottom = DuelistPanel.size_of(1).y
+	opp.offset_left = -DuelistPanel.size_of(1).x - 14
+	opp.offset_right = -14
+	opp.offset_top = 12
+	opp.offset_bottom = DuelistPanel.size_of(1).y + 12
 	var me := _plate(0)
 	me.anchor_top = 1.0
 	me.anchor_bottom = 1.0
-	me.offset_left = 0
-	me.offset_right = DuelistPanel.SIZE.x
-	me.offset_top = -DuelistPanel.SIZE.y
-	me.offset_bottom = 0
+	me.offset_left = 14
+	me.offset_right = DuelistPanel.SIZE.x + 14
+	me.offset_top = -DuelistPanel.SIZE.y - 12
+	me.offset_bottom = -12
 
 
 func set_names(a: String, b: String) -> void:

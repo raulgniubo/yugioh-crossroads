@@ -4911,7 +4911,7 @@ var _pbone := {}      # player -> [Skeleton3D, head bone]
 ## [how far the camera stands, lens, how far under the head it aims, how far to the side it stands].
 ## (0.63.1: a long lens from further back. From 1.75 m a hand reaching toward the camera came out
 ## half as big again as it is; from 3.2 m it does not. The framing at the duelist is the same.)
-const PORTRAIT_FRAME := [[3.1, 18.0, 0.2, 0.70], [3.1, 18.0, 0.2, 0.70]]      # (0.99.0: both corners framed alike)
+const PORTRAIT_FRAME := [[3.0, 18.6, 0.22, 0.70], [3.0, 18.6, 0.22, 0.70]]      # (0.99.0: both corners framed alike)
 const PORTRAIT_WIDE_MAX := 1.5      # how far back the camera may step for a big gesture
 var _pwide := {}      # player -> how far back it stands now (1 = the close framing)
 
