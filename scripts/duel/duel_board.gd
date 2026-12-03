@@ -4410,6 +4410,7 @@ func add_duelists(me_key: String, opp_key: String) -> void:
 		fig.setup(key, col, "", false)
 		fig.lively = false
 		fig.greets = false
+		fig.always_live = true      # (the corner's camera is on them all through the duel, whatever the table camera sees)
 		_duelists[p] = fig
 		_style[p] = style_of(key)
 		_dkey[p] = key
@@ -4441,11 +4442,17 @@ func add_duelists(me_key: String, opp_key: String) -> void:
 ## films whoever stands on the plate. On the light levels the one who waits is not drawn at all.
 var _mates := {}      # player -> RoamFigure (the one waiting)
 var _mkey := {}
-const MATE_AT := Vector3(2.7, 0.0, 0.9)      # beside and a little behind (mirrored for the far side)
+## (At their partner's shoulder, half a step back: the corner's camera films the two together. Both
+## teams' partners stand toward -x: that is the open side of each corner's picture, yours to the
+## right of your duelist on screen, theirs to the left of theirs.)
+const MATE_AT := Vector3(-0.56, 0.0, 0.72)
+## How far to the partner's side each corner's camera aims, as a part of the picture's height
+## (the picture is wider on that side when it holds two: see DuelistPanel.live_pan).
+var portrait_pan := [0.0, 0.0]
 
 func _mate_pos(p: int) -> Vector3:
 	var side := 1.0 if p == 0 else -1.0
-	return Vector3(MATE_AT.x * side, 0.0, side * (DUELIST_Z + MATE_AT.z))
+	return Vector3(MATE_AT.x, 0.0, side * (DUELIST_Z + MATE_AT.z))
 
 
 func add_mates(me2: String, opp2: String) -> void:
@@ -4465,6 +4472,7 @@ func add_mates(me2: String, opp2: String) -> void:
 		fig.setup(key, col, "", false)
 		fig.lively = false
 		fig.greets = false
+		fig.always_live = true      # (0.99.0: out of the table camera's view they stood frozen, arms out)
 		var st := style_of(key)
 		if str(st) != "kind":
 			fig.stand_as("st_" + str(st))
@@ -4473,6 +4481,7 @@ func add_mates(me2: String, opp2: String) -> void:
 			fig.watch_far = true
 		_mates[p] = fig
 		_mkey[p] = key
+		fig.show_on_layers(PORTRAIT_LAYER)      # (in the corner's live picture, beside their partner)
 		_mate_rest(fig)
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
@@ -4488,15 +4497,15 @@ func add_mates(me2: String, opp2: String) -> void:
 		ring.material_override = rm
 		ring.position = _mate_pos(p) + Vector3(0, 0.02, 0)
 		ring.scale = Vector3(1, 0.25, 1)
-		ring.visible = not Settings.device_lite()
+		ring.visible = false      # (they stand at the plate's edge now: one ring for the two)
 		add_child(ring)
 
 
-## The one who waits: drawn beside the plate, or (light levels) not drawn and not moving.
+## The one who waits stands at their partner's shoulder, on every level: the corner's picture is of
+## the two of them. (Until the picture held both, the light levels did not draw them at all.)
 func _mate_rest(fig: RoamFigure) -> void:
-	var lite: bool = Settings.device_lite()
-	fig.visible = not lite
-	fig.process_mode = Node.PROCESS_MODE_DISABLED if lite else Node.PROCESS_MODE_INHERIT
+	fig.visible = true
+	fig.process_mode = Node.PROCESS_MODE_INHERIT
 
 
 func has_mate(p: int) -> bool:
@@ -4522,13 +4531,13 @@ func tag_swap(p: int, quick := false) -> void:
 	_dkey[p] = str(_mkey.get(p, ""))
 	_mkey[p] = k
 	_style[p] = style_of(str(_dkey[p]))
-	_pbone.erase(p)
-	_phead.erase(p)
+	_pbone.erase(p)      # (the camera goes over to the one coming in softly: _phead stays)
+	_mbone.erase(p)
 	inn.visible = true
 	inn.process_mode = Node.PROCESS_MODE_INHERIT
 	if _pview.has(p):
-		out.hide_on_layers(PORTRAIT_LAYER)
 		inn.show_on_layers(PORTRAIT_LAYER)
+		out.show_on_layers(PORTRAIT_LAYER)
 	if _focus.has(p):
 		inn.watch = _focus[p]
 		inn.watch_far = true
@@ -4537,6 +4546,7 @@ func tag_swap(p: int, quick := false) -> void:
 		out.position = away
 		_mate_rest(out)
 		return
+	_swapping[p] = true
 	var col: Color = theme["accent"] if p == 0 else theme["accent2"]
 	DuelFx.ring(self, plate + Vector3(0, 0.05, 0), col, 0.3, 2.0, 0.5, 0.07)
 	DuelFx.glow(self, plate + Vector3(0, 1.2, 0), col.lightened(0.4), 1.6, 0.35, 0.5, 2.0)
@@ -4550,6 +4560,7 @@ func tag_swap(p: int, quick := false) -> void:
 	tw.chain().tween_property(inn, "position", plate, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(out, "position", away, t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	await tw.finished
+	_swapping[p] = false
 	if is_instance_valid(out):
 		_mate_rest(out)
 
@@ -4953,8 +4964,34 @@ func _update_portrait(p: int, k: float, delta := 0.0) -> void:
 		cam.look_at(at2)
 		return
 	var at := Vector3(lerpf(h.x, 0.0, 0.5), h.y - drop, lerpf(h.z, side * DUELIST_Z, 0.5))
+	# (0.99.0, Tag) A picture that holds two is wider on the partner's side: the camera aims that
+	# much over, so the duelist in play stays where they always stand in it.
+	var pan := float(portrait_pan[p]) * 2.0 * float(f[0]) * tan(deg_to_rad(float(f[1])) * 0.5) * wide
+	at.x -= pan
 	cam.global_position = at + Vector3(-float(f[3]) * side, drop * 0.35, -side * float(f[0]) * wide)
 	cam.look_at(at)
+	_mate_step(p, h.y, delta)
+
+
+## (0.99.0) The partner behind a taller duelist would show only their hair over the corner's slab:
+## they stand on a step that brings their head a little above their partner's (never below the floor).
+var _mbone := {}
+var _swapping := {}
+
+func _mate_step(p: int, head_y: float, delta: float) -> void:
+	if not has_mate(p) or bool(_swapping.get(p, false)):
+		return
+	var m: RoamFigure = _mates[p]
+	var tall := 1.62 * m.scale.y
+	if not _mbone.has(p) and m._model != null and m.ready_to_show:
+		var sk := Avatars._first_skeleton(m._model)
+		if sk != null and sk.find_bone("Head") >= 0:
+			_mbone[p] = [sk, sk.find_bone("Head")]
+	if _mbone.has(p) and is_instance_valid(_mbone[p][0]):
+		var sk2: Skeleton3D = _mbone[p][0]
+		tall = (sk2.global_transform * sk2.get_bone_global_pose(int(_mbone[p][1])).origin).y + 0.06 - m.global_position.y
+	var want := clampf(head_y + 0.30 - tall, 0.0, 0.85)
+	m.position.y = want if delta <= 0.0 else lerpf(m.position.y, want, 1.0 - exp(-delta * 5.0))
 
 
 ## A hit reaches the duelist's body: a flash of light on them and sparks off the chest, sized to the hit.

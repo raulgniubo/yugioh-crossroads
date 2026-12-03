@@ -214,6 +214,16 @@ func set_seat(p: int, key: String, shown_name: String) -> void:
 		_portraits[p].texture = Portraits.get_portrait(key, true)
 
 
+## (Tag, live pictures) Both corners film their two duelists together (see DuelistPanel.set_duo).
+func set_duo(on: bool) -> void:
+	for p in 2:
+		(_plates[p] as DuelistPanel).set_duo(on)
+
+
+func live_pan(p: int) -> float:
+	return (_plates[p] as DuelistPanel).live_pan()
+
+
 ## The one who waits on side p: behind the duelist in play in their corner (see DuelistPanel).
 func tag_chip(p: int, key: String, shown_name: String, pop := false, label := "") -> void:
 	var plate: DuelistPanel = _plates[p]

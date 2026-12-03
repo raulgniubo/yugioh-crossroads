@@ -3003,3 +3003,17 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   the container restart (the duel starts ~210 s in): give mshot AFTER >= 400 and TMO >= 420, or use --tag-shots.
 - Still to do: full ci (/tmp/ci_tag.sh -> /tmp/ci73_out.txt), room picture (A windowed, B headless), phone/tablet
   pictures, builds, Mac install, release notes row, iOS check, pictures + report to Raul.
+- 20:20 Dec 2: 0.99.0 committed and pushed (b272cc65). Release notes row for 0.99.0 ADDED to the Google Doc. Builds
+  started: tools/dev/make_mobile.sh /tmp/out990 (log /tmp/mk_mobile.log, ends with MOBILE_DONE) then make_release.sh
+  /tmp/rel990 (/tmp/mk_release.log, RELEASE_DONE). The cloud environment restarted twice today: long background runs
+  die with it; check the logs and start again. Pictures so far: /tmp/fotos/tag_pc_turno_rival.png (+ /tmp/tgs_1a.png =
+  the rivals' TAG! swap). Not got yet: your own team's swap, the phone layout, the room with Tag on.
+- 19:35-20:45 Dec 2: Raul rejected the still picture of the partner ("una fotico atrás"): he wants BOTH CHARACTERS,
+  side by side, the one whose turn it is in front. REDONE: the partner's 3D figure stands at the duelist's shoulder
+  (duel_board MATE_AT = (-0.64, 0, 0.72), both teams toward -x) and each corner's camera films the two together:
+  DuelistPanel.set_duo / live_pan / DUO_R / DUO_L (wider live picture: yours to the right over the slab's top edge,
+  theirs to the left behind the numbers; the rival's LP number moves 34 px left), board.portrait_pan, scene._go_live.
+  All four figures have always_live = true (out of the table camera's view the partner stood frozen in a T-pose).
+  The partner is drawn on every graphics level now. The still (set_mate's picture) only shows when a corner is not live.
+  Builds of the old look were stopped: REBUILD after the pictures are right (make_mobile + make_release), then Mac
+  install, iOS check, pictures to Raul. Release notes row is already in the doc (text still right).

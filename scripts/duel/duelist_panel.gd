@@ -124,7 +124,36 @@ void fragment() {
 
 func live_size() -> Vector2i:
 	var clip := portrait.get_parent() as Control
-	return Vector2i(int(clip.size.x + (LIVE_EXTRA * 2.0 if side == 0 else 0.0)) * 2, int(clip.size.y) * 2)
+	var w := clip.size.x
+	if side == 0:
+		w += LIVE_EXTRA + (DUO_R if duo else LIVE_EXTRA)
+	elif duo:
+		w += DUO_L
+	return Vector2i(int(w) * 2, int(clip.size.y) * 2)
+
+
+## (0.99.0) Tag Duels: the live picture takes in both duelists of the team, side by side: the one in
+## play where they always stand, their partner at their shoulder (yours to the right, over the slab's
+## top edge; theirs to the left, behind the numbers). The camera films the two of them together.
+var duo := false
+const DUO_R := 250.0      # yours: how far the picture reaches to the right of the strip
+const DUO_L := 140.0      # theirs: how far to the left of it
+
+func set_duo(on: bool) -> void:
+	if duo == on:
+		return
+	duo = on
+	if side == 1:
+		lp_label.position.x += -34.0 if on else 34.0      # (the number makes room for the partner's face)
+
+
+## How far off the middle of the live picture the duelist in play stands, as a part of its height
+## (the camera aims that much to the partner's side).
+func live_pan() -> float:
+	if not duo:
+		return 0.0
+	var clip := portrait.get_parent() as Control
+	return ((DUO_R - LIVE_EXTRA) * 0.5 if side == 0 else DUO_L * 0.5) / clip.size.y
 
 
 func go_live(tex: Texture2D) -> void:
@@ -137,17 +166,21 @@ func go_live(tex: Texture2D) -> void:
 	mat.shader = sh
 	if side == 0:
 		clip.clip_contents = false
-		portrait.size = Vector2(clip.size.x + LIVE_EXTRA * 2.0, clip.size.y)
+		portrait.size = Vector2(clip.size.x + LIVE_EXTRA + (DUO_R if duo else LIVE_EXTRA), clip.size.y)
 		portrait.position = Vector2(-LIVE_EXTRA, 0)
 		mat.set_shader_parameter("cut_x", (LIVE_EXTRA + clip.size.x) / portrait.size.x)
 		mat.set_shader_parameter("cut_y", -clip.position.y / clip.size.y)
-		mat.set_shader_parameter("soft_r", 0.08)
+		mat.set_shader_parameter("soft_r", 0.06 if duo else 0.08)
 		mat.set_shader_parameter("soft_t", 0.035)
 	else:
-		portrait.size = clip.size
-		portrait.position = Vector2.ZERO
-		mat.set_shader_parameter("soft_l", 0.10)
+		if duo:
+			clip.clip_contents = false      # (the picture is as tall as the slab: only its left side reaches out, and fades)
+		portrait.size = Vector2(clip.size.x + (DUO_L if duo else 0.0), clip.size.y)
+		portrait.position = Vector2(-DUO_L if duo else 0.0, 0)
+		mat.set_shader_parameter("soft_l", 0.16 if duo else 0.10)
 		mat.set_shader_parameter("soft_b", 0.05)
+	if mate != null:
+		mate.visible = not duo      # (the partner is in the live picture now: no still of them)
 	portrait.material = mat
 	portrait.stretch_mode = TextureRect.STRETCH_SCALE
 	portrait.set_meta("home_x", portrait.position.x)
@@ -219,7 +252,7 @@ func _mate_build() -> void:
 	var col := side_color()
 	var cap := Control.new()
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.position = Vector2(176, -54) if side == 0 else Vector2(116, SIZE.y + 4)
+	cap.position = Vector2(196, -52) if side == 0 else Vector2(116, SIZE.y + 4)
 	add_child(cap)
 	mate_tag = UITheme.label("", 12, col.lightened(0.55), UITheme.semi_font())
 	mate_name = Comic.label("", 17, Color.WHITE)
@@ -243,8 +276,19 @@ func set_mate(tex: Texture2D, shown_name: String, tag: String, swap := false) ->
 	_mate_build()
 	mate_tag.text = tag
 	mate_name.text = shown_name.to_upper()
+	mate.visible = not (duo and live)
 	if _mate_tw != null and _mate_tw.is_valid():
 		_mate_tw.kill()
+	if duo and live:
+		# (the two of them trade places in the live picture itself: only the name changes here)
+		mate.texture = tex
+		if swap and is_inside_tree():
+			var cap := mate_name.get_parent() as Control
+			cap.modulate.a = 0.0
+			_mate_tw = create_tween()
+			_mate_tw.tween_interval(0.3)
+			_mate_tw.tween_property(cap, "modulate:a", 1.0, 0.25)
+		return
 	if not swap or not is_inside_tree():
 		mate.texture = tex
 		mate.position = _mate_home

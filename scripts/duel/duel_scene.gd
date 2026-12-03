@@ -1965,6 +1965,10 @@ const CALLS := {"turn": [0.0, 1.0, 1.0], "first": [0.0, 1.0, 1.0], "battle": [0.
 ## The duelists in the corners go live (0.63.0): each still picture is swapped for the real duelist from
 ## the board as soon as their model is in. (Not in a Turbo Duel: there they are on their runners.)
 func _go_live() -> void:
+	if not _tag.is_empty() and not board.turbo:
+		# (0.99.0) A Tag Duel: each corner's live picture holds both duelists of the team.
+		hud.set_duo(true)
+		board.portrait_pan = [hud.live_pan(0), hud.live_pan(1)]
 	if not Settings.live_portraits or _autoplay:
 		return
 	for p in 2:
