@@ -103,6 +103,26 @@ vec2 g_voro(vec2 p) {
 	return vec2(md2 - md, id);
 }
 vec3 ground_color(vec2 p, int kind, float t) {
+	if (kind == 25) {
+		// (0.99.0) A frozen pool: deep blue ice with pale cracks, darker where the water is deep,
+		// snow blown across it in drifts.
+		vec2 v = g_voro(p * 0.9 + g_fbm(p * 0.5) * 0.6);
+		float crack = 1.0 - smoothstep(0.0, 0.035, v.x);
+		float n = g_fbm(p * 0.8 + 3.0);
+		vec3 ice = mix(vec3(0.13, 0.3, 0.5), vec3(0.3, 0.56, 0.78), n);
+		ice = mix(ice, vec3(0.04, 0.12, 0.26), smoothstep(0.5, 0.8, g_fbm(p * 0.4 + 9.0)) * 0.55);
+		ice += vec3(0.55, 0.78, 0.95) * crack * 0.5;
+		float snow = smoothstep(0.52, 0.62, g_fbm(p * 0.55 + 21.0) + 0.1 * g_fbm(p * 3.0));
+		return mix(ice, vec3(0.92, 0.95, 1.0) * (0.88 + 0.12 * g_fbm(p * 5.0)), snow);
+	}
+	if (kind == 26) {
+		// (0.99.0) Trodden earth between the stones of a garden path, grass and moss creeping back in.
+		float n = g_fbm(p * 1.1);
+		vec3 soil = mix(vec3(0.17, 0.125, 0.075), vec3(0.3, 0.23, 0.135), n) * (0.8 + 0.4 * g_noise(p * 9.0));
+		float gr = smoothstep(0.44, 0.6, g_fbm(p * 0.9 + 13.0));
+		vec3 grass = mix(vec3(0.13, 0.25, 0.07), vec3(0.29, 0.41, 0.13), g_fbm(p * 0.7));
+		return mix(soil, grass, gr * 0.88);
+	}
 	if (kind == 1) {
 		// (0.99.0) A real lawn is nearly one green: slow, slight changes of tone, mown in stripes;
 		// the blades themselves come from the detail texture (ground_detail).
@@ -136,7 +156,7 @@ vec3 ground_color(vec2 p, int kind, float t) {
 		rock *= 0.7 + 0.3 * smoothstep(0.0, 0.09, v.x);
 		rock *= 0.9 + 0.2 * v.y;
 		float drift = n + 0.12 * g_fbm(p * 4.0) + 0.1 * (1.0 - smoothstep(0.0, 0.2, v.x));
-		float snow = smoothstep(0.47, 0.55, drift);
+		float snow = smoothstep(0.4, 0.48, drift);      // (0.99.0: more of the mountain under snow; it was half bare rock)
 		vec3 sn = mix(vec3(0.74, 0.82, 0.95), vec3(0.97, 0.98, 1.0), smoothstep(0.5, 0.78, drift + 0.1 * g_fbm(p * 7.0)));
 		sn -= vec3(0.12, 0.08, 0.02) * (1.0 - smoothstep(0.0, 0.08, drift - 0.47));
 		vec2 gc = floor(p * 26.0);
@@ -425,6 +445,7 @@ vec3 ground_sun(vec3 c, vec2 p, float t) {
 
 ## Which detail picture goes with each painted ground: [file, how strong, tiles per metre, turned 90°].
 const DETAIL := {
+	25: ["grit", 0.45, 0.36, 0.0], 26: ["grass", 0.8, 0.42, 0.0],
 	1: ["grass", 0.95, 0.42, 0.0], 13: ["grass", 0.95, 0.42, 0.0], 17: ["grass", 0.6, 0.42, 0.0],
 	2: ["grit", 0.8, 0.36, 0.0], 7: ["grit", 0.75, 0.33, 0.0], 9: ["grit", 0.8, 0.33, 0.0], 11: ["grit", 0.9, 0.36, 0.0],
 	15: ["grit", 0.85, 0.4, 0.0], 19: ["grit", 0.8, 0.33, 0.0],
@@ -433,7 +454,33 @@ const DETAIL := {
 	10: ["wood", 0.8, 0.4, 0.0], 16: ["wood", 0.85, 0.4, 1.0],
 }
 ## Grounds under trees: how much of the sun-through-leaves light they take.
-const DAPPLE := {1: 0.92, 13: 0.8, 17: 1.0}
+const DAPPLE := {1: 0.92, 13: 0.8, 17: 1.0, 26: 0.92}
+
+## (0.99.0) Fields built like a model of their place (Raul: "they look like real fields"): every zone
+## a slab of the place's own material standing a little proud of a different ground, big pieces
+## round the edge, real light on all of it. One entry per field done this way; the others keep
+## the painted look until theirs is written.
+##   gap: the ground between the slabs (a GROUND_GLSL kind)      tex: the slabs' detail picture
+##   stone: the slabs' colour      cover / cover_k: what lies on them (moss, snow) and how much
+##   wobble: how uneven their outline is      ink: the colour of the signs cut into them
+##   rim: [colour, cover colour] of the pieces round the edge      crystals: colour of tall shards at the corners (or absent)
+const DIO := {
+	"meadow": {"gap": 26, "tex": "grit", "stone": Color(0.66, 0.64, 0.58), "cover": Color(0.3, 0.45, 0.15), "cover_k": 0.3, "wobble": 0.03,
+		"ink": Color(1.0, 0.96, 0.82), "gloss": 0.0},
+	"peak": {"gap": 25, "tex": "grit", "stone": Color(0.3, 0.42, 0.56), "cover": Color(0.95, 0.97, 1.0), "cover_k": 0.3, "wobble": 0.012,
+		"ink": Color(0.85, 0.97, 1.0), "gloss": 0.55, "crystals": Color(0.35, 0.75, 1.0)},
+}
+
+
+static func dio(theme: Dictionary) -> Dictionary:
+	if "--no-dio" in OS.get_cmdline_user_args():
+		return {}
+	if DIO.has(str(theme.get("key", ""))):
+		return DIO[str(theme.get("key", ""))]
+	for k in THEMES:
+		if THEMES[k].get("name", "") == theme.get("name", "?"):
+			return DIO.get(k, {})
+	return {}
 
 ## The same sun-through-leaves light for things standing on such a ground (grass tufts): a small
 ## copy of the noise above with the same numbers, so their light and shade line up with the ground's.

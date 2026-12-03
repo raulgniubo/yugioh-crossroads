@@ -60,6 +60,9 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+	_dio = {} if turbo else FieldThemes.dio(theme)
+	if not _dio.is_empty():
+		table_y = 0.05
 	_build_environment()
 	_build_mat()
 	if turbo:
@@ -71,37 +74,44 @@ func _ready() -> void:
 	else:
 		_build_arena()
 	_build_zones()
+	if not _dio.is_empty():
+		_build_dio()
 	_build_decks()
 
 
 # ------------------------------------------------------------------ layout
 
+## How high the cards lie: just over the ground, or on the slabs of a field built as a model of its place.
+var table_y := 0.01
+var _dio := {}
+
+
 func monster_zone_pos(p: int, zone: int) -> Vector3:
 	var x := (zone - 2) * ZONE_SPACING
-	return Vector3(x, 0.01, MONSTER_ROW) if p == 0 else Vector3(-x, 0.01, -MONSTER_ROW)
+	return Vector3(x, table_y, MONSTER_ROW) if p == 0 else Vector3(-x, table_y, -MONSTER_ROW)
 
 
 func spell_zone_pos(p: int, zone: int) -> Vector3:
 	var x := (zone - 2) * ZONE_SPACING
-	return Vector3(x, 0.01, SPELL_ROW) if p == 0 else Vector3(-x, 0.01, -SPELL_ROW)
+	return Vector3(x, table_y, SPELL_ROW) if p == 0 else Vector3(-x, table_y, -SPELL_ROW)
 
 
 func deck_pos(p: int) -> Vector3:
-	return Vector3(SIDE_X, 0.01, SPELL_ROW) if p == 0 else Vector3(-SIDE_X, 0.01, -SPELL_ROW)
+	return Vector3(SIDE_X, table_y, SPELL_ROW) if p == 0 else Vector3(-SIDE_X, table_y, -SPELL_ROW)
 
 
 func gy_pos(p: int) -> Vector3:
-	return Vector3(SIDE_X, 0.01, MONSTER_ROW) if p == 0 else Vector3(-SIDE_X, 0.01, -MONSTER_ROW)
+	return Vector3(SIDE_X, table_y, MONSTER_ROW) if p == 0 else Vector3(-SIDE_X, table_y, -MONSTER_ROW)
 
 
 ## The Extra Deck: face down, left of the Spell & Trap row (across from the Deck).
 func extra_pos(p: int) -> Vector3:
-	return Vector3(-SIDE_X, 0.01, SPELL_ROW) if p == 0 else Vector3(SIDE_X, 0.01, -SPELL_ROW)
+	return Vector3(-SIDE_X, table_y, SPELL_ROW) if p == 0 else Vector3(SIDE_X, table_y, -SPELL_ROW)
 
 
 ## The Field Zone: left of the monster row.
 func field_pos(p: int) -> Vector3:
-	return Vector3(-SIDE_X, 0.01, MONSTER_ROW) if p == 0 else Vector3(SIDE_X, 0.01, -MONSTER_ROW)
+	return Vector3(-SIDE_X, table_y, MONSTER_ROW) if p == 0 else Vector3(SIDE_X, table_y, -MONSTER_ROW)
 
 
 ## Spell & Trap zone 0-4, or 5 for the Field Zone.
@@ -111,7 +121,7 @@ func st_pos(p: int, zone: int) -> Vector3:
 
 ## The banished pile sits just outside the Graveyard.
 func banish_pos(p: int) -> Vector3:
-	return Vector3(SIDE_X + 0.92, 0.01, MONSTER_ROW) if p == 0 else Vector3(-SIDE_X - 0.92, 0.01, -MONSTER_ROW)
+	return Vector3(SIDE_X + 0.92, table_y, MONSTER_ROW) if p == 0 else Vector3(-SIDE_X - 0.92, table_y, -MONSTER_ROW)
 
 
 ## Orientation for a card lying on the table.
@@ -247,6 +257,250 @@ func _build_environment() -> void:
 	camera.current = true
 
 
+# ------------------------------------------------------------------ a field built as a model of its place (0.99.0)
+
+const SLAB_GLSL := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 stone : source_color = vec3(0.5, 0.5, 0.47);
+uniform vec3 cover_c : source_color = vec3(0.24, 0.38, 0.12);
+uniform float cover_k = 0.6;
+uniform float gloss = 0.0;
+uniform sampler2D det : repeat_enable, filter_linear_mipmap_anisotropic;
+varying vec3 wp;
+varying vec3 wn;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec2 p = wp.xz + wp.y * 0.7;
+	float d = texture(det, p * 0.47).r;
+	float d2 = texture(det, p * 0.13 + 0.31).r;
+	float d3 = texture(det, p * 0.05 + 0.57).r;
+	vec3 c = stone * COLOR.rgb * (0.5 + 0.75 * d + 0.5 * (d2 - 0.5));
+	// what lies on it (moss, snow): on what faces up, thicker toward the rim (COLOR.a) and in drifts
+	// (the middle of a slab stays bare, where the card's sign is; the rim and the bevel take most of it)
+	float lay = d3 * 0.5 + d2 * 0.3 + COLOR.a * 0.42 - 0.12;
+	float cov = smoothstep(0.66 - cover_k * 0.4, 0.74 - cover_k * 0.4, lay) * smoothstep(0.3, 0.7, wn.y);
+	ALBEDO = mix(c, cover_c * (0.72 + 0.56 * d), cov);
+	ROUGHNESS = mix(mix(0.92, 0.25, gloss), 0.95, cov);
+	SPECULAR = mix(0.3, 0.6, gloss) * (1.0 - cov);
+}
+"""
+
+
+## One slab into `st`: a rounded outline (uneven by `wobble`), a flat top, a bevel and a skirt.
+## `edge` is how much of what lies on the field gathers at its rim (vertex alpha).
+func _slab_into(st: SurfaceTool, at: Vector3, size: Vector2, top: float, wobble: float, rng: RandomNumberGenerator) -> void:
+	var tint := Color.from_hsv(0.0, 0.0, rng.randf_range(0.82, 1.08))
+	var n := 20
+	var outer: Array = []
+	var inner: Array = []
+	var mids: Array = []      # a ring partway in: bare from here to the middle
+	var hx := size.x / 2.0
+	var hz := size.y / 2.0
+	for i in n:
+		var a := TAU * float(i) / n
+		# a superellipse reads as a rounded slab; each corner pushed in or out a little
+		var cx := cos(a)
+		var cz := sin(a)
+		var k := pow(pow(absf(cx), 5.0) + pow(absf(cz), 5.0), -1.0 / 5.0)
+		var w := 1.0 + rng.randf_range(-wobble, wobble) * 2.2
+		var o := Vector3(cx * k * hx * w, 0, cz * k * hz * w)
+		outer.append(o)
+		inner.append(Vector3(o.x - signf(o.x) * minf(0.05, absf(o.x)), 0, o.z - signf(o.z) * minf(0.05, absf(o.z))))
+		mids.append(Vector3(o.x * 0.62, 0, o.z * 0.62))
+	var y1 := top
+	var y0 := top - 0.03
+	var yb := -0.04
+	var c_top := Color(tint.r, tint.g, tint.b, 0.0)
+	var c_rim := Color(tint.r * 0.92, tint.g * 0.92, tint.b * 0.92, 1.0)
+	var c_side := Color(tint.r * 0.7, tint.g * 0.7, tint.b * 0.7, 0.4)
+	for i in n:
+		var j := (i + 1) % n
+		var i0: Vector3 = inner[i]
+		var i1: Vector3 = inner[j]
+		var o0: Vector3 = outer[i]
+		var o1: Vector3 = outer[j]
+		# top: bare in the middle, what lies on it gathering toward the rim
+		var m0: Vector3 = mids[i]
+		var m1: Vector3 = mids[j]
+		st.set_normal(Vector3.UP)
+		st.set_color(c_top)
+		st.add_vertex(at + Vector3(0, y1, 0))
+		st.add_vertex(at + m1 + Vector3(0, y1, 0))
+		st.add_vertex(at + m0 + Vector3(0, y1, 0))
+		for pair in [[m0, c_top], [m1, c_top], [i1, c_rim], [m0, c_top], [i1, c_rim], [i0, c_rim]]:
+			st.set_color(pair[1])
+			st.add_vertex(at + (pair[0] as Vector3) + Vector3(0, y1, 0))
+		# bevel
+		var bn := (Vector3(o0.x, 0, o0.z).normalized() * 0.6 + Vector3.UP * 0.8).normalized()
+		st.set_normal(bn)
+		st.set_color(c_rim)
+		for v in [i0 + Vector3(0, y1, 0), i1 + Vector3(0, y1, 0), o1 + Vector3(0, y0, 0), i0 + Vector3(0, y1, 0), o1 + Vector3(0, y0, 0), o0 + Vector3(0, y0, 0)]:
+			st.add_vertex(at + v)
+		# skirt
+		st.set_normal(Vector3(o0.x, 0, o0.z).normalized())
+		st.set_color(c_side)
+		for v in [o0 + Vector3(0, y0, 0), o1 + Vector3(0, y0, 0), o1 + Vector3(0, yb, 0), o0 + Vector3(0, y0, 0), o1 + Vector3(0, yb, 0), o0 + Vector3(0, yb, 0)]:
+			st.add_vertex(at + v)
+
+
+## A rock: a ball pushed out of shape, its underside cut flat, every face its own facet.
+func _rock_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 9
+	sm.rings = 5
+	var arr := sm.get_mesh_arrays()
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var seed_k := rng.randi()
+	var moved := {}
+	for i in vs.size():
+		var v := vs[i]
+		var key := Vector3i((v * 40.0).round())      # (the ball's seam and poles share points: they move together)
+		if not moved.has(key):
+			var f := 0.72 + 0.5 * float(hash([key, seed_k]) % 1000) / 1000.0
+			var nv := v * f
+			nv.y = maxf(nv.y, -0.12)
+			moved[key] = nv
+		vs[i] = moved[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in idx:
+		st.add_vertex(vs[i])
+	st.generate_normals()
+	return st.commit()
+
+
+func _dio_material() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = SLAB_GLSL
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("stone", _dio.get("stone", Color(0.5, 0.5, 0.5)))
+	m.set_shader_parameter("cover_c", _dio.get("cover", Color.WHITE))
+	m.set_shader_parameter("cover_k", float(_dio.get("cover_k", 0.5)))
+	m.set_shader_parameter("gloss", float(_dio.get("gloss", 0.0)))
+	var tp := "res://assets/ground/%s.png" % str(_dio.get("tex", "grit"))
+	if ResourceLoader.exists(tp):
+		m.set_shader_parameter("det", load(tp))
+	return m
+
+
+## The slabs every zone lies on (one mesh), the shade they throw on the ground between them, and
+## the big pieces round the field's edge (one mesh drawn many times).
+func _build_dio() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(theme.get("name", "")))
+	var wob := float(_dio.get("wobble", 0.02))
+	var rects: Array = []      # [center, size]
+	for p in 2:
+		for z in 5:
+			rects.append([monster_zone_pos(p, z), Vector2(1.14, 1.12)])
+			rects.append([spell_zone_pos(p, z), Vector2(0.9, 1.12)])
+		for pos in [deck_pos(p), gy_pos(p), banish_pos(p), field_pos(p), extra_pos(p)]:
+			rects.append([pos, Vector2(0.88, 1.14)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shade := Image.create(384, 244, false, Image.FORMAT_L8)
+	shade.fill(Color.BLACK)
+	for r in rects:
+		var at: Vector3 = r[0]
+		var sz: Vector2 = r[1]
+		_slab_into(st, Vector3(at.x, 0, at.z), sz, table_y - 0.006, wob, rng)
+		# (the mat is 12 x 7.6 m; its picture's x runs with x, its y with z)
+		var px := int((at.x / 12.0 + 0.5) * 384.0)
+		var pz := int((at.z / 7.6 + 0.5) * 244.0)
+		var hw := int(sz.x / 12.0 * 384.0 / 2.0)
+		var hh := int(sz.y / 7.6 * 244.0 / 2.0)
+		shade.fill_rect(Rect2i(px - hw, pz - hh, hw * 2, hh * 2), Color.WHITE)
+	var mat := _dio_material()
+	var slabs := MeshInstance3D.new()
+	slabs.mesh = st.commit()
+	slabs.material_override = mat
+	slabs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(slabs)
+	# The shade: the slabs' footprints, softened (made small and big again), a little toward the sun's far side.
+	shade.resize(96, 61, Image.INTERPOLATE_BILINEAR)
+	shade.resize(384, 244, Image.INTERPOLATE_CUBIC)
+	_mat_m.set_shader_parameter("slab_shade", ImageTexture.create_from_image(shade))
+	# Round the edge: rocks of the same stone, in three lumpy shapes, some alone, some in twos and
+	# threes, bigger at the corners; fewer on a phone.
+	var spots: Array = []
+	var step := 0.8 if not (Device.mobile() or Settings.device_lite()) else 1.5
+	var x := -6.0
+	while x <= 6.0:
+		for zz in [-3.98, 3.98]:
+			if rng.randf() < 0.82:
+				spots.append(Vector3(x + rng.randf_range(-0.2, 0.2), 0, zz + signf(zz) * rng.randf_range(-0.05, 0.3)))
+		x += step * rng.randf_range(0.7, 1.4)
+	var z := -3.4
+	while z <= 3.4:
+		for xx in [-6.22, 6.22]:
+			if rng.randf() < 0.82:
+				spots.append(Vector3(xx + signf(xx) * rng.randf_range(-0.05, 0.3), 0, z + rng.randf_range(-0.2, 0.2)))
+		z += step * rng.randf_range(0.7, 1.4)
+	for sp0 in spots.duplicate():
+		if rng.randf() < 0.45:      # (a smaller one leaning on it)
+			spots.append((sp0 as Vector3) + Vector3(rng.randf_range(-0.4, 0.4), -1.0, rng.randf_range(-0.3, 0.3)))
+	for sx in [-1, 1]:
+		for sz2 in [-1, 1]:
+			spots.append(Vector3(sx * 6.25, 9.0, sz2 * 4.02))      # (y 9: a corner piece; y -1: a small one)
+	var shapes: Array = []
+	for k in 3:
+		shapes.append([_rock_mesh(rng), []])
+	for sp in spots:
+		(shapes[rng.randi() % 3][1] as Array).append(sp)
+	for shp in shapes:
+		var list: Array = shp[1]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = shp[0]
+		mm.instance_count = list.size()
+		for i in list.size():
+			var sp: Vector3 = list[i]
+			var corner := sp.y > 1.0
+			var small := sp.y < -0.5
+			var w := rng.randf_range(1.0, 1.4) if corner else (rng.randf_range(0.25, 0.42) if small else rng.randf_range(0.5, 0.95))
+			var h := w * rng.randf_range(0.45, 0.75)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))).scaled(Vector3(w, h, w * rng.randf_range(0.7, 1.15)))
+			mm.set_instance_transform(i, Transform3D(b, Vector3(sp.x, h * 0.12, sp.z)))
+		var rim := MultiMeshInstance3D.new()
+		rim.multimesh = mm
+		rim.material_override = mat
+		add_child(rim)
+	# Tall shards at the far corners and along the sides (an ice field): they glow a little.
+	if _dio.has("crystals") and not Settings.device_lite():
+		var cc: Color = _dio["crystals"]
+		var cm := StandardMaterial3D.new()
+		cm.albedo_color = Color(cc.r, cc.g, cc.b, 0.82)
+		cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		cm.roughness = 0.08
+		cm.metallic_specular = 0.9
+		cm.emission_enabled = true
+		cm.emission = cc
+		cm.emission_energy_multiplier = 0.35
+		for base in [Vector3(-7.4, 0, -3.6), Vector3(7.5, 0, -3.2), Vector3(-7.6, 0, 2.6), Vector3(7.5, 0, 3.4), Vector3(-7.0, 0, -0.4), Vector3(7.1, 0, 0.3)]:
+			for k in rng.randi_range(3, 5):
+				var sh := CylinderMesh.new()
+				sh.top_radius = 0.0
+				sh.bottom_radius = rng.randf_range(0.16, 0.34)
+				sh.height = rng.randf_range(0.8, 2.1)
+				sh.radial_segments = 5
+				sh.rings = 1
+				var mi := MeshInstance3D.new()
+				mi.mesh = sh
+				mi.material_override = cm
+				mi.position = base + Vector3(rng.randf_range(-0.5, 0.5), sh.height * 0.42, rng.randf_range(-0.5, 0.5))
+				mi.rotation = Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.35, 0.35))
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mi)
+
+
 ## (0.99.0) The colour the field's lines are drawn in: warm gold out in the open (both sides), each
 ## side's own colour, lightened, in the lit arenas of the night.
 func trim(p: int) -> Color:
@@ -282,6 +536,10 @@ uniform float field_shade = 1.0;
 uniform vec3 trim_a : source_color = vec3(1.0, 0.85, 0.54);
 uniform vec3 trim_f : source_color = vec3(1.0, 0.85, 0.54);
 uniform vec3 trim_b : source_color = vec3(0.56, 0.77, 1.0);
+// A field built as a model: where the slabs stand (soft-edged), to shade the ground round them.
+uniform float dio = 0.0;
+uniform sampler2D slab_shade : filter_linear;
+uniform int surface_out = 0;
 //GROUND//
 float sd_dia(vec2 q, vec2 b) { return abs(q.x) / b.x + abs(q.y) / b.y - 1.0; }
 float f_fill(float d, float aa) { return 1.0 - smoothstep(0.0, aa, d); }
@@ -372,7 +630,19 @@ void fragment() {
 	vec2 e = abs(p) - vec2(5.75, 3.6);
 	float frame = line_aa(abs(max(e.x, e.y)), 0.03);
 	col += side * frame * 0.8 * (1.0 - wild);
-	if (wild > 0.0) {
+	if (dio > 0.0) {
+		// its own ground gives way to the land round it along a ragged edge, not a ruled line
+		float edge = smoothstep(-0.55, 0.0, max(abs(p.x) - 5.9, abs(p.y) - 3.72) + (g_fbm(p * 1.3 + 2.0) - 0.5) * 1.1);
+		if (edge > 0.0) {
+			vec3 outc = ground_sun(ground_detail(ground_lit(p, surface_out, TIME), p), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));
+			col = mix(col, outc, edge);
+		}
+		float sh = texture(slab_shade, UV).r;
+		col *= 1.0 - 0.42 * smoothstep(0.05, 0.6, sh);
+		// the line between the two sides: a shallow groove
+		col *= 1.0 - 0.4 * line_aa(abs(p.y), 0.035) * (1.0 - smoothstep(5.3, 5.7, abs(p.x)));
+	}
+	if (wild > 0.0 && dio <= 0.0) {
 		// (0.99.0) On the ground: a fine double frame with a flourish at each corner, and a center
 		// line that thins toward its ends, yours on the left and theirs on the right, meeting at
 		// a small winged emblem.
@@ -427,10 +697,13 @@ void fragment() {
 		sh.code = FieldThemes.with_shadows(sh.code)
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	FieldThemes.detail_into(m, 0 if turbo else int(theme.get("surface", 0)))
+	FieldThemes.detail_into(m, 0 if turbo else int(_dio.get("gap", theme.get("surface", 0))))
+	if not _dio.is_empty():
+		m.set_shader_parameter("dio", 1.0)
+		m.set_shader_parameter("surface_out", int(theme.get("surface", 0)))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A Turbo Duel's field is a hologram over the road, never painted ground.
-	m.set_shader_parameter("surface", 0 if turbo else int(theme.get("surface", 0)))
+	m.set_shader_parameter("surface", 0 if turbo else int(_dio.get("gap", theme.get("surface", 0))))
 	m.set_shader_parameter("dark_paint", 1.0 if theme.get("dark_paint", false) else 0.0)
 	m.set_shader_parameter("base", theme["base"])
 	m.set_shader_parameter("accent", theme["accent"])
@@ -1072,7 +1345,7 @@ func _build_arena() -> void:
 	add_child(arena)
 	arena.build_arena(theme)
 	# (0.99.0: no corner pylons out in the open; the lit arenas keep their four lights)
-	for corner in ([] if theme.get("day", false) else [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]):
+	for corner in ([] if (theme.get("day", false) or not _dio.is_empty()) else [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]):
 		var col: Color = theme["accent"] if corner.z > 0 else theme["accent2"]
 		var pylon := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
@@ -1149,6 +1422,7 @@ uniform int icon = 0;
 uniform float dark_paint = 0.0;
 uniform vec2 extent = vec2(1.0, 1.0);
 uniform float flip = 1.0;
+uniform float engrave = 0.0;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sd_box(vec2 p, vec2 b, float r) {
 	vec2 q = abs(p) - b + r;
@@ -1196,6 +1470,7 @@ void fragment() {
 		ic = 1.0 - smoothstep(0.0, 0.08, r - (0.52 + 0.3 * cos(ang * 5.0)));
 	}
 	a = max(a, ic * 0.8 * wear);
+	if (engrave > 0.0) { a = max(line * 0.28, ic * 0.7); }      // (on a slab: only its sign and a hint of an edge)
 	vec3 lit = mix(color.rgb, vec3(1.0), 0.18 + 0.3 * max(line, ic));
 	ALBEDO = mix(lit, mix(color.rgb * 0.3, vec3(0.05, 0.1, 0.3), 0.6), dark_paint);
 	ALPHA = a * clamp(0.62 + intensity * 0.38, 0.0, 1.0);
@@ -1212,7 +1487,10 @@ void fragment() {
 	m.set_shader_parameter("icon", icon)
 	m.set_shader_parameter("extent", size)
 	m.set_shader_parameter("flip", -1.0 if flip else 1.0)
-	m.set_shader_parameter("dark_paint", 1.0 if theme.get("dark_paint", false) else 0.0)
+	m.set_shader_parameter("dark_paint", 1.0 if (theme.get("dark_paint", false) and _dio.is_empty()) else 0.0)
+	if not _dio.is_empty():
+		m.set_shader_parameter("engrave", 1.0)
+		m.set_shader_parameter("color", _dio.get("ink", Color.WHITE))
 	_zone_mats.append(m)
 	mi.material_override = m
 	mi.position = pos + Vector3(0, 0.002, 0)

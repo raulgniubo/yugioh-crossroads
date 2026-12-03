@@ -16,6 +16,17 @@ func _ready() -> void:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/ar_%s_top.png" % key)
+		for arg in OS.get_cmdline_user_args():
+			# --field-look=sea: a Field Spell's place spread over this field, in a second picture
+			if arg.begins_with("--field-look=") and FieldLooks.LOOKS.has(arg.trim_prefix("--field-look=")):
+				board.set_field_look(FieldLooks.LOOKS[arg.trim_prefix("--field-look=")], board.field_pos(0))
+				for i in 200:
+					await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/ar_%s_look.png" % key)
+				board.clear_field_look()
+				for i in 120:
+					await get_tree().process_frame
 		var cam := Camera3D.new()
 		cam.fov = 54.0
 		cam.far = 1200.0
