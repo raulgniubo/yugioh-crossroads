@@ -104,14 +104,17 @@ vec2 g_voro(vec2 p) {
 }
 vec3 ground_color(vec2 p, int kind, float t) {
 	if (kind == 1) {
-		float n = g_fbm(p * 1.3);
-		vec3 g = mix(vec3(0.09, 0.27, 0.07), vec3(0.25, 0.52, 0.13), n);
-		g *= 0.84 + 0.32 * g_noise(p * vec2(38.0, 9.0));
-		g *= 0.95 + 0.05 * step(0.5, fract(p.x * 0.42));
+		// (0.99.0) A real lawn is nearly one green: slow, slight changes of tone, mown in stripes;
+		// the blades themselves come from the detail texture (ground_detail).
+		float n = g_fbm(p * 0.7);
+		vec3 g = mix(vec3(0.15, 0.38, 0.07), vec3(0.29, 0.55, 0.12), n);
+		g *= 0.92 + 0.16 * g_noise(p * vec2(38.0, 9.0));
+		g *= 0.93 + 0.07 * smoothstep(0.42, 0.58, fract(p.x * 0.42));
 		vec2 fc = floor(p * 7.0);
 		float fl = step(0.985, g_hash(fc)) * (1.0 - smoothstep(0.12, 0.3, length(fract(p * 7.0) - 0.5)));
 		g = mix(g, mix(vec3(1.0, 0.95, 0.55), vec3(1.0, 0.62, 0.82), g_hash(fc + 3.0)), fl);
-		float path = 1.0 - smoothstep(0.1, 0.34, abs(p.y) + (g_fbm(p * 2.0) - 0.5) * 0.3);
+		// (0.99.0: the dirt path no longer crosses the field itself; it starts beyond its ends)
+		float path = (1.0 - smoothstep(0.1, 0.34, abs(p.y) + (g_fbm(p * 2.0) - 0.5) * 0.3)) * smoothstep(8.5, 12.0, abs(p.x));
 		return mix(g, vec3(0.44, 0.34, 0.2) * (0.8 + 0.4 * g_noise(p * 14.0)), path * 0.85);
 	} else if (kind == 2) {
 		vec2 v = g_voro(p * 0.85 + vec2(g_fbm(p * 0.7)) * 0.7);
@@ -222,11 +225,12 @@ vec3 ground_color(vec2 p, int kind, float t) {
 		return mix(tile, glow, step(0.9, v.y) * 0.3 * pulse);
 	} else if (kind == 13) {
 		// Red dorm lawn at sunset: warm grass, a patch worn bare by a hundred duels, red flowers.
-		float n = g_fbm(p * 1.3);
-		vec3 g = mix(vec3(0.15, 0.29, 0.07), vec3(0.4, 0.54, 0.14), n);
-		g *= 0.84 + 0.32 * g_noise(p * vec2(38.0, 9.0));
-		float worn = smoothstep(0.38, 0.66, g_fbm(p * 0.6 + 3.0)) * (1.0 - smoothstep(4.0, 8.5, length(p * vec2(0.62, 1.0))));
-		g = mix(g, vec3(0.52, 0.37, 0.2) * (0.8 + 0.4 * g_noise(p * 12.0)), worn * 0.75);
+		float n = g_fbm(p * 0.7);
+		vec3 g = mix(vec3(0.19, 0.33, 0.08), vec3(0.34, 0.5, 0.13), n);
+		g *= 0.92 + 0.16 * g_noise(p * vec2(38.0, 9.0));
+		// (0.99.0: the bare patches are fewer, smaller and thinner; they read as mud stains before)
+		float worn = smoothstep(0.52, 0.74, g_fbm(p * 0.6 + 3.0)) * (1.0 - smoothstep(4.0, 8.5, length(p * vec2(0.62, 1.0))));
+		g = mix(g, vec3(0.46, 0.38, 0.2) * (0.85 + 0.3 * g_noise(p * 12.0)), worn * 0.5);
 		vec2 fc = floor(p * 6.0);
 		float fl = step(0.985, g_hash(fc)) * (1.0 - smoothstep(0.12, 0.3, length(fract(p * 6.0) - 0.5))) * (1.0 - worn);
 		g = mix(g, mix(vec3(0.95, 0.2, 0.16), vec3(1.0, 0.95, 0.85), step(0.6, g_hash(fc + 3.0))), fl);
@@ -382,6 +386,77 @@ vec3 ground_lit(vec2 p, int kind, float t) {
 	c *= 1.0 + clamp(dot(slope, vec2(-0.55, -0.8)) * k, -0.3, 0.4);
 	c *= 0.955 + 0.09 * g_noise(p * 33.0 + 7.0);
 	return c;
+}
+// (0.99.0) What paint alone cannot give: the blades of the grass, the grit and pores of stone, the
+// grain of wood, grains of sand, the brushing of steel. One small grey picture per kind of ground
+// (assets/ground, baked by tools/dev/bake_grounds.py), laid over the painted colour twice: at its
+// own size, and much larger and shifted, so its tile never shows as a grid.
+uniform sampler2D g_det : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float g_det_k = 0.0;
+uniform float g_det_s = 0.4;
+uniform float g_det_rot = 0.0;
+vec3 ground_detail(vec3 c, vec2 p) {
+	if (g_det_k <= 0.0) { return c; }
+	vec2 q = mix(p, p.yx, g_det_rot) * g_det_s;
+	float d = texture(g_det, q).r - 0.5;
+	float d2 = texture(g_det, q * 0.29 + vec2(0.37, 0.19)).r - 0.5;
+	return c * (1.0 + (d + d2 * 0.55) * 2.0 * g_det_k);
+}
+// Sun coming down through leaves: warm where it lands, cool shade between, drifting a little as
+// the branches move. Only where there are trees (g_dapple), and not on the lightest machines.
+uniform float g_dapple = 0.0;
+vec3 ground_sun(vec3 c, vec2 p, float t) {
+	if (g_dapple <= 0.0) { return c; }
+	vec2 w = p * 0.14 + vec2(sin(t * 0.31) * 0.03, cos(t * 0.23) * 0.025) + 4.0;
+	float big = g_fbm(w);
+	float leaf = g_fbm(p * 0.9 + vec2(t * 0.05, 0.0));
+	float sun = smoothstep(0.42, 0.56, big * 0.72 + leaf * 0.28);
+	return c * mix(vec3(1.0), mix(vec3(0.36, 0.5, 0.58), vec3(1.36, 1.24, 0.9), sun), g_dapple);
+}
+"""
+
+## Which detail picture goes with each painted ground: [file, how strong, tiles per metre, turned 90°].
+const DETAIL := {
+	1: ["grass", 0.95, 0.42, 0.0], 13: ["grass", 0.95, 0.42, 0.0], 17: ["grass", 0.6, 0.42, 0.0],
+	2: ["grit", 0.8, 0.36, 0.0], 7: ["grit", 0.75, 0.33, 0.0], 9: ["grit", 0.8, 0.33, 0.0], 11: ["grit", 0.9, 0.36, 0.0],
+	15: ["grit", 0.85, 0.4, 0.0], 19: ["grit", 0.8, 0.33, 0.0],
+	3: ["sand", 0.7, 0.45, 0.0], 4: ["sand", 0.85, 0.45, 0.0], 5: ["sand", 0.45, 0.45, 0.0],
+	8: ["metal", 0.7, 0.4, 0.0], 12: ["metal", 0.45, 0.4, 0.0], 14: ["metal", 0.4, 0.4, 0.0], 23: ["metal", 0.7, 0.4, 0.0], 24: ["metal", 0.4, 0.4, 0.0],
+	10: ["wood", 0.8, 0.4, 0.0], 16: ["wood", 0.85, 0.4, 1.0],
+}
+## Grounds under trees: how much of the sun-through-leaves light they take.
+const DAPPLE := {1: 0.9, 13: 0.75, 17: 1.0}
+static var _det_tex := {}
+
+
+## Give a ground material its detail picture (none for clouds, light, plasma, mist).
+static func detail_into(m: ShaderMaterial, kind: int) -> void:
+	m.set_shader_parameter("g_dapple", 0.0 if Settings.device_lite() else float(DAPPLE.get(kind, 0.0)))
+	var d: Array = DETAIL.get(kind, [])
+	if d.is_empty():
+		m.set_shader_parameter("g_det_k", 0.0)
+		return
+	var path := "res://assets/ground/%s.png" % str(d[0])
+	if not _det_tex.has(path):
+		_det_tex[path] = load(path) if ResourceLoader.exists(path) else null
+	if _det_tex[path] == null:
+		m.set_shader_parameter("g_det_k", 0.0)
+		return
+	m.set_shader_parameter("g_det", _det_tex[path])
+	m.set_shader_parameter("g_det_k", float(d[1]))
+	m.set_shader_parameter("g_det_s", float(d[2]))
+	m.set_shader_parameter("g_det_rot", float(d[3]))
+
+
+## (0.99.0) The painted grounds take real shadows: where the level draws shadows at all, the ground
+## is no longer "unshaded", yet keeps exactly the colours it is painted in: no light changes it but
+## the sun's shadow, which darkens it. Without shadows the shader stays as it was (and as cheap).
+static func with_shadows(code: String) -> String:
+	if int(Settings.gfx.get("shadows", 1)) <= 0 or not code.contains("render_mode unshaded;"):
+		return code
+	return code.replace("render_mode unshaded;", "render_mode ambient_light_disabled, specular_disabled;") + """
+void light() {
+	if (LIGHT_IS_DIRECTIONAL) { DIFFUSE_LIGHT += vec3(mix(0.58, 1.0, ATTENUATION)); }
 }
 """
 

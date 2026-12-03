@@ -137,6 +137,23 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	_sky_mat = sky_mat
+	# (0.99.0) On a computer the sky is a real one: clouds lit by the sun by day, stars and a
+	# glow on the horizon by night. A phone, a tablet and the lowest levels keep the plain one.
+	if not (Device.mobile() or Settings.device_lite()) and int(Settings.gfx.get("detail", 2)) >= 1 and not ("--plain-sky" in OS.get_cmdline_user_args()):
+		var ssh := Shader.new()
+		ssh.code = SKY_GLSL
+		var sm := ShaderMaterial.new()
+		sm.shader = ssh
+		sm.set_shader_parameter("sky_top_color", theme["sky_top"])
+		sm.set_shader_parameter("sky_horizon_color", theme["sky_horizon"])
+		sm.set_shader_parameter("ground_horizon_color", theme["sky_horizon"])
+		sm.set_shader_parameter("ground_color", Color(theme["base"]).darkened(0.5))
+		sm.set_shader_parameter("day", 1.0 if theme.get("day", false) else 0.0)
+		sm.set_shader_parameter("sun_dir", Basis.from_euler(Vector3(deg_to_rad(-62.0), deg_to_rad(-18.0), 0)) * Vector3(0, 0, 1))
+		sm.set_shader_parameter("seed", float(hash(str(theme.get("name", ""))) % 97))
+		sky.sky_material = sm
+		sky.radiance_size = Sky.RADIANCE_SIZE_128
+		_sky_mat = sm
 	var env := Environment.new()
 	_env = env
 	env.background_mode = Environment.BG_SKY
@@ -167,6 +184,14 @@ func _build_environment() -> void:
 		env.fog_density = 0.0035
 		env.glow_intensity = 0.25
 		sky_mat.sun_angle_max = 8.0
+		# (0.99.0) A little more air and colour in the open: distance fades to the sky's haze, and
+		# the picture has a touch more contrast and saturation (computers only; phones have their own).
+		if not Device.mobile():
+			env.fog_density = 0.0045
+			env.fog_aerial_perspective = 0.35
+			env.adjustment_enabled = true
+			env.adjustment_contrast = 1.06
+			env.adjustment_saturation = 1.08
 	Settings.fplus_env(env)
 	var key := DirectionalLight3D.new()
 	key.light_color = Color("fff1d6") if theme.get("day", false) else Color("e6f3ff")
@@ -176,6 +201,11 @@ func _build_environment() -> void:
 	# level, for the table and again for each live portrait (430,000 of a phone duel's 620,000
 	# triangles were shadows the level had turned off). Computers keep them as they were.
 	key.shadow_enabled = int(Settings.gfx.get("shadows", 1)) > 0      # (0.97.9: computers too, Very Low has none)
+	# (0.99.0) The shadows fall on the ground itself now (cards, monsters, pylons, the duelists):
+	# kept to the table and what stands near it, so they are sharp where they are seen.
+	key.directional_shadow_max_distance = 42.0
+	key.directional_shadow_fade_start = 0.85
+	key.shadow_blur = 1.3
 	add_child(key)
 	_key = key
 	for side in [-1, 1]:
@@ -210,6 +240,14 @@ func _build_environment() -> void:
 	camera.current = true
 
 
+## (0.99.0) The colour the field's lines are drawn in: warm gold out in the open (both sides), each
+## side's own colour, lightened, in the lit arenas of the night.
+func trim(p: int) -> Color:
+	if theme.get("day", false):
+		return Color("ffe9b0")
+	return Color(theme["accent"] if p == 0 else theme["accent2"]).lightened(0.35)
+
+
 func _build_mat() -> void:
 	var mi := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -232,7 +270,14 @@ uniform vec2 field_o = vec2(0.0);
 uniform vec3 field_glow : source_color = vec3(1.0);
 uniform float field_dark = 0.0;
 uniform float field_shade = 1.0;
+// (0.99.0) The field's fine frame, its center line and emblem: your side's colour, the far side's
+// frame colour, and the far half of the center line.
+uniform vec3 trim_a : source_color = vec3(1.0, 0.85, 0.54);
+uniform vec3 trim_f : source_color = vec3(1.0, 0.85, 0.54);
+uniform vec3 trim_b : source_color = vec3(0.56, 0.77, 1.0);
 //GROUND//
+float sd_dia(vec2 q, vec2 b) { return abs(q.x) / b.x + abs(q.y) / b.y - 1.0; }
+float f_fill(float d, float aa) { return 1.0 - smoothstep(0.0, aa, d); }
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -286,7 +331,7 @@ void fragment() {
 	float wild = step(0.5, float(surface));
 	if (surface > 0) {
 		// Open-air fields: the ground is the mat, the markings are painted on it.
-		col = ground_lit(p, surface, TIME) * (0.78 + 0.3 * vig);
+		col = ground_sun(ground_detail(ground_lit(p, surface, TIME), p), p, TIME) * (0.9 + 0.04 * vig);      // (level with the land around it: the field is part of the ground)
 	}
 	float dark_p = dark_paint;
 	if (field_surface > 0 && field_r > 0.01) {
@@ -294,7 +339,7 @@ void fragment() {
 		// front running outward, lit along its edge.
 		float fd = length((p - field_o) * vec2(1.0, 1.2)) + (g_fbm(p * 1.4 + 5.0) - 0.5) * 1.5;
 		float fm = 1.0 - smoothstep(field_r - 0.45, field_r, fd);
-		vec3 fc = ground_lit(p, field_surface, TIME) * (0.8 + 0.28 * vig) * field_shade;
+		vec3 fc = ground_detail(ground_lit(p, field_surface, TIME), p) * (0.8 + 0.28 * vig) * field_shade;
 		col = mix(col, fc, fm);
 		float front = (1.0 - smoothstep(0.0, 0.3, abs(fd - field_r + 0.2))) * (1.0 - smoothstep(16.0, 19.0, field_r));
 		col += field_glow * front * 1.5;
@@ -312,17 +357,56 @@ void fragment() {
 	vec3 paint = mix(mix(side, vec3(1.0), 0.7), vec3(0.08, 0.14, 0.36), dark_p);
 	// (No emblem in the middle any more: the center of the field stays clear.)
 	col += side * (ring1 + ring2 + ring3) * 0.0;
-	// Center divider and a sweeping scan line
+	// Center divider and a sweeping scan line (a Turbo Duel's hologram keeps these)
 	float mid = line_aa(abs(p.y), 0.025);
 	col += mix(accent, accent2, 0.5) * mid * 0.35 * vig * (1.0 - wild);
-	col = mix(col, paint, line_aa(abs(p.y), 0.014) * 0.5 * wild);
 	float sweep = 1.0 - smoothstep(0.0, 0.6, abs(p.x - (fract(TIME * 0.08) * 16.0 - 8.0)));
 	col += side * sweep * 0.05 * vig * (1.0 - wild);
-	// Frame around the mat
 	vec2 e = abs(p) - vec2(5.75, 3.6);
 	float frame = line_aa(abs(max(e.x, e.y)), 0.03);
 	col += side * frame * 0.8 * (1.0 - wild);
-	col = mix(col, paint, line_aa(abs(max(e.x, e.y)), 0.02) * 0.7 * wild);
+	if (wild > 0.0) {
+		// (0.99.0) On the ground: a fine double frame with a flourish at each corner, and a center
+		// line that thins toward its ends, yours on the left and theirs on the right, meeting at
+		// a small winged emblem.
+		vec3 dk = vec3(0.08, 0.14, 0.36);
+		vec3 ta = mix(trim_a, dk, dark_p);
+		vec3 tf = mix(trim_f, dk, dark_p);
+		vec3 tb = mix(trim_b, dk, dark_p);
+		vec3 fcol = mix(ta, tf, step(0.0, -p.y));
+		vec2 c = vec2(5.75, 3.6);
+		vec2 k = abs(p) - c;
+		float fr = line_aa(abs(max(k.x, k.y)), 0.009) * step(max(k.x, k.y), 0.02);
+		float inner = line_aa(abs(max(k.x + 0.11, k.y + 0.11)), 0.004) * step(0.7, max(-k.x, -k.y)) * 0.6;
+		float deco = f_fill(sd_dia(k, vec2(0.14)), 0.2);
+		deco = max(deco, f_fill(sd_dia(k - vec2(-0.36, 0.0), vec2(0.2, 0.05)), 0.25));
+		deco = max(deco, f_fill(sd_dia(k - vec2(-0.66, 0.0), vec2(0.1, 0.034)), 0.3));
+		deco = max(deco, f_fill(sd_dia(k - vec2(0.0, -0.36), vec2(0.05, 0.2)), 0.25));
+		deco = max(deco, f_fill(sd_dia(k - vec2(0.0, -0.66), vec2(0.034, 0.1)), 0.3));
+		deco = max(deco, (1.0 - smoothstep(0.1, 0.24, abs(sd_dia(k + 0.27, vec2(0.11))))) * 0.9);
+		float fa = max(max(fr, inner), deco);
+		float halo = (1.0 - smoothstep(0.0, 0.16, abs(max(k.x, k.y)))) * step(max(k.x, k.y), 0.16);
+		col = mix(col, fcol, fa * 0.92 * wild);
+		col += fcol * halo * 0.07 * wild * (1.0 - dark_p);
+		float lx = abs(p.x);
+		float taper = mix(0.02, 0.004, smoothstep(0.9, 5.4, lx));
+		float cl = line_aa(abs(p.y), taper) * step(1.0, lx) * (1.0 - smoothstep(5.1, 5.55, lx));
+		cl = max(cl, f_fill(sd_dia(vec2(lx - 4.35, p.y), vec2(0.12, 0.08)), 0.3));
+		vec3 lc = mix(ta, tb, step(0.0, p.x));
+		col = mix(col, lc, cl * 0.9 * wild);
+		col += lc * (1.0 - smoothstep(0.0, 0.1, abs(p.y))) * step(1.0, lx) * (1.0 - smoothstep(4.6, 5.5, lx)) * 0.06 * wild * (1.0 - dark_p);
+		float em = 1.0 - smoothstep(0.1, 0.24, abs(sd_dia(p, vec2(0.2, 0.25))));
+		for (int i = 0; i < 3; i++) {
+			float fi = float(i);
+			float ln = 0.74 - 0.17 * fi;
+			float t = (lx - 0.24) / ln;
+			float yc = 0.085 * fi - 0.05 - 0.28 * t * t;
+			float th = 0.038 * (1.0 - t);
+			em = max(em, (1.0 - smoothstep(0.0, 0.014, abs(p.y - yc) - th)) * step(0.0, t) * step(t, 1.0));
+		}
+		col = mix(col, ta, em * 0.95 * wild);
+		col = mix(col, tb, f_fill(sd_dia(p, vec2(0.085, 0.11)), 0.3) * wild);
+	}
 	ALBEDO = col;
 }
 """
@@ -330,8 +414,12 @@ void fragment() {
 		# The field is a hologram over the road: let the highway show through it.
 		sh.code = sh.code.replace("ALBEDO = col;", "ALBEDO = col; ALPHA = clamp(0.42 + dot(col, vec3(1.0)) * 1.6, 0.0, 1.0);")
 	sh.code = sh.code.replace("//GROUND//", FieldThemes.GROUND_GLSL)
+	if not turbo:
+		sh.code = FieldThemes.with_shadows(sh.code)
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	FieldThemes.detail_into(m, 0 if turbo else int(theme.get("surface", 0)))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# A Turbo Duel's field is a hologram over the road, never painted ground.
 	m.set_shader_parameter("surface", 0 if turbo else int(theme.get("surface", 0)))
 	m.set_shader_parameter("dark_paint", 1.0 if theme.get("dark_paint", false) else 0.0)
@@ -339,6 +427,9 @@ void fragment() {
 	m.set_shader_parameter("accent", theme["accent"])
 	m.set_shader_parameter("accent2", theme["accent2"])
 	m.set_shader_parameter("pattern", theme["pattern"])
+	m.set_shader_parameter("trim_a", trim(0))
+	m.set_shader_parameter("trim_f", trim(1))
+	m.set_shader_parameter("trim_b", Color("8fc4ff") if theme.get("day", false) else Color(theme["accent2"]).lightened(0.35))
 	mi.material_override = m
 	_mat_m = m
 	add_child(mi)
@@ -350,7 +441,66 @@ void fragment() {
 
 var _mat_m: ShaderMaterial
 var _env: Environment
-var _sky_mat: ProceduralSkyMaterial
+var _sky_mat: Material           # ProceduralSkyMaterial, or the cloud sky's ShaderMaterial (the same three colour names)
+
+const SKY_GLSL := """
+shader_type sky;
+uniform vec3 sky_top_color : source_color = vec3(0.2, 0.5, 0.85);
+uniform vec3 sky_horizon_color : source_color = vec3(0.75, 0.89, 1.0);
+uniform vec3 ground_horizon_color : source_color = vec3(0.75, 0.89, 1.0);
+uniform vec3 ground_color : source_color = vec3(0.05, 0.08, 0.04);
+uniform float day = 1.0;
+uniform vec3 sun_dir = vec3(0.3, 0.8, 0.5);
+uniform float seed = 0.0;
+float s_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+float s_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(s_hash(i), s_hash(i + vec2(1.0, 0.0)), u.x), mix(s_hash(i + vec2(0.0, 1.0)), s_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float s_fbm(vec2 p) {
+	float a = 0.5;
+	float s = 0.0;
+	for (int i = 0; i < 5; i++) { s += a * s_noise(p); p = mat2(vec2(1.6, 1.2), vec2(-1.2, 1.6)) * p + 7.3; a *= 0.5; }
+	return s;
+}
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	float up = clamp(d.y, 0.0, 1.0);
+	vec3 col = mix(sky_horizon_color, sky_top_color, pow(up, 0.5));
+	vec3 sd = normalize(sun_dir);
+	float sun = max(dot(d, sd), 0.0);
+	vec3 warm = mix(vec3(1.0, 0.86, 0.62), vec3(1.0, 0.97, 0.9), day);
+	// The sun: a small bright disc and a wide soft glow (by night only a faint glow low down).
+	col += warm * (pow(sun, 900.0) * 6.0 + pow(sun, 24.0) * 0.28 + pow(sun, 4.0) * 0.1) * mix(0.12, 1.0, day);
+	// Clouds on a flat ceiling far overhead, thinning toward the horizon.
+	vec2 cp = d.xz / (d.y + 0.16) * 0.55 + vec2(seed * 3.1, seed * 1.7);
+	float base = s_fbm(cp * 1.1);
+	float fine = s_fbm(cp * 3.7 + 11.0);
+	float cover = smoothstep(0.46, 0.72, base + fine * 0.22) * smoothstep(0.015, 0.22, d.y);
+	float thick = smoothstep(0.5, 0.9, base + fine * 0.15);
+	vec3 lit = mix(sky_horizon_color * 1.05 + 0.12, vec3(1.0, 0.99, 0.97), day);
+	vec3 shade = mix(sky_top_color * 0.35 + sky_horizon_color * 0.25, sky_top_color * 0.5 + vec3(0.42, 0.46, 0.55), day);
+	vec3 cloud = mix(lit, shade, thick * 0.75);
+	cloud += warm * pow(sun, 6.0) * 0.35 * (1.0 - thick);
+	col = mix(col, cloud, cover * mix(0.55, 0.92, day));
+	// Stars, only where the night sky is clear.
+	vec3 sdir = d * 160.0;
+	vec3 cell = floor(sdir);
+	float st = step(0.9965, s_hash(cell.xy + cell.z * 17.0)) * (1.0 - smoothstep(0.0, 0.42, length(fract(sdir) - 0.5)));
+	col += vec3(0.9, 0.95, 1.0) * st * (1.0 - day) * (1.0 - cover) * smoothstep(0.05, 0.3, d.y) * 1.6;
+	// Below the horizon: haze into the ground.
+	if (d.y < 0.0) {
+		col = mix(ground_horizon_color, ground_color, clamp(-d.y * 5.0, 0.0, 1.0));
+	}
+	COLOR = col;
+}
+"""
 var _key: DirectionalLight3D
 var _field_key := ""              # which place the field is right now ("" = its own)
 var _field_glow_c := Color.WHITE
@@ -391,7 +541,7 @@ func set_field_look(look: Dictionary, at: Vector3) -> void:
 	_field_glow_c = look.get("glow", Color.WHITE)
 	if _field_home.is_empty() and _env != null:
 		_field_home = {"amb": _env.ambient_light_color, "amb_e": _env.ambient_light_energy, "fog": _env.fog_light_color,
-			"top": _sky_mat.sky_top_color, "hor": _sky_mat.sky_horizon_color, "key": _key.light_color, "key_e": _key.light_energy}
+			"top": _sky_color("sky_top_color"), "hor": _sky_color("sky_horizon_color"), "key": _key.light_color, "key_e": _key.light_energy}
 	if _field_tw:
 		_field_tw.kill()
 	_field_tw = create_tween()
@@ -437,6 +587,12 @@ func _field_radius(r: float) -> void:
 
 
 ## The light and the sky lean toward the Field Spell's place (and back, with an empty look).
+func _sky_color(prop: String) -> Color:
+	if _sky_mat is ShaderMaterial:
+		return (_sky_mat as ShaderMaterial).get_shader_parameter(prop)
+	return _sky_mat.get(prop)
+
+
 func _field_env(look: Dictionary, secs: float) -> void:
 	if _env == null or _field_home.is_empty():
 		return
@@ -464,9 +620,10 @@ func _field_env(look: Dictionary, secs: float) -> void:
 	_field_env_tw.tween_property(_env, "ambient_light_color", amb, t)
 	_field_env_tw.tween_property(_env, "ambient_light_energy", amb_e, t)
 	_field_env_tw.tween_property(_env, "fog_light_color", fog, t)
-	_field_env_tw.tween_property(_sky_mat, "sky_top_color", top, t)
-	_field_env_tw.tween_property(_sky_mat, "sky_horizon_color", hor, t)
-	_field_env_tw.tween_property(_sky_mat, "ground_horizon_color", hor, t)
+	var pre := "shader_parameter/" if _sky_mat is ShaderMaterial else ""
+	_field_env_tw.tween_property(_sky_mat, pre + "sky_top_color", top, t)
+	_field_env_tw.tween_property(_sky_mat, pre + "sky_horizon_color", hor, t)
+	_field_env_tw.tween_property(_sky_mat, pre + "ground_horizon_color", hor, t)
 	_field_env_tw.tween_property(_key, "light_color", kc, t)
 	_field_env_tw.tween_property(_key, "light_energy", ke, t)
 
@@ -905,7 +1062,8 @@ func _build_arena() -> void:
 	arena.name = "Arena"
 	add_child(arena)
 	arena.build_arena(theme)
-	for corner in [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]:
+	# (0.99.0: no corner pylons out in the open; the lit arenas keep their four lights)
+	for corner in ([] if theme.get("day", false) else [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]):
 		var col: Color = theme["accent"] if corner.z > 0 else theme["accent2"]
 		var pylon := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
@@ -989,17 +1147,18 @@ float sd_box(vec2 p, vec2 b, float r) {
 }
 float fill(float d) { return 1.0 - smoothstep(0.0, 0.06, d); }
 void fragment() {
+	// (0.99.0) A plate of light on the ground: rounded, a bright thin edge, a faint fill that is
+	// strongest just inside the edge, and its sign in the middle.
 	vec2 p = (UV - 0.5) * extent;
-	float d = sd_box(p, extent * 0.5 - 0.03, 0.085);
+	float d = sd_box(p, extent * 0.5 - 0.04, 0.12);
 	float aa = fwidth(d) * 1.2;
-	float w = 0.009;
+	float w = 0.011;
 	float line = 1.0 - smoothstep(w, w + aa, abs(d));
-	// The corners are drawn a little heavier, fading smoothly into the sides.
-	vec2 q = abs(p) / (extent * 0.5);
-	float corner = smoothstep(0.5, 0.9, q.x) * smoothstep(0.5, 0.9, q.y);
-	float bold = (1.0 - smoothstep(w * 1.9, w * 1.9 + aa, abs(d))) * corner;
+	float inside = 1.0 - smoothstep(0.0, aa, d);
+	float rim = inside * (1.0 - smoothstep(0.0, 0.17, -d));
+	float halo = (1.0 - inside) * (1.0 - smoothstep(0.0, 0.04, d));
 	float wear = 1.0;
-	float a = max(line * 0.75, bold);
+	float a = max(line * 0.95, inside * 0.1 + rim * 0.22 + halo * 0.3);
 	vec2 ip = p / 0.15;
 	ip.y *= flip;
 	float ic = 0.0;
@@ -1027,9 +1186,10 @@ void fragment() {
 		float r = length(ip);
 		ic = 1.0 - smoothstep(0.0, 0.08, r - (0.52 + 0.3 * cos(ang * 5.0)));
 	}
-	a = max(a, ic * 0.42 * wear);
-	ALBEDO = mix(mix(color.rgb, vec3(1.0), 0.62), mix(color.rgb * 0.3, vec3(0.05, 0.1, 0.3), 0.6), dark_paint);
-	ALPHA = a * clamp(0.5 + intensity * 0.45, 0.0, 0.95);
+	a = max(a, ic * 0.8 * wear);
+	vec3 lit = mix(color.rgb, vec3(1.0), 0.18 + 0.3 * max(line, ic));
+	ALBEDO = mix(lit, mix(color.rgb * 0.3, vec3(0.05, 0.1, 0.3), 0.6), dark_paint);
+	ALPHA = a * clamp(0.62 + intensity * 0.38, 0.0, 1.0);
 }
 """
 	var mi := MeshInstance3D.new()
@@ -1053,16 +1213,17 @@ void fragment() {
 
 func _build_zones() -> void:
 	for p in 2:
-		var col: Color = theme["accent"] if p == 0 else theme["accent2"]
+		var col: Color = trim(p)
 		var up := p == 1
 		for z in 5:
 			_zone(monster_zone_pos(p, z), Vector2(0.98, 0.98), col, 0.9, 1, up)
 			_zone(spell_zone_pos(p, z), Vector2(0.72, 0.98), col, 0.6, 2, up)
 		_zone(deck_pos(p), Vector2(0.72, 0.98), col, 0.6, 3, up)
 		_zone(gy_pos(p), Vector2(0.72, 0.98), col, 0.6, 4, up)
-		_zone(banish_pos(p), Vector2(0.72, 0.98), BANISH_COLOR, 0.35, 5, up)
-		_zone(field_pos(p), Vector2(0.72, 0.98), Color("3ddc97"), 0.6, 6, up)
-		_zone(extra_pos(p), Vector2(0.72, 0.98), Color("b06bff"), 0.6, 7, up)
+		var open_air: bool = theme.get("day", false)
+		_zone(banish_pos(p), Vector2(0.72, 0.98), col if open_air else BANISH_COLOR, 0.35, 5, up)
+		_zone(field_pos(p), Vector2(0.72, 0.98), col if open_air else Color("3ddc97"), 0.6, 6, up)
+		_zone(extra_pos(p), Vector2(0.72, 0.98), col if open_air else Color("b06bff"), 0.6, 7, up)
 		var bl := Label3D.new()
 		bl.text = "BANISHED"
 		bl.font = UITheme.semi_font()

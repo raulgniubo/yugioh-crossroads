@@ -1648,7 +1648,7 @@ func _place_card() -> void:
 		return
 	var vs := get_viewport_rect().size
 	_home_cont.position = Vector2(CARD_X, 150.0)
-	_home_cont.size = Vector2(maxf(vs.x - 60.0 - CARD_X, 700.0), 236.0)
+	_home_cont.size = Vector2(maxf(vs.x - 60.0 - CARD_X, 700.0), 262.0)
 
 
 ## Arrow keys and the stick: up and down the list; right from it to the Continue card; down from

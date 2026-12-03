@@ -36,6 +36,30 @@ func _ready() -> void:
 		img.save_png("/tmp/insp_%d.png" % k)
 		print("INSP ", k, " ", n)
 		k += 1
+	# A card's own menu (over a hand card), and the Graveyard viewer.
+	hud.show_actions(Vector2(960, 760), [["summon", "Summon", true], ["set", "Set", true], ["activate", "Activate", false], ["special", "Special Summon", true]], true)
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("/tmp/insp_actions.png")
+	hud.hide_actions()
+	var gy: Array = []
+	for n in NAMES.slice(0, 6):
+		var gi := DuelState.CardInst.new()
+		gi.id = int(CardData.NAME_TO_ID.get(str(n).to_lower(), 0))
+		gi.uid = 100 + gy.size()
+		gi.data = CardData.get_card(gi.id)
+		gi.owner = 0
+		gy.append(gi)
+	hud.piles[0][0] = gy
+	hud.player_names = ["Raul", "Kaiba"]
+	hud.pile_usable = func(): return [gy[5], gy[4]]
+	hud.show_piles(0)
+	for i in 30:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("/tmp/insp_piles.png")
+	hud.hide_piles()
 	# The phase moves menu and the phase card, then the pause card.
 	hud.set_phase(DuelState.Phase.MAIN1, true, 1)
 	hud.show_phase_menu(Vector2(760, 560), [["phase:battle", Loc.t("Battle Phase"), false, "swords", Loc.t("Attack with your monsters")],

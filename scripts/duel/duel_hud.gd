@@ -654,7 +654,10 @@ func _build_phase() -> void:
 	_btn_battle.pressed.connect(func(): phase_button.emit("battle"))
 	_btn_battle.icon = UIIcons.tex("swords", 52)
 	_btn_battle.expand_icon = false
-	_btn_battle.add_theme_constant_override("icon_max_width", 26)
+	_btn_battle.add_theme_constant_override("icon_max_width", 30)
+	for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		_btn_battle.add_theme_color_override(k, Color(0.06, 0.05, 0.02))
+	_btn_battle.add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.35))
 	_btn_battle.add_theme_constant_override("h_separation", 12)
 	_phase_vb.add_child(_btn_battle)
 	_btn_end = Button.new()
@@ -1017,7 +1020,7 @@ func show_extra(options: Array) -> void:
 			hide_extra())
 	_extra_panel.add_child(dim)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.052, 0.078, 0.156, 0.97), 22, Color("ffd23a", 0.4)))
+	panel.add_theme_stylebox_override("panel", UIShell.frame_box())      # (0.99.0: the new panels' frame)
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	_extra_panel.add_child(panel)
 	var v := VBoxContainer.new()
@@ -2152,7 +2155,7 @@ func ask_position(card, bits: Array) -> int:
 		return randi() % bits.size()
 	await stage_clear()
 	var root := PanelContainer.new()
-	root.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.042, 0.078, 0.156, 0.97), 22, Color(UITheme.ACCENT, 0.7)))
+	root.add_theme_stylebox_override("panel", UIShell.frame_box())      # (0.99.0: the new panels' frame)
 	root.z_index = 60
 	add_child(root)
 	var v := VBoxContainer.new()
@@ -2441,7 +2444,7 @@ func ask_choice(text: String, answers: Array, card = null) -> int:
 		return randi() % answers.size()
 	await stage_clear()
 	var root := PanelContainer.new()
-	root.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.042, 0.078, 0.156, 0.97), 22, Color(UITheme.ACCENT, 0.7)))
+	root.add_theme_stylebox_override("panel", UIShell.frame_box())      # (0.99.0: the new panels' frame)
 	root.z_index = 60
 	add_child(root)
 	var h := HBoxContainer.new()
@@ -2508,7 +2511,7 @@ func ask_name(text: String, quick: Array, all: Array) -> int:
 		return int(src[randi() % src.size()][0]) if not src.is_empty() else 0
 	await stage_clear()
 	var root := PanelContainer.new()
-	root.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.042, 0.078, 0.156, 0.97), 22, Color(UITheme.ACCENT, 0.7)))
+	root.add_theme_stylebox_override("panel", UIShell.frame_box())      # (0.99.0: the new panels' frame)
 	root.z_index = 60
 	add_child(root)
 	var h := HBoxContainer.new()
@@ -2604,7 +2607,11 @@ func ask_response(text: String, options: Array, button := "Activate", cancel := 
 		return null if (cancel != "" and randf() < 0.3) or options.is_empty() else options[randi() % options.size()]
 	await stage_clear()
 	var root := PanelContainer.new()
-	root.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.072, 0.038, 0.125, 0.97) if tint == Color("ff4dd2") else Color(0.042, 0.078, 0.156, 0.97), 22, Color(tint, 0.7)))
+	var rsb0 := UIShell.frame_box()      # (0.99.0: the new panels' frame, its edge in the prompt's own colour)
+	rsb0.border_color = Color(tint, 0.85)
+	if tint == Color("ff4dd2"):
+		rsb0.bg_color = Color(0.072, 0.038, 0.125, 0.98)
+	root.add_theme_stylebox_override("panel", rsb0)
 	root.z_index = 60
 	add_child(root)
 	var v := VBoxContainer.new()
@@ -3012,11 +3019,7 @@ func show_log() -> void:
 			show_log())
 	_log_panel.add_child(dim)
 	var panel := PanelContainer.new()
-	var psb := UITheme.panel_box(Color(0.03, 0.05, 0.11, 0.96), 22, Color(Comic.SKY, 0.25))
-	psb.content_margin_left = 22
-	psb.content_margin_right = 22
-	psb.content_margin_top = 18
-	psb.content_margin_bottom = 18
+	var psb := UIShell.frame_box()      # (0.99.0: the new panels' frame)
 	psb.shadow_color = Color(0, 0, 0, 0.5)
 	psb.shadow_size = 24
 	panel.add_theme_stylebox_override("panel", psb)

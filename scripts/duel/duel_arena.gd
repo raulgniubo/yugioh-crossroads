@@ -274,13 +274,16 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 """ + FieldThemes.GROUND_GLSL + """
 void fragment() {
 	vec2 p = (UV - 0.5) * size + shift;
-	vec3 col = ground_color(p, surface, TIME) * 0.92;
+	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * haze_amount);
 }
 """
+	sh.code = FieldThemes.with_shadows(sh.code)
 	var gm := ShaderMaterial.new()
 	gm.shader = sh
+	FieldThemes.detail_into(gm, int(theme.get("surface", 1)))
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gm.set_shader_parameter("surface", int(theme.get("surface", 1)))
 	gm.set_shader_parameter("size", size)
 	gm.set_shader_parameter("shift", Vector2(at.x, at.z))
@@ -1738,7 +1741,12 @@ func _heartland() -> void:
 # ------------------------------------------------------------------ fields out in the world
 
 ## A low stone border around the playmat, for fields with no stage under them.
-func _stone_rim(col: Color) -> void:
+func _stone_rim(_col: Color) -> void:
+	# (0.99.0) No kerb round the field any more: its edge is the fine frame painted on the ground
+	# (see DuelBoard._build_mat), so the field lies in its place instead of in a box.
+	if not ("--old-rim" in OS.get_cmdline_user_args()):
+		return
+	var col := _col
 	var m := mat(col, 0.9)
 	for side in [-1, 1]:
 		box(Vector3(12.9, 0.22, 0.42), Vector3(0, 0.02, side * 4.02), m, false)
@@ -1746,6 +1754,43 @@ func _stone_rim(col: Color) -> void:
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
 			box(Vector3(0.7, 0.5, 0.7), Vector3(sx * 6.22, 0.12, sz * 4.02), mat(col.lightened(0.12), 0.85), false)
+
+
+## (0.99.0) Tall trees standing close round an open-air field: only their trunks are in the duel's
+## picture (the crowns are above the camera), and their shade falls across the grass. A couple of
+## fallen logs and drifts of small flowers at the field's edge.
+func _grove(rng: RandomNumberGenerator) -> void:
+	var bark := mat(Color(0.33, 0.23, 0.15), 0.96)
+	var bark2 := mat(Color(0.4, 0.29, 0.19), 0.96)
+	for t in [Vector3(-7.0, 0, -4.5), Vector3(7.2, 0, -4.7), Vector3(-9.3, 0, 1.6), Vector3(9.5, 0, 2.4), Vector3(-3.4, 0, -9.6), Vector3(4.8, 0, -10.2), Vector3(-8.4, 0, 6.6), Vector3(8.8, 0, 6.9)]:
+		var hgt := rng.randf_range(11.0, 13.0)
+		var r := rng.randf_range(0.34, 0.5)
+		cyl(r * 0.72, r, hgt, t + Vector3(0, hgt / 2.0, 0), bark if rng.randf() < 0.5 else bark2, null, 12)
+		cyl(r, r * 1.5, 0.7, t + Vector3(0, 0.3, 0), bark, null, 10)      # (the foot of the trunk spreads)
+		for k in 4:
+			_blob(t + Vector3(rng.randf_range(-2.2, 2.2), hgt + rng.randf_range(0.2, 2.4), rng.randf_range(-2.2, 2.2)), Vector3(rng.randf_range(4.5, 6.5), rng.randf_range(2.6, 3.6), rng.randf_range(4.5, 6.5)),
+					mat(Color(0.15, 0.4, 0.14).lerp(Color(0.3, 0.56, 0.18), rng.randf()), 0.95))
+	for lg in [[Vector3(8.6, 0.24, 5.9), 2.6, 0.25, 0.5], [Vector3(-8.4, 0.2, 4.9), 1.9, 0.2, -0.7], [Vector3(7.6, 0.18, -5.0), 1.5, 0.18, 1.2]]:
+		var log := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = float(lg[2])
+		cm.bottom_radius = float(lg[2]) * 1.1
+		cm.height = float(lg[1])
+		cm.radial_segments = 10
+		log.mesh = cm
+		log.material_override = bark2
+		log.position = lg[0]
+		log.rotation = Vector3(0, float(lg[3]), PI / 2.0)
+		add_child(log)
+	var petals := [mat(Color(1.0, 1.0, 0.96), 0.9), mat(Color(1.0, 0.9, 0.45), 0.9), mat(Color(0.96, 0.78, 0.9), 0.9)]
+	for i in 70:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(7.4, 13.0)
+		var fp := Vector3(sin(a) * d * 1.25, 0.05, cos(a) * d * 0.8)
+		if absf(fp.x) < 6.6 and absf(fp.z) < 4.4:
+			continue
+		for k in rng.randi_range(2, 5):
+			_blob(fp + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.09, 0.05, 0.09), petals[i % 3]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _blob(pos: Vector3, size: Vector3, m: Material) -> MeshInstance3D:
@@ -1794,13 +1839,16 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 """ + FieldThemes.GROUND_GLSL + """
 void fragment() {
 	vec2 p = (UV - 0.5) * 260.0;
-	vec3 col = ground_color(p, surface, TIME) * 0.92;
+	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * 0.85);
 }
 """
+	sh.code = FieldThemes.with_shadows(sh.code)
 	var gm := ShaderMaterial.new()
 	gm.shader = sh
+	FieldThemes.detail_into(gm, surface)
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gm.set_shader_parameter("surface", surface)
 	gm.set_shader_parameter("haze", theme["fog"])
 	ground.material_override = gm
@@ -1882,6 +1930,7 @@ void fragment() {
 			add_child(beach)
 		"meadow":
 			_stone_rim(Color(0.62, 0.6, 0.55))
+			_grove(rng)
 			for i in spots.size():
 				var p: Vector3 = spots[i]
 				if i % 3 == 0:

@@ -35,6 +35,9 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	pic.anchor_left = 0.36
 	pic.anchor_right = 1.0
 	pic.anchor_bottom = 1.0
+	# (The card leans: its top right corner reaches past its own box, and the picture ended at the
+	# box, leaving a dark sliver in that corner. It runs a little wider now; the card's shape cuts it.)
+	pic.offset_right = 60.0
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# The small copy at once; the sharp one follows when it has been read (not on a phone or a
 	# light machine: the small copy is plenty there, and saves the memory).
@@ -56,6 +59,7 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.offset_left = -60.0
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mask.add_child(shade)
 	# The gold frame.
@@ -79,7 +83,7 @@ func _init(tag_icon: String, tag: String, title: String, sub: String, pic_path: 
 	# What it is, its name, when, and the way back in.
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 3)
-	col.position = Vector2(84, 20)
+	col.position = Vector2(84, 22)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(col)
 	var pill := PanelContainer.new()
