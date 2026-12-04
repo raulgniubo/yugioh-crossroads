@@ -29,6 +29,21 @@ func _ready() -> void:
 				board.clear_field_look()
 				for i in 120:
 					await get_tree().process_frame
+		if "--gy-test" in OS.get_cmdline_user_args():
+			# (dev) two cards in each Graveyard and banished pile, stacked the way the board stacks them
+			for p in 2:
+				for pile_at in [[board._gy_cards[p], board.gy_pos(p)], [board._ban_cards[p], board.banish_pos(p)]]:
+					for k in 2:
+						var gc := Card3D.new()
+						gc.setup(46986414 if k == 0 else 89631139)
+						board.add_child(gc)
+						gc.transform = Transform3D(board.table_basis(p, true, true), pile_at[1])
+						(pile_at[0] as Array).append(gc)
+					board._restack(pile_at[0])
+			for i in 30:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/ar_%s_gy.png" % key)
 		if "--top-only" in OS.get_cmdline_user_args():
 			# (quick look while a field is being built: the duel camera's picture alone)
 			print("ARENA ", key)

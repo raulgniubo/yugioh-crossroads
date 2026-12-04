@@ -16,6 +16,27 @@ func _ready() -> void:
 	var hud := DuelHUD.new()
 	add_child(hud)
 	await get_tree().create_timer(0.5).timeout
+	if "--only-new" in OS.get_cmdline_user_args():
+		# (the pieces restyled last: the banners before a duel, a question about an effect, the result's buttons)
+		hud.name_plate(1, "Seto Kaiba", "Presidente de Kaiba Corp  ·  Deck de Kaiba · Battle City", Color("ff5a6e"), 6.0, "Otra vez tú. Lo de la última vez fue suerte.")
+		hud.name_plate(0, "Raul", "Deck de Crimson Powerforce", Color("3fa9ff"), 6.0, "Hagámoslo.")
+		await get_tree().create_timer(1.6).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/insp_plates.png")
+		await get_tree().create_timer(6.0).timeout
+		var rid := int(CardData.NAME_TO_ID.get("red dragon archfiend", 0))
+		var rc := DuelState.CardInst.new()
+		rc.id = rid
+		rc.data = CardData.get_card(rid)
+		rc.owner = 0
+		rc.face_up = true
+		hud.ask_choice(Loc.t("Activate the effect of %s?") % "Red Dragon Archfiend", [Loc.t("Yes"), Loc.t("No")], rc, "Después del cálculo de daño, si esta carta atacó a un monstruo en Posición de Defensa de tu adversario: destruye todos los monstruos en Posición de Defensa que controle tu adversario.")
+		await get_tree().create_timer(1.2).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/insp_ask.png")
+		print("INSP new")
+		get_tree().quit()
+		return
 	var k := 0
 	for n in NAMES:
 		var id := int(CardData.NAME_TO_ID.get(n.to_lower(), 0))

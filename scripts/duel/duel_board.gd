@@ -2042,7 +2042,7 @@ func anim_draw(p: int, inst, deck_count: int) -> void:
 ## onto the zone it is about to stand on, rings going out from it, sparks. A boss: wider, twice.
 func ace_lands(p: int, zone: int, a: Color, b: Color, boss := false) -> void:
 	var at := monster_zone_pos(p, zone)
-	var floor_at := Vector3(at.x, 0.03, at.z)
+	var floor_at := Vector3(at.x, table_y + 0.02, at.z)
 	DuelFx.pillar(self, floor_at, a, 0.5 if not boss else 0.75, 7.0, 0.7, 0.0, 2.4)
 	DuelFx.pillar(self, floor_at, b.lightened(0.3), 0.24 if not boss else 0.4, 7.0, 0.55, 0.05, 2.8)
 	DuelFx.ring(self, floor_at, a, 0.3, 2.2 if not boss else 3.4, 0.55, 0.07)
@@ -2350,7 +2350,7 @@ func chain_spot(inst, p: int) -> Vector3:
 		return Vector3(c.position.x * 0.8, 0.2, -3.0)
 	if c != null and is_instance_valid(c):
 		# (on the table, not where a card held up to be read happens to be)
-		return Vector3(c.position.x, 0.03, c.position.z - (0.3 if c.position.y > 0.6 else 0.0))
+		return Vector3(c.position.x, table_y + 0.02, c.position.z - (0.3 if c.position.y > 0.6 else 0.0))
 	if inst != null and state_ref != null:
 		var ps = state_ref.players[int(inst.owner)]
 		if ps.gy.has(inst):
@@ -2715,7 +2715,7 @@ func anim_tribute(inst) -> void:
 	var col: Color = ATTR_COLORS.get(str(inst.data.get("attribute", "")), UITheme.GOLD)
 	var lit := col.lerp(Color.WHITE, 0.35)
 	c.set_glow(true, lit)
-	var floor_at := Vector3(c.position.x, 0.03, c.position.z)
+	var floor_at := Vector3(c.position.x, table_y + 0.02, c.position.z)
 	DuelFx.rect(self, floor_at, lit, 1.0, 1.35, 0.4, not bool(inst.attack_pos) if "attack_pos" in inst else false, 2.2)
 	var rise := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	rise.tween_property(c, "position:y", 0.95, Settings.t(0.28))
@@ -2765,7 +2765,7 @@ func _consume_orbs(at: Vector3) -> void:
 	if n >= 2:
 		shade(0.9, 0.45)
 	var main: Color = _orb_cols[0] if not _orb_cols.is_empty() else UITheme.GOLD
-	var floor_at := Vector3(at.x, 0.03, at.z)
+	var floor_at := Vector3(at.x, table_y + 0.02, at.z)
 	DuelFx.glyph(self, floor_at, main, 0.8 + 0.2 * k, 0.85, {"rings": int(k), "ticks": 24, "star": 0, "turn": 2.4})
 	var tw := create_tween().set_parallel()
 	for i in n:
@@ -2982,7 +2982,7 @@ func soul(from: Vector3, to: Vector3, color: Color, dur := 0.32, size := 0.3) ->
 			o.queue_free()
 		DuelFx.glow(self, to, color, size * 3.0, 0.3, 0.4)
 		if to.y < 0.6:
-			DuelFx.ring(self, Vector3(to.x, 0.03, to.z), color, 0.15, 0.6, 0.35, 0.05))
+			DuelFx.ring(self, Vector3(to.x, table_y + 0.02, to.z), color, 0.15, 0.6, 0.35, 0.05))
 
 
 ## The card just put on a pile (Graveyard or banished) stays unseen until the light carrying it gets there.
@@ -3008,7 +3008,7 @@ func anim_bounce(inst) -> void:
 	c.set_glow(true, wind)
 	var at := c.position
 	DuelFx.spiral(self, at + Vector3(0, 0.5, 0), Color.WHITE, wind, 0.95, 0.55, {"flat": false, "arms": 3, "twist": 3.0, "speed": 9.0, "energy": 2.0, "open": 0.18})
-	DuelFx.ring(self, Vector3(at.x, 0.03, at.z), wind, 0.3, 1.1, 0.4, 0.05)
+	DuelFx.ring(self, Vector3(at.x, table_y + 0.02, at.z), wind, 0.3, 1.1, 0.4, 0.05)
 	Sfx.play("whoosh", -6.0, 1.5)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(c, "position:y", c.position.y + 1.1, Settings.t(0.26)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
@@ -3199,7 +3199,7 @@ func effect_burst(inst, color: Color) -> void:
 		return
 	c.set_glow(true, color)
 	var at := c.global_position
-	var floor_at := Vector3(at.x, 0.03, at.z)
+	var floor_at := Vector3(at.x, table_y + 0.02, at.z)
 	var sideways: bool = "attack_pos" in inst and not bool(inst.attack_pos)
 	DuelFx.rect(self, floor_at, color, 1.0, 1.7, 0.5, sideways, 2.6, 0.7)
 	DuelFx.glyph(self, floor_at, color, 0.95, 0.9, {"rings": 1, "ticks": 28, "star": 0, "turn": 2.2, "energy": 2.4})
@@ -3344,7 +3344,7 @@ func anim_battle(p: int, inst, target) -> void:
 		cam_punch(3.2 + clampf(float(inst.atk()) / 1000.0, 0.0, 4.0) * 0.6, lean)
 	else:
 		# Nothing in the way: the blow goes all the way to the duelist.
-		_burst(Vector3(goal.x, 0.05, goal.z), Color("ff5a6a"), 2.4)
+		_burst(Vector3(goal.x, table_y + 0.04, goal.z), Color("ff5a6a"), 2.4)
 		_flash(goal, Color("ffd0c0"))
 		shake(0.5)
 		cam_punch(5.5, lean * 1.6)
@@ -3377,7 +3377,7 @@ func anim_finisher(p: int, inst, target) -> void:
 	var tc := card_for(target) if target != null else null
 	var toward := -1.0 if p == 0 else 1.0
 	var goal: Vector3 = tc.position if tc != null else Vector3(0, 0.9, toward * 5.4)
-	var floor_at := Vector3(goal.x, 0.02, goal.z)
+	var floor_at := Vector3(goal.x, table_y + 0.01, goal.z)
 	var col: Color = ATTR_COLORS.get(str(inst.data.get("attribute", "")), Color("ffd27a"))
 	var slow_ok := absf(Engine.time_scale - 1.0) < 0.01 and Settings.anim_speed <= 2.0
 	var dir := goal - home.origin
@@ -3733,7 +3733,9 @@ func _restack(pile: Array) -> void:
 	for k in pile.size():
 		var gc = pile[k]
 		if gc != null and is_instance_valid(gc):
-			(gc as Card3D).position.y = 0.02 + k * 0.015
+			# (0.99.0, later, Raul: "two cards in my Graveyard and none to be seen".) On the fields with
+			# raised slabs the table is higher; without table_y the first cards lay inside the slab.
+			(gc as Card3D).position.y = table_y + 0.02 + k * 0.015
 
 
 func _add_to_banished(inst) -> void:
@@ -3882,7 +3884,7 @@ func anim_destroy(inst, overlays: Array = [], how := {}) -> void:
 			c.position = home + Vector3(sin(t * 60.0) * 0.04, 0.03, cos(t * 47.0) * 0.03)
 			c.flash(t * 3.0), 0.0, 1.0, Settings.t(0.15))
 	await tw.finished
-	var floor_at := Vector3(home.x, 0.03, home.z)
+	var floor_at := Vector3(home.x, table_y + 0.02, home.z)
 	if kind == "battle" and dir != Vector3.ZERO:
 		_slash(home + Vector3(0, 0.32, 0), dir, red.lightened(0.5))
 	var tw2 := create_tween().set_parallel()
@@ -4033,7 +4035,7 @@ func anim_travel(kind: String, p: int, inst) -> void:
 			pile_flare(gy, blue)
 			soul(gy + Vector3(0, 0.3, 0), deck, blue, 0.3)
 			await _wait(0.3)
-			DuelFx.ring(self, Vector3(deck.x, 0.03, deck.z), blue, 0.3, 0.9, 0.35, 0.05)
+			DuelFx.ring(self, Vector3(deck.x, table_y + 0.02, deck.z), blue, 0.3, 0.9, 0.35, 0.05)
 		"mill":
 			soul(deck, gy, Color("c8d4ff"), 0.26, 0.26)
 			_add_to_gy(inst)
@@ -4081,7 +4083,7 @@ func anim_negated(inst) -> void:
 	if c != null and (not is_instance_valid(c) or _opp_hand.has(c) or c.position.y > 0.6):
 		c = null      # (in a hand, or held up to be read: the seal lands where it stands on the table)
 	var spot := chain_spot(inst, int(inst.owner))
-	var at := Vector3(spot.x, 0.05, spot.z)
+	var at := Vector3(spot.x, table_y + 0.04, spot.z)
 	var red := Color("ff3b4a")
 	var seal := DuelFx.glyph(self, at, red, 0.9, 1.0, {"rings": 2, "ticks": 12, "star": 4, "turn": -0.5, "energy": 3.2, "keep": true})
 	DuelFx.rect(self, at, red, 1.7, 1.0, 0.3, false, 3.0, 0.8)
@@ -4109,7 +4111,7 @@ func anim_negated(inst) -> void:
 ## A pile lights up: a card is coming out of it or going onto it (the Deck for a search, the
 ## Graveyard for a card that comes back).
 func pile_flare(at: Vector3, color: Color) -> void:
-	DuelFx.glyph(self, Vector3(at.x, 0.02, at.z), color, 0.7, 0.6, {"rings": 1, "ticks": 20, "star": 0, "turn": 1.6})
+	DuelFx.glyph(self, Vector3(at.x, table_y + 0.01, at.z), color, 0.7, 0.6, {"rings": 1, "ticks": 20, "star": 0, "turn": 1.6})
 	DuelFx.pillar(self, Vector3(at.x, 0.0, at.z), color, 0.3, 2.2, 0.5, 0.0, 1.8)
 
 

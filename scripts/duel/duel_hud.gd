@@ -1213,40 +1213,49 @@ func name_plate(p: int, title: String, sub: String, color: Color, hold := 1.5, q
 	add_child(root)
 	var w := 760.0
 	var y := vs.y - 230.0
-	var band := Polygon2D.new()
+	# (0.99.0, Raul: "the banners before a duel are still the shiny old colour".) The new look: a dark
+	# navy band, a thin gold rim, the side's colour only as the bar on its outer end and a faint wash.
+	var side_col := Color("3fa9ff") if not right else Color("ff5a6e")
 	var slant := 46.0
-	band.polygon = PackedVector2Array([Vector2(slant, 0), Vector2(w, 0), Vector2(w - slant, 124), Vector2(0, 124)])
-	band.color = Comic.INK
-	band.position = Vector2(0, 8)
-	root.add_child(band)
+	var shape := PackedVector2Array([Vector2(slant, 0), Vector2(w, 0), Vector2(w - slant, 124), Vector2(0, 124)])
+	var shadow := Polygon2D.new()
+	shadow.polygon = shape
+	shadow.color = Color(0, 0, 0, 0.45)
+	shadow.position = Vector2(0, 8)
+	root.add_child(shadow)
 	var band2 := Polygon2D.new()
-	band2.polygon = band.polygon
-	band2.color = (Comic.RED if right else Comic.BLUE).darkened(0.1)
+	band2.polygon = shape
+	band2.color = Color(0.045, 0.065, 0.125, 0.97)
 	root.add_child(band2)
+	var wash := Polygon2D.new()
+	wash.polygon = shape
+	wash.vertex_colors = PackedColorArray([Color(side_col, 0.0 if right else 0.22), Color(side_col, 0.22 if right else 0.0), Color(side_col, 0.22 if right else 0.0), Color(side_col, 0.0 if right else 0.22)])
+	root.add_child(wash)
 	var rim := Line2D.new()
 	rim.points = PackedVector2Array([Vector2(slant, 0), Vector2(w, 0), Vector2(w - slant, 124), Vector2(0, 124), Vector2(slant, 0)])
-	rim.width = 6
-	rim.default_color = Comic.INK
+	rim.width = 2.5
+	rim.default_color = Color(UIShell.GOLD, 0.9)
 	rim.joint_mode = Line2D.LINE_JOINT_ROUND
+	rim.antialiased = true
 	root.add_child(rim)
 	var edge := Polygon2D.new()
-	edge.polygon = PackedVector2Array([Vector2(slant, 0), Vector2(slant + 16, 0), Vector2(16, 124), Vector2(0, 124)]) if not right else PackedVector2Array([Vector2(w - 16, 0), Vector2(w, 0), Vector2(w - slant, 124), Vector2(w - slant - 16, 124)])
-	edge.color = Comic.YELLOW
+	edge.polygon = PackedVector2Array([Vector2(slant, 0), Vector2(slant + 12, 0), Vector2(12, 124), Vector2(0, 124)]) if not right else PackedVector2Array([Vector2(w - 12, 0), Vector2(w, 0), Vector2(w - slant, 124), Vector2(w - slant - 12, 124)])
+	edge.color = side_col
 	root.add_child(edge)
 	var line := ColorRect.new()
-	line.color = Color(1, 1, 1, 0.55)
-	line.position = Vector2(slant + 30, 78)
-	line.size = Vector2(w - slant * 2 - 60, 2)
+	line.color = Color(UIShell.GOLD, 0.8)
+	line.size = Vector2(150, 3)
+	line.position = Vector2(w - slant - 30 - 150, 78) if right else Vector2(slant + 34, 78)
 	root.add_child(line)
-	var nm := Comic.label(title.to_upper(), 60, Color.WHITE, 12)
+	var nm := Comic.label(title.to_upper(), 58, Color.WHITE, 6)
 	nm.position = Vector2(slant + 34, 0)
 	nm.size = Vector2(w - slant * 2 - 60, 78)
 	nm.clip_text = true
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(nm)
-	var sb := UITheme.label(sub, 24, Comic.YELLOW, UITheme.semi_font())
-	sb.position = Vector2(slant + 34, 82)
+	var sb := UITheme.label(sub, 24, Color("ffd27a"), UITheme.semi_font())
+	sb.position = Vector2(slant + 34, 84)
 	sb.size = Vector2(w - slant * 2 - 60, 36)
 	sb.clip_text = true
 	sb.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
