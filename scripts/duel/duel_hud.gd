@@ -800,8 +800,16 @@ func _process(delta: float) -> void:
 	# (0.98.3) The pause screen is drawn over everything; it must also be the one that gets the
 	# clicks. A question that came up after it (Lumen asking to use her effect) was added later and
 	# took the clicks through it (Godot hands a click to the last one added, whatever is drawn on top).
-	if _overlay != null and is_instance_valid(_overlay) and _overlay.get_index() != get_child_count() - 1:
-		move_child(_overlay, -1)
+	# (0.99.0, later, Raul: "pause, Settings, and nothing can be touched".) That rule also put the
+	# pause screen over the Settings it had just opened: drawn underneath, but taking every click.
+	# A panel opened from the pause (Settings) stays above it.
+	if _overlay != null and is_instance_valid(_overlay):
+		var top := get_child_count() - 1
+		# (the same for the Side Deck screen, opened from the result of a Match's game)
+		while top > 0 and (get_child(top) is SidePanel or get_child(top) is SideSwap):
+			top -= 1
+		if _overlay.get_index() < top:
+			move_child(_overlay, top)
 	_pill_t += delta
 	# (0.99.0, Raul: the Field Spell's note sat right against the turn buttons.) It keeps a gap
 	# under whatever is lowest in that column now, the buttons' card or the pill alone.

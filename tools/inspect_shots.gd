@@ -16,6 +16,64 @@ func _ready() -> void:
 	var hud := DuelHUD.new()
 	add_child(hud)
 	await get_tree().create_timer(0.5).timeout
+	if "--only-settings" in OS.get_cmdline_user_args():
+		# (Raul: "pause, then Settings, in a duel: nothing can be touched".) Open them the way the
+		# duel does and press things with a real click, or a real touch with --touch.
+		hud.pause_action.connect(func(act):
+			if act == "settings":
+				SettingsPanel.open(hud))      # (what DuelScene._on_pause_action does)
+		hud.show_pause()
+		await get_tree().create_timer(0.8).timeout
+		var touch := "--touch" in OS.get_cmdline_user_args()
+		var press := func(at: Vector2):
+			var win: Vector2 = get_viewport().get_final_transform() * at
+			for down in [true, false]:
+				if touch:
+					var t := InputEventScreenTouch.new()
+					t.position = win
+					t.pressed = down
+					Input.parse_input_event(t)
+				else:
+					var mb := InputEventMouseButton.new()
+					mb.button_index = MOUSE_BUTTON_LEFT
+					mb.position = win
+					mb.global_position = win
+					mb.pressed = down
+					Input.parse_input_event(mb)
+				await get_tree().create_timer(0.12).timeout
+		# the pause card's Settings row
+		var row: Button = null
+		for b in hud.find_children("*", "Button", true, false):
+			for l in (b as Node).find_children("*", "Label", true, false):
+				if (l as Label).text == Loc.t("Settings"):
+					row = b
+		print("SET row found=", row != null)
+		await press.call(row.get_global_transform() * (row.size / 2.0))
+		await get_tree().create_timer(1.5).timeout
+		var panels := get_tree().get_nodes_in_group("side_panels")
+		print("SET panels open=", panels.size())
+		get_viewport().get_texture().get_image().save_png("/tmp/insp_settings1.png")
+		if panels.size() > 0:
+			var sp: Control = panels[0]
+			var btns: Array = sp.find_children("*", "BaseButton", true, false).filter(func(x): return (x as Control).is_visible_in_tree() and not (x as BaseButton).disabled)
+			print("SET buttons in it=", btns.size())
+			# press the third section on the left, then see whether the panel answered
+			var names := []
+			for b in btns.slice(0, 8):
+				names.append((b as BaseButton).text if "text" in b else "?")
+			print("SET first buttons: ", names)
+			var target: Control = btns[2]
+			var seen := [false]
+			(target as BaseButton).pressed.connect(func(): seen[0] = true)
+			print("SET hovered before press: ", get_viewport().gui_get_hovered_control())
+			print("SET panel rect ", sp.get_global_rect(), " scale ", sp.scale, "  target rect ", target.get_global_rect(), "  index of panel among the HUD's children ", sp.get_index(), " of ", sp.get_parent().get_child_count(), "  overlay index ", hud._overlay.get_index() if hud._overlay != null else -1)
+			await press.call(target.get_global_transform() * (target.size / 2.0))
+			await get_tree().create_timer(1.0).timeout
+			print("SET pressed a section: answered=", seen[0], "  control under it: ", get_viewport().gui_get_hovered_control())
+			get_viewport().get_texture().get_image().save_png("/tmp/insp_settings2.png")
+		print("INSP settings done")
+		get_tree().quit()
+		return
 	if "--only-new" in OS.get_cmdline_user_args():
 		# (the pieces restyled last: the banners before a duel, a question about an effect, the result's buttons)
 		hud.name_plate(1, "Seto Kaiba", "Presidente de Kaiba Corp  ·  Deck de Kaiba · Battle City", Color("ff5a6e"), 6.0, "Otra vez tú. Lo de la última vez fue suerte.")
