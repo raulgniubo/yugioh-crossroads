@@ -3108,3 +3108,22 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   After changing a field's look run `tools/arena_shots.tscn` to redo `assets/arenas/*.jpg`.
 - `tools/inspect_shots.tscn`: pictures of the card panel for every card kind, the card menu, the
   phase menu, the Graveyard viewer and the pause card (fast: no duel is played).
+
+## 0.99.0, eighth round: every field a place (Raul: "que tenga personalidad, que indique un lugar")
+
+- The duel camera only ever sees the ground and about two units round the mat, so a field's place
+  has to be INSIDE that picture. Two layers do it:
+  1. Art on the ground: `tools/dev/bake_places.py` draws each field's markings (16 x 10 units) into
+     `assets/places/<key>.jpg` + `<key>_k.jpg` (red water, green light, blue cover) and `_m` halves.
+     `FieldThemes.GROUND_GLSL` `ground_art()` lays it on the mat and on the land; `FieldThemes.place_key`
+     says whose (set by DuelBoard._ready, cleared on exit). After baking: `godot --headless --import`
+     and set `mipmaps/generate=true` in new `.import` files.
+  2. Real pieces in frame, in `DuelArena`: `_pier_slips` (water either side, boat, posts, rope),
+     `_street` (Battle City at street level), `_wild_place(kind)`, `_shadow_place`, `_signpost`,
+     and blocks guarded by `FieldThemes.has_place(key)` in the junkyard, Heartland and the Red Dorm.
+- Free corners no card ever goes (props may stand there, low): (5.07, 2.35), (5.07, -1.05), (5.07, -2.35),
+  (-5.07, 1.05), (-5.07, 2.35), (-5.07, -2.35).
+- True duel framing: `tools/arena_shots.tscn -- --preset=3 --top-only` with `--rendering-driver opengl3`
+  (wait 90 frames). The pictures taken before with 40 frames under Vulkan were mid fly-in, too close.
+- `--no-places` turns the art and the place pieces off. `FieldThemes.shader_for(code)`: one Shader per text.
+- Not done: Meshy props, the menu sweep (note 16), the lava Field Spell keeps the field's own grain.
