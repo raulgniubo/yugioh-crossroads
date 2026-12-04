@@ -121,12 +121,8 @@ func _page() -> void:
 	_body.add_child(row)
 	for l in list:
 		row.add_child(_matchup(l))
-	var back := Button.new()
-	back.text = Loc.t("Back")
-	back.custom_minimum_size = Vector2(220, 54)
+	var back := UIShell.back_button(_close, "Back", Vector2(220, 54))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	back.add_theme_font_size_override("font_size", 21)
-	back.pressed.connect(_close)
 	_body.add_child(back)
 
 

@@ -60,7 +60,8 @@ func _ready() -> void:
 	tb.add_theme_constant_override("separation", 0)
 	tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tb)
-	tb.add_child(UITheme.label("MY DECKS", 54, Color.WHITE, UITheme.title_font()))
+	tb.add_theme_constant_override("separation", 6)
+	tb.add_child(UIShell.title(Loc.t("MY DECKS"), "deck", 50))
 	tb.add_child(UITheme.label("The deck marked IN USE is the one you duel with in the city, in the story and at the Academy.", 20, UITheme.TEXT_DIM))
 	var purse := PanelContainer.new()
 	purse.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.1, 0.08, 0.02, 0.9), 16, Color(UITheme.GOLD, 0.8)))
@@ -68,20 +69,12 @@ func _ready() -> void:
 	head.add_child(purse)
 	_dp = UITheme.label(Loc.t("%d DP") % Collection.dp, 30, UITheme.GOLD, UITheme.title_font())
 	purse.add_child(_dp)
-	var album := Button.new()
-	album.text = "  " + Loc.t("Card Album") + "  "
-	album.add_theme_font_size_override("font_size", 24)
-	album.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	album.custom_minimum_size = Vector2(0, 58)
-	album.pressed.connect(func():
+	var album := UIShell.tool_button(Loc.t("Card Album"), "book", func():
 		Sfx.play("click", -6.0)
 		CardAlbum.open(self))
 	head.add_child(album)
-	var done := Button.new()
-	done.text = "  Done  "
-	done.add_theme_font_size_override("font_size", 24)
+	var done := UIShell.close_button()
 	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	done.custom_minimum_size = Vector2(0, 58)
 	done.pressed.connect(_close)
 	head.add_child(done)
 	# Body: the shelf on the left, the chosen deck on the right.

@@ -198,8 +198,9 @@ static func build() -> Theme:
 	dis.shadow_size = 0
 	t.set_stylebox("disabled", "Button", dis)
 
-	t.set_stylebox("panel", "Panel", panel_box())
-	t.set_stylebox("panel", "PanelContainer", panel_box())
+	# (0.99.0: a panel nobody styled gets the new frame's thin gold edge, not a grey one)
+	t.set_stylebox("panel", "Panel", panel_box(PANEL, 18, Color(UIShell.GOLD, 0.42)))
+	t.set_stylebox("panel", "PanelContainer", panel_box(PANEL, 18, Color(UIShell.GOLD, 0.42)))
 
 	# Sliders
 	var track := StyleBoxFlat.new()

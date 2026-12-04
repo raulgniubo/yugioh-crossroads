@@ -24,6 +24,24 @@ static func still() -> bool:
 	return Device.mobile() or Settings.device_lite()
 
 
+## A round soft patch of `col`: as strong as `alphas` at the stops `at` (0 its middle, 1 its edge).
+static func _soft(col: Color, alphas: Array, at: Array) -> GradientTexture2D:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array(at)
+	var cols := PackedColorArray()
+	for a in alphas:
+		cols.append(Color(col, float(a)))
+	g.colors = cols
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 128
+	t.height = 128
+	return t
+
+
 ## `centers`: where each of the four stands (x); `feet`: the line their feet are on; `ppm`: pixels to the metre.
 func setup(centers: Array, feet: float, ppm: float, top := 0.0) -> void:
 	_feet = feet
@@ -43,6 +61,28 @@ func setup(centers: Array, feet: float, ppm: float, top := 0.0) -> void:
 		(pool as Array).shuffle()
 		if (pool as Array).is_empty():
 			(pool as Array).append_array(spare if not spare.is_empty() else Characters.ORDER.slice(0, 1))
+	# (0.99.0, Raul: "something very subtle behind them, so they do not blend with the picture".)
+	# A faint dusk haze behind the row, widest and deepest at its middle, and a soft shadow where
+	# each of them stands: they read as standing on the plaza, in front of it, and nothing more.
+	var haze := TextureRect.new()
+	haze.texture = _soft(Color(0.02, 0.03, 0.09), [0.34, 0.26, 0.0], [0.0, 0.55, 1.0])
+	haze.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	haze.stretch_mode = TextureRect.STRETCH_SCALE
+	haze.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var x0 := float(centers[0]) - 300.0
+	var x1 := float(centers[centers.size() - 1]) + 300.0
+	haze.position = Vector2(x0, feet - 560.0)
+	haze.size = Vector2(x1 - x0, 700.0)
+	add_child(haze)
+	for cx in centers:
+		var sh := TextureRect.new()
+		sh.texture = _soft(Color(0.0, 0.0, 0.02), [0.6, 0.3, 0.0], [0.0, 0.5, 1.0])
+		sh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sh.stretch_mode = TextureRect.STRETCH_SCALE
+		sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sh.size = Vector2(250.0, 46.0)
+		sh.position = Vector2(float(cx) - 125.0, feet - 30.0)
+		add_child(sh)
 	for i in N:
 		var tex := TextureRect.new()
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

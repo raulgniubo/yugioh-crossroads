@@ -2297,7 +2297,8 @@ func _show_line() -> void:
 			_dlg_stake_card.texture = Cards.get_face(_stake_id)
 			_dlg_stake.visible = true
 			var offer := Loc.t(STAKE_LINES[absi(hash(sk_key)) % STAKE_LINES.size()])
-			_dlg_text.text = _dlg_text.text + "  " + offer + "  [" + str(CardData.get_card(_stake_id).get("name", "")) + "]"
+			# (the line before it is put in the player's language first: joined to the offer it is no longer a line the game knows)
+			_dlg_text.text = Loc.t(_dlg_text.text) + "  " + offer + "  [" + str(CardData.get_card(_stake_id).get("name", "")) + "]"
 		var duel_btn := Button.new()
 		duel_btn.text = "  Duel!  "
 		duel_btn.add_theme_font_size_override("font_size", 26)
@@ -2309,14 +2310,16 @@ func _show_line() -> void:
 		later.pressed.connect(_end_talk)
 		_dlg_buttons.add_child(later)
 		# Tapping through the lines must not land on "Duel!" by accident: the answer waits a
-		# moment before it can be pressed, and "Not now" is the one under your thumb.
+		# moment before it can be pressed. (0.99.0, Raul: it is "Duel!" that is lit by default; the
+		# wait is what guards against a stray tap.)
+		UITheme.paint_button(duel_btn, UIShell.GOLD)
 		duel_btn.disabled = true
 		later.disabled = true
 		get_tree().create_timer(0.5).timeout.connect(func():
 			if is_instance_valid(duel_btn) and is_instance_valid(later):
 				duel_btn.disabled = false
 				later.disabled = false
-				later.grab_focus())
+				duel_btn.grab_focus())
 
 
 # ------------------------------------------------------------------ the card shop's regulars
@@ -2812,6 +2815,7 @@ func _open_pause() -> void:
 		Router.roam["yaw"] = _yaw
 		Router.go(Router.MAIN_MENU))
 	v.add_child(menu)
+	PauseCard.dress(c, v)      # (0.99.0: the duel's pause card, with these choices)
 	# On a layer of its own, over everything else on screen. (It used to sit under the story's own
 	# layer, where an empty, invisible box of story choices lay across "Resume" and took its clicks.)
 	var top := CanvasLayer.new()

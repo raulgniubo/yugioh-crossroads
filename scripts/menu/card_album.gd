@@ -239,7 +239,8 @@ func _build_ui() -> void:
 	tb.add_theme_constant_override("separation", -4)
 	tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tb)
-	tb.add_child(UITheme.label(Loc.t("CARD ALBUM"), 54, Color.WHITE, UITheme.title_font()))
+	tb.add_theme_constant_override("separation", 6)
+	tb.add_child(UIShell.title(Loc.t("CARD ALBUM"), "book", 50))
 	tb.add_child(UITheme.label(Loc.t("Every card you can collect, set by set. Own more of a booster set to earn its rewards."), 19, UITheme.TEXT_DIM))
 	var total := PanelContainer.new()
 	total.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.1, 0.08, 0.02, 0.9), 16, Color(UITheme.GOLD, 0.8)))
@@ -255,11 +256,8 @@ func _build_ui() -> void:
 	_total_pct = UITheme.label(Loc.t("%d%% collected") % int(round(100.0 * have / maxf(1.0, all_ids.size()))), 19, Color(UITheme.GOLD, 0.8), UITheme.semi_font())
 	_total_pct.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	th.add_child(_total_pct)
-	var done := Button.new()
-	done.text = "  Done  "
-	done.add_theme_font_size_override("font_size", 24)
+	var done := UIShell.close_button()
 	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	done.custom_minimum_size = Vector2(0, 58)
 	done.focus_mode = Control.FOCUS_NONE
 	done.pressed.connect(_close)
 	head.add_child(done)

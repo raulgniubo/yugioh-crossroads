@@ -164,13 +164,22 @@ func _clear_buttons() -> void:
 func _big_button(text: String, draw_icon: Callable, accent: Color) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(230, 140)
-	var base := Color(0.1, 0.24, 0.62, 0.96)
-	b.add_theme_stylebox_override("normal", Comic.box(base, 18, 0.0, 4, 7))
-	b.add_theme_stylebox_override("hover", Comic.box(Comic.ORANGE, 18, 0.0, 4, 7))
-	var foc := Comic.box(base.lightened(0.12), 18, 0.0, 4, 7)
-	foc.border_color = Comic.YELLOW
-	b.add_theme_stylebox_override("focus", foc)
-	b.add_theme_stylebox_override("pressed", Comic.box(Comic.YELLOW, 18, 0.0, 4, 3))
+	# (0.99.0, Raul: "that light blue is the old design".) The new panels' look: dark navy, a thin
+	# gold edge; brighter gold and a soft glow on the one under the pointer or the pad.
+	var mk := func(bg: Color, edge: Color, w: int, glow: float) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = edge
+		sb.set_border_width_all(w)
+		sb.set_corner_radius_all(16)
+		sb.anti_aliasing = true
+		sb.shadow_color = Color(UIShell.GOLD, glow) if glow > 0.0 else Color(0, 0, 0, 0.45)
+		sb.shadow_size = 14
+		return sb
+	b.add_theme_stylebox_override("normal", mk.call(Color(UIShell.NAVY, 0.96), Color(UIShell.GOLD, 0.7), 2, 0.0))
+	b.add_theme_stylebox_override("hover", mk.call(Color(0.09, 0.13, 0.25, 0.98), Color("ffe08a"), 3, 0.35))
+	b.add_theme_stylebox_override("focus", mk.call(Color(0.09, 0.13, 0.25, 0.98), Color("ffe08a"), 3, 0.35))
+	b.add_theme_stylebox_override("pressed", mk.call(Color(0.16, 0.2, 0.34, 1.0), Color("ffe08a"), 3, 0.5))
 	var icon := Control.new()
 	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -28,6 +28,8 @@ var retries := 0
 var steps := 0
 var log_msgs := false
 var chain_cards: Array = []  # what is on the chain right now, in order
+var chain_descs: Array = []  # (0.99.0) the engine's description number of each link's effect, same order
+var chain_targets := {}      # link index (0-based) -> the cards it was aimed at
 var _chain_n := 0            # how long the chain being built or resolved is
 var _pending = null         # a card that just reached the field, waiting for its Summon / Set / activation message
 var _flip = null            # a Set Spell/Trap that just turned face-up, waiting for its activation message
@@ -763,6 +765,9 @@ func _one(m: Dictionary, ev: Array) -> void:
 				ev.append({"type": "chain_end"})
 			_chain_n = 0
 			chain_cards.clear()
+			chain_descs.clear()
+			chain_targets.clear()
+			EffectLine.forget()
 		90:
 			var dp := int(m["p"])
 			for dc in m["cards"]:
@@ -802,6 +807,8 @@ func _one(m: Dictionary, ev: Array) -> void:
 				var tc = _loc_card(tl)
 				if tc != null:
 					aimed.append(tc)
+			if not aimed.is_empty() and not chain_cards.is_empty():
+				chain_targets[chain_cards.size() - 1] = aimed
 			if not aimed.is_empty():
 				ev.append({"type": "targets", "player": int(st.turn_player) if "turn_player" in st else 0, "cards": aimed})
 		110:
@@ -987,6 +994,8 @@ func _chaining(m: Dictionary, ev: Array) -> void:
 	var who := int(m["tc"])
 	var n := int(m["n"])
 	chain_cards.append(c)
+	chain_descs.append(int(m["desc"]))
+	EffectLine.note(c, int(m["desc"]))
 	_chain_n = n
 	# (0.57.0) Every link is told to the table after its card has been shown: the table hangs a
 	# numbered link on it once the chain is two long.

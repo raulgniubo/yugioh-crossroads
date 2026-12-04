@@ -44,11 +44,9 @@ func _ready() -> void:
 		root.position = (size - Vector2(1920, 1080) * s) / 2.0
 	resized.connect(fit)
 	fit.call_deferred()
-	var back := Button.new()
-	back.text = "◀  Back"
-	back.position = Vector2(64, 40)
-	back.size = Vector2(120, 44)
-	back.pressed.connect(close)
+	var back := UIShell.back_button(close)
+	back.position = Vector2(54, 38)
+	back.size = Vector2(156, 52)
 	root.add_child(back)
 	_head = UITheme.label("KNOCKOUT", 64, Color.WHITE, Comic.shout_font())
 	_head.position = Vector2(226, 22)

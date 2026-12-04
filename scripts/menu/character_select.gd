@@ -993,7 +993,11 @@ func _refresh_slots() -> void:
 			(sl["medals_bg"] as Control).tooltip_text = "\n".join(tips)
 		elif side == "me":
 			(sl["rec"] as Label).text = ""
-			rec_bits.append(str(info.get("era", "")))
+			# (0.99.0, Raul: "it says Crossroads under my Deck and I do not know why".) It is the series
+			# a duelist comes from; for your own duelist that is the game's name, which says nothing.
+			var era := str(info.get("era", ""))
+			if era != "" and era.to_lower() != "crossroads":
+				rec_bits.append(era)
 		(sl["rec"] as Label).text = "  ·  ".join(rec_bits)
 		var ace := 0
 		if side != "me":
@@ -2414,6 +2418,10 @@ func _open_pop(page: String, title: String) -> void:
 		_paint_field_pick()
 	_pop_panel.reset_size()
 	_center_pop()
+	# (0.99.0, Raul: Cancel and Confirm could not be pressed, the roster behind took the press.)
+	# z_index only decides what is drawn on top; a press goes to whatever comes last among its
+	# siblings, and the roster is built after this layer. So the layer goes to the very end.
+	_root.move_child(_pop_layer, _root.get_child_count() - 1)
 	_pop_layer.visible = true
 	_pop_layer.modulate.a = 0.0
 	_pop_panel.scale = Vector2(0.96, 0.96)

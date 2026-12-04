@@ -57,6 +57,50 @@ static func make(title: String, icon := "", on_close := Callable()) -> Dictionar
 	return {"panel": panel, "body": v, "head": head, "title": tl, "close": x}
 
 
+## A screen's own title: an icon (if given), the name in leaning capitals, a short gold line under it.
+## (The label is kept as meta "label", for a screen that changes its title.)
+static func title(text: String, icon := "", size := 46) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	if icon != "":
+		var ic := UIIcons.rect(icon, float(size) * 0.92, GOLD)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	h.add_child(col)
+	var tl := Comic.label(text, size, Color.WHITE, 4)
+	col.add_child(tl)
+	var line := ColorRect.new()
+	line.color = GOLD
+	line.custom_minimum_size = Vector2(maxf(96.0, size * 2.4), 4)
+	line.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(line)
+	h.set_meta("label", tl)
+	return h
+
+
+## The way back out of a screen: outlined, an arrow before the word.
+static func back_button(on_press := Callable(), text := "Back", min_size := Vector2(156, 52)) -> Button:
+	var b := line_button(Loc.t(text), Color(0.62, 0.7, 0.86, 0.5), min_size, "back", 21)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if on_press.is_valid():
+		b.pressed.connect(on_press)
+	return b
+
+
+## A smaller outlined button for a screen's side actions (open a folder, edit, copy), with its icon.
+static func tool_button(text: String, icon := "", on_press := Callable(), min_w := 0.0) -> Button:
+	var f := UITheme.semi_font()
+	var w := maxf(min_w, f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + (86.0 if icon != "" else 48.0))
+	var b := line_button(text, Color(0.62, 0.7, 0.86, 0.45), Vector2(w, 50), icon, 20)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if on_press.is_valid():
+		b.pressed.connect(on_press)
+	return b
+
+
 static func close_button() -> Button:
 	var x := Button.new()
 	x.icon = UIIcons.tex("close", 48)
@@ -149,12 +193,12 @@ static func gold_button(text: String, icon := "", min_size := Vector2(300, 58)) 
 
 
 ## The button that steps back or looks: dark, outlined (`edge`: white by default, gold for "see").
-static func line_button(text: String, edge := Color(1, 1, 1, 0.6), min_size := Vector2(300, 58), icon := "") -> Button:
+static func line_button(text: String, edge := Color(1, 1, 1, 0.6), min_size := Vector2(300, 58), icon := "", font_size := 23) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = min_size
 	for st in ["normal", "hover", "pressed", "focus"]:
 		var cs := UITheme.button_box(Color(NAVY, 0.92) if st == "normal" else Color(0.1, 0.14, 0.26, 1.0), edge if st == "normal" else Color("ffe08a"), 10)
 		cs.set_border_width_all(2 if st == "normal" else 3)
 		b.add_theme_stylebox_override(st, cs)
-	_face(b, icon, text, UITheme.semi_font(), 23, Color.WHITE)
+	_face(b, icon, text, UITheme.semi_font(), font_size, Color.WHITE)
 	return b

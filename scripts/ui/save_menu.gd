@@ -55,16 +55,14 @@ func _ready() -> void:
 	tb.add_theme_constant_override("separation", -4)
 	tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tb)
-	tb.add_child(UITheme.label(Loc.t("STORY SAVES") if can_save else Loc.t("LOAD A STORY SAVE"), 54, Color.WHITE, UITheme.title_font()))
+	tb.add_theme_constant_override("separation", 6)
+	tb.add_child(UIShell.title(Loc.t("STORY SAVES") if can_save else Loc.t("LOAD A STORY SAVE"), "book", 48))
 	var sub := UITheme.label(Loc.t("Save the story right where you are, or go back to a moment you saved. The autosave is written before every duel and at every step: Continue always picks up from it.") if can_save
 			else Loc.t("Go back to a moment you saved. To save, open the pause menu while you are in the story."), 19, UITheme.TEXT_DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.custom_minimum_size = Vector2(900, 0)
 	tb.add_child(sub)
-	var done := Button.new()
-	done.text = "  Done  "
-	done.add_theme_font_size_override("font_size", 24)
-	done.custom_minimum_size = Vector2(0, 58)
+	var done := UIShell.close_button()
 	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	done.pressed.connect(_close)
 	head.add_child(done)

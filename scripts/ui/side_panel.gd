@@ -34,7 +34,9 @@ func _init(title_text: String, width := 640.0, full_screen := false, pictures: A
 			close())
 	add_child(_dim)
 	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", UITheme.panel_box(Color(0.057, 0.088, 0.165, 0.96), 24, Color(UITheme.ACCENT, 0.25)))
+	var frame := UIShell.frame_box()
+	frame.set_content_margin_all(0)
+	_panel.add_theme_stylebox_override("panel", frame)
 	_panel.anchor_left = 1.0
 	_panel.anchor_right = 1.0
 	_panel.anchor_top = 0.0
@@ -67,17 +69,12 @@ func _init(title_text: String, width := 640.0, full_screen := false, pictures: A
 	head_m.add_child(head_v)
 	var header := HBoxContainer.new()
 	head_v.add_child(header)
-	var title := UITheme.label(title_text, 46, UITheme.TEXT, UITheme.title_font())
+	var title := UIShell.title(Loc.t(title_text).to_upper(), "", 40)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	var close_btn := Button.new()
-	close_btn.text = "Close"
+	var close_btn := UIShell.close_button()
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
-	var line := ColorRect.new()
-	line.color = Color(UITheme.ACCENT, 0.35)
-	line.custom_minimum_size = Vector2(0, 1)
-	head_v.add_child(line)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

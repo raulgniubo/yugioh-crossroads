@@ -46,12 +46,10 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	root.add_child(head)
-	var t := UITheme.label("MAKE A GROUP" if mode == "make" else "A NEW KEY FOR THE GROUP", 40, Color.WHITE, UITheme.title_font())
+	var t := UIShell.title(Loc.t("MAKE A GROUP") if mode == "make" else Loc.t("A NEW KEY FOR THE GROUP"), "group", 40)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
-	var x := Button.new()
-	x.text = "Close"
-	x.custom_minimum_size = Vector2(110, 44)
+	var x := UIShell.close_button()
 	x.pressed.connect(_quit)
 	head.add_child(x)
 	_bar = HBoxContainer.new()
@@ -72,10 +70,7 @@ func _ready() -> void:
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 14)
 	root.add_child(nav)
-	_back = Button.new()
-	_back.text = "◀  Back"
-	_back.custom_minimum_size = Vector2(150, 54)
-	_back.pressed.connect(func(): _go(_at - 1))
+	_back = UIShell.back_button(func(): _go(_at - 1), "Back", Vector2(156, 54))
 	nav.add_child(_back)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -87,14 +87,9 @@ func _ready() -> void:
 	var tools := HBoxContainer.new()
 	tools.add_theme_constant_override("separation", 10)
 	root.add_child(tools)
-	var back := Button.new()
-	back.text = "◀  Back"
-	back.add_theme_font_size_override("font_size", 18)
-	back.custom_minimum_size = Vector2(104, 44)
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(_close)
+	var back := UIShell.back_button(_close)
 	head.add_child(back)
-	head.add_child(UITheme.label("DECK BUILDER", 44, Color.WHITE, UITheme.title_font()))
+	head.add_child(UIShell.title(Loc.t("DECK BUILDER"), "deck", 42))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(18, 0)
 	head.add_child(gap)
@@ -172,12 +167,8 @@ func _ready() -> void:
 			Router.toast(Loc.t("You'll duel with %s") % Collection.deck_name)
 		_refresh_count())
 	head.add_child(_use_btn)
-	var done := Button.new()
-	done.text = "  Done  "
-	done.add_theme_font_size_override("font_size", 20)
+	var done := UIShell.gold_button(Loc.t("  Done  ").strip_edges(), "check", Vector2(150, 50))
 	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	done.add_theme_stylebox_override("normal", UITheme.button_box(Color(UITheme.ACCENT, 0.9), UITheme.ACCENT))
-	done.add_theme_color_override("font_color", Color(0.02, 0.05, 0.08))
 	done.pressed.connect(_close)
 	head.add_child(done)
 	_warn = UITheme.label("", 16, UITheme.DANGER)

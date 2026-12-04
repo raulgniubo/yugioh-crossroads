@@ -803,6 +803,14 @@ func _process(delta: float) -> void:
 	if _overlay != null and is_instance_valid(_overlay) and _overlay.get_index() != get_child_count() - 1:
 		move_child(_overlay, -1)
 	_pill_t += delta
+	# (0.99.0, Raul: the Field Spell's note sat right against the turn buttons.) It keeps a gap
+	# under whatever is lowest in that column now, the buttons' card or the pill alone.
+	if _field_strip != null and is_instance_valid(_field_strip) and _phase_card != null and _pill != null:
+		var low: Control = _phase_card if _phase_card.is_visible_in_tree() else _pill
+		var want := low.get_global_rect().end.y - global_position.y + 18.0 - size.y * 0.5
+		if absf(_field_strip.offset_top - want) > 0.5:
+			_field_strip.offset_top = want
+			_field_strip.offset_bottom = want
 	_pill_pop = maxf(0.0, _pill_pop - delta * 4.0)
 	if _pill and _pill.is_visible_in_tree():
 		_pill.queue_redraw()
@@ -2438,7 +2446,9 @@ func _foldable(root: Control, text: String, tint: Color) -> Array:
 	return [look, bar]
 
 
-func ask_choice(text: String, answers: Array, card = null) -> int:
+## `card`: whose question it is (shown, and named over the question). `detail`: what saying yes
+## would do, in smaller words under the question.
+func ask_choice(text: String, answers: Array, card = null, detail := "") -> int:
 	if auto_answer:
 		await get_tree().process_frame
 		return randi() % answers.size()
@@ -2462,15 +2472,29 @@ func ask_choice(text: String, answers: Array, card = null) -> int:
 	v.add_theme_constant_override("separation", 12)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(v)
+	if card != null and not text.contains(str(card.cname())):
+		v.add_child(UITheme.label(str(card.cname()).to_upper(), 19, UIShell.GOLD, UITheme.semi_font()))
 	var t := UITheme.label(text, 30, Color.WHITE, UITheme.title_font())
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.custom_minimum_size = Vector2(440, 0)
 	v.add_child(t)
+	if detail != "":
+		var dbox := PanelContainer.new()
+		var dsb := UITheme.panel_box(Color(0.07, 0.1, 0.19, 0.95), 10, Color(UIShell.CYAN, 0.5))
+		dsb.set_content_margin_all(12)
+		dsb.shadow_size = 0
+		dbox.add_theme_stylebox_override("panel", dsb)
+		var dl := UITheme.label(detail, 21, Color(0.9, 0.94, 1.0))
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.custom_minimum_size = Vector2(416, 0)
+		dbox.add_child(dl)
+		v.add_child(dbox)
 	var first: Button = null
 	for i in answers.size():
 		var b := Button.new()
 		b.text = str(answers[i])
 		b.custom_minimum_size = Vector2(440, 56)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if i == 0:
 			b.add_theme_stylebox_override("normal", UITheme.button_box(Color(UITheme.ACCENT, 0.25), UITheme.ACCENT, 14))
 			first = b
@@ -3368,7 +3392,7 @@ func set_field_strip(card, lines: Array, color: Color, whose: String) -> void:
 	pc.add_theme_stylebox_override("panel", sb)
 	pc.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	pc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	pc.offset_right = -32
+	pc.offset_right = -30
 	# Under the turn buttons, in the free strip on the right. (0.96.3) Measured from the middle of
 	# the screen, like the buttons: from the top it sat on them on a taller screen (an iPad, 4:3).
 	# On 16:9 it is where it always was (540 + 168 = 708).
@@ -3377,7 +3401,7 @@ func set_field_strip(card, lines: Array, color: Color, whose: String) -> void:
 	pc.offset_top = 168
 	pc.offset_bottom = 168
 	pc.grow_vertical = Control.GROW_DIRECTION_END
-	pc.custom_minimum_size = Vector2(332, 0)
+	pc.custom_minimum_size = Vector2(336, 0)
 	pc.mouse_filter = Control.MOUSE_FILTER_STOP
 	pc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pc.tooltip_text = Loc.t("The Field Spell in force. Click to read the card.")
@@ -3482,13 +3506,45 @@ func _overlay_panel(title: String, subtitle: String, title_color: Color, side :=
 	return v
 
 
+const OVERLAY_ICONS := {"rematch": "loop", "net_again": "loop", "next_game": "play", "gauntlet_next": "play", "story_continue": "play",
+	"menu": "home", "net_leave": "power", "decks": "deck", "side_deck": "deck", "net_side": "deck", "select": "pair",
+	"replay_again": "replay", "replay_back": "back"}
+
+
 func _overlay_button(v: BoxContainer, text: String, action: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.pressed.connect(func(): pause_action.emit(action))
+	# (0.99.0) The new look: the first choice is the gold one, the others dark and outlined; each
+	# with its line icon. (They stay plain Buttons: an online rematch rewrites its words.)
+	var first := v.get_child_count() == 0
+	var ic := str(OVERLAY_ICONS.get(action, ""))
+	if ic != "":
+		b.icon = UIIcons.tex(ic, 48)
+		b.add_theme_constant_override("icon_max_width", 26)
+		b.add_theme_constant_override("h_separation", 10)
+	b.add_theme_font_override("font", Comic.chunky_font() if first else UITheme.semi_font())
+	b.add_theme_font_size_override("font_size", 26 if first else 23)
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var lit: bool = st != "normal" and st != "disabled"
+		var sb: StyleBoxFlat
+		if first:
+			sb = UITheme.button_box(UIShell.GOLD.lightened(0.15) if lit else UIShell.GOLD, Color("ffe08a"), 10)
+		else:
+			sb = UITheme.button_box(Color(0.1, 0.14, 0.26, 1.0) if lit else Color(UIShell.NAVY, 0.92), Color("ffe08a") if lit else Color(0.62, 0.7, 0.86, 0.5), 10)
+		sb.set_border_width_all(3 if lit else 2)
+		if st == "disabled":
+			sb.bg_color = Color(sb.bg_color.darkened(0.45), 0.8)
+			sb.border_color = Color(1, 1, 1, 0.15)
+		b.add_theme_stylebox_override(st, sb)
+	var ink := UIShell.INK if first else Color.WHITE
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(c, ink)
+	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
+	b.add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.35))
 	if v is HBoxContainer:
 		# Side by side (the result screen): the first one is the wide one.
-		b.custom_minimum_size = Vector2(300 if v.get_child_count() == 0 else 210, 60)
+		b.custom_minimum_size = Vector2(300 if first else 220, 60)
 		v.add_child(b)
 		return b
 	b.custom_minimum_size = Vector2(360, 60)

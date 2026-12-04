@@ -501,8 +501,20 @@ func _cpu_answer(m: Dictionary, who := AI) -> PackedByteArray:
 			# (0.99.0, Tag: no Battle Phase for the first three duelists. The thinker reads the
 			# engine, which only holds back the first turn: its "to the Battle Phase" becomes
 			# "end the turn".)
+			# (0.99.0, later, Raul: "the second rival starts its turn and passes, with cards in its
+			# hand".) That was this: with monsters already on its side from its partner's turn the
+			# thinker's first answer was the Battle Phase, and turning that into "end the turn"
+			# threw the whole turn away. Now the plain CPU plays the turn out instead (its Summons
+			# and Sets, one a question, then the End Phase): it knows there is no battle yet.
 			if int(m["t"]) == 11 and int(m.get("to_bp", 1)) == 0 and ans.size() >= 4 and ans.decode_s32(0) == 6:
-				ans = OcgDuel.i32(7)
+				ans = (cpu if who == AI else mate_cpu).decide(d)
+				if s._autoplay or _log:
+					print("TAG turn %d: no battle yet, the plain CPU plays on (answer %d)" % [int(s.state.turn), ans.decode_s32(0) if ans.size() >= 4 else -1])
+			if int(m["t"]) == 11 and "--turn-log" in OS.get_cmdline_user_args():
+				# (dev) every Main Phase decision of a CPU: what it could do and what it chose
+				print("TURNLOG turn %d who %d seat %s hand %d | summon %d sp %d mset %d sset %d act %d to_bp %d | answer %d" % [int(s.state.turn), who,
+					str(s.state.players[who].name), s.state.players[who].hand.size(), (m["summon"] as Array).size(), (m["spsummon"] as Array).size(),
+					(m["mset"] as Array).size(), (m["sset"] as Array).size(), (m["chains"] as Array).size(), int(m.get("to_bp", 1)), ans.decode_s32(0) if ans.size() >= 4 else -1])
 			# A command that came at once still gets a beat, so its plays do not blur together.
 			if command and not s._autoplay and Time.get_ticks_msec() - t0 < 300:
 				await s._ai_wait(0.3)
@@ -580,6 +592,17 @@ func _name(code: int) -> String:
 	return str(CardData.get_card(code).get("name", "?"))
 
 
+## A card with this id that is in play (yours first), or a stand-in to show its picture.
+func _card_named(code: int):
+	for p in [ME, AI]:
+		var ps: DuelState.PlayerState = s.state.players[p]
+		for pile in [ps.field, ps.spells, [ps.field_spell], ps.hand, ps.gy]:
+			for c in pile:
+				if c != null and int(c.id) == code and (p == ME or c.face_up):
+					return c
+	return _temp(code, ME)
+
+
 func _hint_text(p: int, fallback: String) -> String:
 	var t := OcgCore.desc(int(d.hints.get(p, 0)))
 	d.hints.erase(p)
@@ -652,9 +675,11 @@ func _ask(m: Dictionary):
 				if text.contains("[]") or text.contains("%ls") or text.strip_edges() == "":
 					text = Loc.t("Activate the effect of %s?") % nm
 			else:
-				text = nm + ": " + OcgCore.desc(dv) + "?"
+				# (0.99.0) Which card, then what it would do, in the player's language.
+				text = Loc.t("Activate the effect of %s?") % nm
 			var src = d.card_at(int(cd["con"]), int(cd["loc"]), int(cd["seq"]), int(cd.get("pos", 0)))
-			out = OcgDuel.i32(1 if await s.hud.ask_choice(text, [Loc.t("Yes"), Loc.t("No")], src) == 0 else 0)
+			var what12 := EffectLine.from_desc(dv) if (dv >> 20) != 0 else ""
+			out = OcgDuel.i32(1 if await s.hud.ask_choice(text, [Loc.t("Yes"), Loc.t("No")], src, what12) == 0 else 0)
 		13:
 			if _is_destiny_offer(m):
 				var yes := true
@@ -673,8 +698,17 @@ func _ask(m: Dictionary):
 				out = OcgDuel.i32(1 if want.has("direct") else 0)
 				want.erase("direct")
 			else:
-				var text2 := OcgCore.desc(int(m["desc"]))
-				out = OcgDuel.i32(1 if await s.hud.ask_choice(text2 if text2 != "" else Loc.t("Do it?"), [Loc.t("Yes"), Loc.t("No")]) == 0 else 0)
+				var dv13 := int(m["desc"])
+				var text2 := OcgCore.desc(dv13)
+				var src13 = null
+				var what13 := ""
+				if (dv13 >> 20) != 0:
+					# (0.99.0, Raul: "it does not even say which card is asking".) The question is a line
+					# of a card's script: the card is named and shown, its line given in your language.
+					src13 = _card_named(dv13 >> 20)
+					what13 = EffectLine.from_desc(dv13)
+					text2 = Loc.t("%s: do this?") % _name(dv13 >> 20)
+				out = OcgDuel.i32(1 if await s.hud.ask_choice(text2 if text2 != "" else Loc.t("Do it?"), [Loc.t("Yes"), Loc.t("No")], src13, what13) == 0 else 0)
 		14:
 			var opts: Array = []
 			for o in m["opts"]:
@@ -1160,6 +1194,16 @@ func _ask_chain(m: Dictionary):
 	var last = d.chain_cards.back() if not d.chain_cards.is_empty() else null
 	if last != null and last.owner == AI:
 		text = Loc.t("%s was activated. Respond?") % last.cname()
+		# (0.99.0, Raul) What it is doing right now, and at what: not only whose card it is.
+		var what := EffectLine.current(last)
+		if what != "":
+			text += "\n" + Loc.t("What it does: %s") % what
+		var aimed: Array = d.chain_targets.get(d.chain_cards.size() - 1, [])
+		if not aimed.is_empty():
+			var names: Array = []
+			for tc in aimed:
+				names.append(tc.cname() if (tc.face_up or tc.owner == ME) else Loc.t("a face-down card"))
+			text += "\n" + Loc.t("Aimed at: %s") % ", ".join(PackedStringArray(names))
 	if forced:
 		text = OcgCore.sys(206) if OcgCore.sys(206) != "" else text
 	var res = await s.hud.ask_cards(text, uniq, {"min": 1, "max": 1, "confirm": Loc.t("Activate"), "cancel": "" if forced else Loc.t("Don't activate"),
@@ -1176,7 +1220,7 @@ func _ask_chain(m: Dictionary):
 		return OcgDuel.i32(idxs[0])
 	var words: Array = []
 	for i in idxs:
-		var line := OcgCore.desc(int(ch[i]["desc"]))
+		var line := EffectLine.from_desc(int(ch[i]["desc"]), true)
 		words.append(line if line != "" else Loc.t("Effect %d") % (words.size() + 1))
 	s._flow = true
 	var wi: int = await s.hud.ask_choice(Loc.t("%s: which effect?") % got.cname(), words, got)

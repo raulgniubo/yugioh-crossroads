@@ -69,14 +69,9 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	root.add_child(head)
-	var back := Button.new()
-	back.text = "◀  Back"
-	back.add_theme_font_size_override("font_size", 18)
-	back.custom_minimum_size = Vector2(104, 44)
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(_close)
+	var back := UIShell.back_button(_close)
 	head.add_child(back)
-	head.add_child(UITheme.label("LOCAL MULTIPLAYER" if near else "ONLINE", 44, Color.WHITE, UITheme.title_font()))
+	head.add_child(UIShell.title(Loc.t("LOCAL MULTIPLAYER") if near else Loc.t("ONLINE"), "wifi_pair" if near else "globe", 44))
 	var gbox := HBoxContainer.new()
 	gbox.add_theme_constant_override("separation", 8)
 	gbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -88,19 +83,10 @@ func _ready() -> void:
 	gbox.add_child(_head_dot)
 	_head_group = UITheme.label("", 20, UITheme.TEXT_DIM, UITheme.semi_font())
 	gbox.add_child(_head_group)
-	var groups_b := Button.new()
+	var groups_b := UIShell.tool_button(Loc.t("Groups"), "group", _groups_menu)
 	_groups_b = groups_b
-	groups_b.text = "Groups"
-	groups_b.custom_minimum_size = Vector2(0, 44)
-	groups_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	groups_b.pressed.connect(_groups_menu)
 	head.add_child(groups_b)
-	var help := Button.new()
-	help.text = "Help"
-	help.custom_minimum_size = Vector2(0, 44)
-	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	help.pressed.connect(_help)
-	head.add_child(help)
+	head.add_child(UIShell.tool_button(Loc.t("Help"), "info", _help))
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 14)
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL

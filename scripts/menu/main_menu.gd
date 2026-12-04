@@ -1522,13 +1522,32 @@ func _on_academy_classic() -> void:
 
 ## The Free Duel Knockout: the bracket. `result` is "won" / "lost" when you are back from one of
 ## its duels, so the round can be settled on screen.
-func _on_knockout(result: String) -> void:
+## `under`: the Free Duel screen it was opened from, left standing (and still) beneath it, so that
+## going back simply uncovers it. (0.99.0, Raul: back used to flash the main menu on the way.)
+func _on_knockout(result: String, under: Control = null) -> void:
 	Router.busy()      # (a ring turns in the corner if this takes a moment)
 	var ks := KnockoutScreen.new()
 	ks.result = result
 	ks.z_index = 100
 	add_child(ks)
 	_panel_open = true
+	if under != null:
+		under.process_mode = Node.PROCESS_MODE_DISABLED
+		ks.closed.connect(func():
+			if is_instance_valid(under):
+				under.process_mode = Node.PROCESS_MODE_INHERIT
+				for b in under.find_children("*", "BaseButton", true, false):
+					if (b as Control).is_visible_in_tree() and (b as Control).focus_mode != Control.FOCUS_NONE:
+						(b as Control).grab_focus()
+						break
+			else:
+				_on_free_duel())
+		ks.start.connect(func(cfg):
+			Router.menu_open = "knockout"
+			Router.match_state = {}
+			Router.duel_config = cfg
+			Router.go(Router.DUEL))
+		return
 	ks.start.connect(func(cfg):
 		Router.menu_open = "knockout"
 		Router.match_state = {}
@@ -1550,8 +1569,7 @@ func _on_free_duel() -> void:
 		Router.duel_config = cfg
 		Router.go(Router.DUEL))
 	cs.knockout.connect(func():
-		cs.queue_free()
-		_on_knockout(""))
+		_on_knockout("", cs))
 	cs.online.connect(func():
 		cs.queue_free()
 		_on_online())

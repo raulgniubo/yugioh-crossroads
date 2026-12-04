@@ -306,7 +306,7 @@ void fragment() {
 
 
 ## People watching from given spots: [position, which way they face].
-func _fans(spots: Array, seed := 9, colors: Array = []) -> void:
+func _fans(spots: Array, seed := 9, colors: Array = [], seated := false) -> void:
 	if spots.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -318,7 +318,9 @@ func _fans(spots: Array, seed := 9, colors: Array = []) -> void:
 	for sp in spots:
 		mid += sp[0] as Vector3
 		if absf((sp[0] as Vector3).y) > 0.2:
-			low = false                 # on a bench (higher) or down on a picnic rug (sunk to the waist)
+			low = false                 # on a bench (higher)
+	if seated:
+		low = false                     # sitting on the ground (a picnic rug): the seated figure, set on it
 	_crowd_at.append([mid / float(spots.size()), spots.size()])
 	mm.mesh = _stand_mesh() if low else _fan_mesh()
 	var rng := RandomNumberGenerator.new()
@@ -337,14 +339,14 @@ func _fans(spots: Array, seed := 9, colors: Array = []) -> void:
 
 
 ## A row of onlookers from a to b, all turned toward the middle of the field.
-func _fan_row(a: Vector3, b: Vector3, n: int, seed := 9) -> void:
+func _fan_row(a: Vector3, b: Vector3, n: int, seed := 9, seated := false) -> void:
 	var spots: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 7 + n
 	for i in n:
 		var p := a.lerp(b, (i + rng.randf_range(0.2, 0.8)) / n)
 		spots.append([p, atan2(-p.x, -p.z)])
-	_fans(spots, seed)
+	_fans(spots, seed, [], seated)
 
 
 ## A string of little flags from a to b, sagging in the middle.
@@ -546,7 +548,7 @@ func _reddorm() -> void:
 		var at: Vector3 = e[0]
 		var rug := box(Vector3(1.9, 0.02, 2.5), at + Vector3(0, 0.012, 0), mat(e[1], 0.95), false)
 		rug.rotation.y = 0.2 * signf(at.x)
-		_fan_row(at + Vector3(0, -0.5, -0.9), at + Vector3(0, -0.5, 0.9), 3, int(at.z * 10.0) + 60)
+		_fan_row(at + Vector3(0, 0.03, -0.9), at + Vector3(0, 0.03, 0.9), 3, int(at.z * 10.0) + 60, true)
 	box(Vector3(0.5, 0.45, 2.6), Vector3(9.4, 0.22, -2.6), wood, false)
 	_fan_row(Vector3(9.4, 0.42, -3.6), Vector3(9.4, 0.42, -1.6), 3, 66)
 	theme.erase("crowd")

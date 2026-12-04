@@ -426,6 +426,10 @@ func _draw() -> void:
 static func first_line(card) -> String:
 	if card == null:
 		return ""
+	# (0.99.0) The effect of it that is on the chain, when the engine said which: not the whole card.
+	var now := EffectLine.current(card)
+	if now != "":
+		return now
 	var d: Dictionary = card.data
 	var text := ""
 	if Loc.lang() == "es":

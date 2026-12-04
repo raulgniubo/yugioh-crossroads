@@ -111,24 +111,14 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	root.add_child(head)
-	var back := Button.new()
-	back.text = "◀  Back"
-	back.add_theme_font_size_override("font_size", 18)
-	back.custom_minimum_size = Vector2(104, 44)
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(_close)
+	var back := UIShell.back_button(_close)
 	head.add_child(back)
-	head.add_child(UITheme.label("REPLAYS", 44, Color.WHITE, UITheme.title_font()))
+	head.add_child(UIShell.title(Loc.t("REPLAYS"), "replay", 44))
 	_count = UITheme.label("", 17, UITheme.TEXT_DIM)
 	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_count)
-	var folder := Button.new()
-	folder.text = "Open the Replays folder"
-	folder.custom_minimum_size = Vector2(0, 44)
-	folder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	folder.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path(Replays.dir())))
-	head.add_child(folder)
+	head.add_child(UIShell.tool_button(Loc.t("Open the Replays folder"), "layers", func(): OS.shell_open(ProjectSettings.globalize_path(Replays.dir()))))
 	var note := UITheme.label("Every duel is kept here by itself, the last 30. Mark one as a favorite (the star) to keep it for good. To share a duel, send its file from the Replays folder; a friend puts it in their own Replays folder and it appears in this list.", 15, UITheme.TEXT_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(note)
