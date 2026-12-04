@@ -248,13 +248,19 @@ func _build_field(t: Dictionary) -> void:
 			return
 		"campus", "meadow", "volcano", "peak", "ruins", "tide":
 			_wild(key)
+			if FieldThemes.has_place(key):
+				_wild_place(key)
 			return
 		"shadow":
 			_void()
 			_stone_rim(Color(0.12, 0.06, 0.18))
+			if FieldThemes.has_place(key):
+				_shadow_place()
 			return
 		_:
 			_void()
+			if key == "crossroads" and FieldThemes.has_place(key):
+				_signpost(Vector3(-5.1, 0, 1.72))
 	_stage_ring()
 	_light_windows(0.5 if key in ["satellite", "heartland"] else 1.0)
 
@@ -448,6 +454,27 @@ func _junk_extras() -> void:
 			tyre.material_override = rubber
 			tyre.position = (e[0] as Vector3) + Vector3(sin(k * 2.1) * 0.08, 0.11 + k * 0.21, cos(k * 1.3) * 0.08)
 			add_child(tyre)
+	if FieldThemes.has_place("satellite"):
+		# (inside the duel's picture: one more drum fire by the track, tyres dropped where no card goes)
+		var e2 := Vector3(-6.85, 0, 1.0)
+		cyl(0.3, 0.3, 0.85, e2 + Vector3(0, 0.42, 0), drum, null, 12)
+		cyl(0.25, 0.25, 0.04, e2 + Vector3(0, 0.85, 0), glow_mat(Color(1.0, 0.5, 0.12), 4.0), null, 12)
+		var l2 := OmniLight3D.new()
+		l2.light_color = Color(1.0, 0.55, 0.2)
+		l2.light_energy = 2.0
+		l2.omni_range = 4.5
+		l2.position = e2 + Vector3(0, 1.2, 0)
+		add_child(l2)
+		for e in [[Vector3(-5.1, 0, -2.4), 1], [Vector3(6.75, 0, -2.2), 3], [Vector3(6.6, 0, 3.2), 2]]:
+			for k in int(e[1]):
+				var tyre := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.17
+				tm.outer_radius = 0.36
+				tyre.mesh = tm
+				tyre.material_override = rubber
+				tyre.position = (e[0] as Vector3) + Vector3(sin(k * 2.1) * 0.07, 0.1 + k * 0.19, cos(k * 1.3) * 0.07)
+				add_child(tyre)
 	var wreck := prop("sedan", Vector3(10.6, 0, 3.6), 2.3, 4.2)
 	if wreck:
 		wreck.rotation.z = 0.06
@@ -526,6 +553,31 @@ func _reddorm() -> void:
 	for i in 5:
 		var basket := Vector3(-9.6 + (i % 2) * 18.6, 0, -0.4 + i * 0.9)
 		cyl(0.18, 0.14, 0.2, basket + Vector3(0, 0.1, 0), surf("wood", Color(0.62, 0.46, 0.28)), null, 10)
+	if FieldThemes.has_place("reddorm"):
+		# (inside the duel's picture: the students' fire, a ring of stones round it, logs to sit on, the dorm's sign)
+		var fire := Vector3(-6.9, 0, 2.3)
+		var stone := surf("rock", Color(0.5, 0.47, 0.44))
+		for q in 9:
+			var a := q * TAU / 9.0
+			_blob(fire + Vector3(cos(a) * 0.46, 0.07, sin(a) * 0.46), Vector3(0.2 + (q % 3) * 0.03, 0.15, 0.17), stone)
+		for q in 3:
+			var lg := cyl(0.05, 0.06, 0.62, fire + Vector3(0, 0.12, 0), wood, null, 7)
+			lg.rotation = Vector3(PI / 2.0 - 0.35, q * TAU / 3.0, 0)
+		cyl(0.0, 0.16, 0.42, fire + Vector3(0, 0.3, 0), glow_mat(Color(1.0, 0.55, 0.14), 3.4), null, 7)
+		cyl(0.0, 0.09, 0.3, fire + Vector3(0.05, 0.36, 0.03), glow_mat(Color(1.0, 0.85, 0.4), 4.0), null, 6)
+		var fl := OmniLight3D.new()
+		fl.light_color = Color(1.0, 0.56, 0.22)
+		fl.light_energy = 2.6
+		fl.omni_range = 5.0
+		fl.position = fire + Vector3(0, 0.7, 0)
+		add_child(fl)
+		for q in 2:
+			var seat := cyl(0.15, 0.16, 1.1, fire + Vector3(-0.2 + q * 1.15, 0.15, 0.95 - q * 1.2), wood, null, 9)
+			seat.rotation = Vector3(PI / 2.0, 0.5 + q * 1.1, 0)
+		var sign_at := Vector3(6.85, 0, -0.9)
+		box(Vector3(0.08, 0.9, 0.08), sign_at + Vector3(0, 0.45, 0), wood, false)
+		var board := box(Vector3(0.06, 0.42, 1.0), sign_at + Vector3(0, 0.82, 0), mat(Color("c8322a"), 0.8), false)
+		board.rotation.z = 0.5
 
 
 ## The blue dorm's great hall: marble, columns, banners, a chandelier, a rope line of
@@ -908,6 +960,28 @@ func _pier_slips(water: Material, wood: Material, dark: Material) -> void:
 	add_child(lant)
 	cyl(0.17, 0.13, 0.26, Vector3(-5.12, 0.13, 1.0), mat(Color(0.42, 0.46, 0.5), 0.4, 0.7), null, 12)
 	cyl(0.15, 0.15, 0.02, Vector3(-5.12, 0.22, 1.0), mat(Color(0.1, 0.2, 0.3), 0.15), null, 12)
+
+
+## The signpost at the crossroads: one board for each of the four roads, each in its road's colour.
+func _signpost(at: Vector3) -> void:
+	var post := Node3D.new()
+	post.position = at
+	add_child(post)
+	var iron := mat(Color(0.2, 0.22, 0.28), 0.4, 0.7)
+	cyl(0.045, 0.06, 1.5, Vector3(0, 0.75, 0), iron, post, 8)
+	cyl(0.16, 0.2, 0.08, Vector3(0, 0.04, 0), iron, post, 10)
+	cyl(0.0, 0.07, 0.12, Vector3(0, 1.56, 0), iron, post, 8)
+	var roads := [[Color(1.0, 0.78, 0.3), PI], [Color(1.0, 0.36, 0.3), 0.0], [Color(0.45, 0.9, 1.0), PI / 2.0], [Color(1.0, 0.45, 0.85), -PI / 2.0]]
+	for i in roads.size():
+		var arm := Node3D.new()
+		arm.position.y = 1.36 - i * 0.14
+		arm.rotation.y = float(roads[i][1])
+		post.add_child(arm)
+		var m := glow_mat(roads[i][0], 1.3)
+		box(Vector3(0.5, 0.11, 0.03), Vector3(0.33, 0, 0), m, false, arm)
+		var tip := cyl(0.0, 0.1, 0.16, Vector3(0.66, 0, 0), m, arm, 3)
+		tip.rotation = Vector3(0, 0, -PI / 2.0)
+		tip.scale = Vector3(1.0, 1.0, 0.2)
 
 
 ## A rope hanging between two points: a few straight pieces along a sagging line.
@@ -2028,6 +2102,37 @@ func _heartland() -> void:
 		var a := rng.randf() * TAU
 		var d := rng.randf_range(35.0, 75.0)
 		building(Vector3(sin(a) * d, -10, cos(a) * d), Vector3(rng.randf_range(6, 12), rng.randf_range(20, 60), rng.randf_range(6, 12)), rng)
+	if FieldThemes.has_place("heartland"):
+		# (inside the duel's picture: bunches of balloons tied down along both sides, flower boxes at the corners)
+		var cols := [Color(1.0, 0.35, 0.65), Color(1.0, 0.82, 0.25), Color(0.4, 0.85, 1.0), Color(0.7, 0.5, 1.0)]
+		var string_m := mat(Color(0.95, 0.95, 0.95), 0.8)
+		var k := 0
+		for at: Vector3 in [Vector3(-6.85, 0, -2.3), Vector3(6.85, 0, -1.9), Vector3(-6.75, 0, 2.2), Vector3(6.8, 0, 2.5)]:
+			cyl(0.12, 0.16, 0.12, at + Vector3(0, 0.06, 0), mat(Color(0.95, 0.9, 0.95), 0.4, 0.3), null, 10)
+			for b in 3:
+				var bn := Node3D.new()
+				var top := at + Vector3(cos(b * 2.1 + k) * 0.34, 1.25 + b * 0.22, sin(b * 2.1 + k) * 0.34)
+				bn.position = top
+				add_child(bn)
+				var ball := MeshInstance3D.new()
+				var sm := SphereMesh.new()
+				sm.radius = 0.27
+				sm.height = 0.62
+				sm.radial_segments = 14
+				sm.rings = 8
+				ball.mesh = sm
+				ball.material_override = mat(cols[(b + k) % cols.size()], 0.25)
+				bn.add_child(ball)
+				_bob.append([bn, top.y, 0.8 + b * 0.25])
+				_rope(at + Vector3(0, 0.1, 0), top - Vector3(0, 0.3, 0), 0.0, string_m, 0.006)
+			k += 1
+		var pot := mat(Color(0.96, 0.94, 0.97), 0.5)
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var fp := Vector3(sx * 6.7, 0, sz * 4.3)
+				box(Vector3(0.5, 0.26, 1.3), fp + Vector3(0, 0.13, 0), pot, false)
+				for q in 5:
+					_blob(fp + Vector3(sin(q * 2.4) * 0.08, 0.34, -0.5 + q * 0.25), Vector3(0.3, 0.22, 0.3), mat(cols[q % 2].lerp(Color.WHITE, 0.15), 0.8))
 
 
 # ------------------------------------------------------------------ fields out in the world
@@ -2420,6 +2525,217 @@ void fragment() {
 
 
 var _spin_z: Array = []
+
+
+## What stands inside the duel's picture on each field out in the world (0.99.0): the pieces of
+## the place that are close enough to the cards to be seen while playing. (What is painted on
+## the ground itself is the place's art: tools/dev/bake_places.py.)
+func _wild_place(kind: String) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var lite := Device.mobile() or Settings.device_lite()
+	match kind:
+		"campus":
+			# benches facing the field, a low hedge behind each flower bed
+			prop("bench", Vector3(-7.9, 0, -2.3), PI / 2, 1.9)
+			prop("bench", Vector3(7.9, 0, 2.3), -PI / 2, 1.9)
+			var hedge := mat(Color(0.16, 0.36, 0.14), 0.95)
+			for sx: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					box(Vector3(0.3, 0.34, 3.8), Vector3(sx * 7.28, 0.17, sz * 2.68), hedge, false)
+		"meadow":
+			# toadstools where nobody treads, stones standing out of the brook
+			var cap := mat(Color(0.82, 0.14, 0.1), 0.6)
+			var stem := mat(Color(0.94, 0.9, 0.8), 0.8)
+			for c in [Vector3(5.1, 0, 2.4), Vector3(-5.1, 0, -2.4), Vector3(6.9, 0, -3.4)]:
+				for q in 3:
+					var at: Vector3 = c + Vector3(cos(q * 2.3) * 0.2, 0, sin(q * 2.3) * 0.2)
+					var h := 0.16 + q * 0.06
+					cyl(0.035, 0.045, h, at + Vector3(0, h / 2.0, 0), stem, null, 7)
+					_blob(at + Vector3(0, h, 0), Vector3(0.24 + q * 0.04, 0.12, 0.24 + q * 0.04), cap)
+			var wet := mat(Color(0.4, 0.42, 0.42), 0.5)
+			for z: float in [-3.6, -2.2, 1.6, 3.1]:
+				_blob(Vector3(-7.05 + 0.32 * sin(z * 0.9) + 0.12 * sin(z * 2.3 + 1.0) + 0.08, 0.02, z), Vector3(0.3, 0.14, 0.24), wet)
+		"volcano":
+			# columns of basalt standing in clusters along both sides
+			var basalt := mat(Color(0.1, 0.09, 0.1), 0.75)
+			for c in [Vector3(-6.75, 0, -0.9), Vector3(6.8, 0, 1.0), Vector3(-6.6, 0, 1.5), Vector3(6.65, 0, -1.6), Vector3(-5.1, 0, -2.4), Vector3(5.1, 0, 2.4)]:
+				for q in 7:
+					var a := q * TAU / 6.0
+					var off := Vector3.ZERO if q == 6 else Vector3(cos(a), 0, sin(a)) * 0.3
+					var h := rng.randf_range(0.12, 0.75) * (0.6 if absf(c.x) < 6.0 else 1.0)
+					cyl(0.17, 0.17, h, (c as Vector3) + off + Vector3(0, h / 2.0, 0), basalt, null, 6)
+			if not lite:
+				var em := CPUParticles3D.new()
+				em.amount = 26
+				em.lifetime = 3.6
+				em.position = Vector3(0, 0.1, 0)
+				em.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+				em.emission_box_extents = Vector3(7.0, 0.05, 0.3)
+				em.direction = Vector3(0.1, 1, 0)
+				em.spread = 20.0
+				em.gravity = Vector3(0, 0.15, 0)
+				em.initial_velocity_min = 0.25
+				em.initial_velocity_max = 0.7
+				em.scale_amount_min = 0.5
+				em.scale_amount_max = 1.2
+				var fade := Gradient.new()
+				fade.set_color(0, Color(1.0, 0.75, 0.3, 0.0))
+				fade.add_point(0.15, Color(1.0, 0.6, 0.15, 1.0))
+				fade.set_color(fade.get_point_count() - 1, Color(1.0, 0.25, 0.05, 0.0))
+				em.color_ramp = fade
+				var qm := QuadMesh.new()
+				qm.size = Vector2(0.06, 0.06)
+				var sm := StandardMaterial3D.new()
+				sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+				sm.vertex_color_use_as_albedo = true
+				sm.albedo_texture = _soft_dot()
+				sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+				sm.billboard_keep_scale = true
+				qm.material = sm
+				em.mesh = qm
+				em.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(em)
+		"peak":
+			# a line of climbers' flags down the left, a cairn, two small firs heavy with snow
+			var pole := mat(Color(0.3, 0.24, 0.2), 0.8)
+			var fa := Vector3(-7.25, 0, -4.3)
+			var fb := Vector3(-6.75, 0, 4.1)
+			cyl(0.035, 0.045, 2.3, fa + Vector3(0, 1.15, 0), pole, null, 6)
+			cyl(0.035, 0.045, 2.0, fb + Vector3(0, 1.0, 0), pole, null, 6)
+			_bunting(fa + Vector3(0, 2.3, 0), fb + Vector3(0, 2.0, 0), [Color("2f6fe0"), Color("f4f4f0"), Color("d9342b"), Color("2f9a4a"), Color("f2c230")], 18)
+			var stone := surf("rock", Color(0.5, 0.52, 0.56))
+			for q in 5:
+				_blob(Vector3(5.1 + sin(q * 1.9) * 0.04, 0.07 + q * 0.12, 2.42 + cos(q * 2.3) * 0.04), Vector3(0.44 - q * 0.07, 0.15, 0.4 - q * 0.06), stone)
+			var fir := mat(Color(0.1, 0.26, 0.18), 0.9)
+			var snow := mat(Color(0.95, 0.97, 1.0), 0.8)
+			for c in [Vector3(7.35, 0, -2.5), Vector3(7.55, 0, 2.0), Vector3(7.0, 0, -4.4)]:
+				for q in 3:
+					_cone((c as Vector3) + Vector3(0, 0.25 + q * 0.42, 0), 0.62 - q * 0.16, 0.7, fir, 8)
+					_cone((c as Vector3) + Vector3(0, 0.56 + q * 0.42, 0), 0.4 - q * 0.11, 0.36, snow, 8)
+			if not lite:
+				var fall := CPUParticles3D.new()
+				fall.amount = 60
+				fall.lifetime = 6.0
+				fall.position = Vector3(0, 5.0, 0)
+				fall.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+				fall.emission_box_extents = Vector3(9.0, 0.2, 6.0)
+				fall.direction = Vector3(0.3, -1, 0.1)
+				fall.spread = 12.0
+				fall.gravity = Vector3.ZERO
+				fall.initial_velocity_min = 0.6
+				fall.initial_velocity_max = 1.0
+				var qs := QuadMesh.new()
+				qs.size = Vector2(0.05, 0.05)
+				var ss := StandardMaterial3D.new()
+				ss.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				ss.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				ss.albedo_color = Color(1, 1, 1, 0.8)
+				ss.albedo_texture = _soft_dot()
+				ss.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+				ss.billboard_keep_scale = true
+				qs.material = ss
+				fall.mesh = qs
+				fall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(fall)
+		"ruins":
+			# what is left of the colonnade down both sides: stumps, one fallen; jars by the water
+			var sandst := surf("rock", Color(0.74, 0.62, 0.44))
+			var k := 0
+			for sx: float in [-1.0, 1.0]:
+				for z: float in [-3.4, -1.15, 1.15, 3.4]:
+					var at := Vector3(sx * 7.6, 0, z)
+					box(Vector3(0.8, 0.14, 0.8), at + Vector3(0, 0.07, 0), sandst, false)
+					var h := [1.7, 0.5, 1.1, 0.3, 0.8, 2.0, 0.4, 1.3][k % 8] as float
+					cyl(0.27, 0.3, h, at + Vector3(0, 0.14 + h / 2.0, 0), sandst, null, 12)
+					if h > 1.5:
+						box(Vector3(0.74, 0.16, 0.74), at + Vector3(0, 0.22 + h, 0), sandst, false)
+					k += 1
+			var down := cyl(0.27, 0.29, 1.6, Vector3(-8.3, 0.28, 0.2), sandst, null, 12)
+			down.rotation = Vector3(PI / 2.0, 0.3, 0)
+			var clay := mat(Color(0.62, 0.34, 0.2), 0.8)
+			for c in [Vector3(7.45, 0, 0.0), Vector3(7.8, 0, 0.45), Vector3(-7.4, 0, -2.3)]:
+				_blob((c as Vector3) + Vector3(0, 0.2, 0), Vector3(0.4, 0.42, 0.4), clay)
+				cyl(0.1, 0.07, 0.14, (c as Vector3) + Vector3(0, 0.44, 0), clay, null, 10)
+		"tide":
+			# coral standing out of the water along both sides, fish going round under it
+			var cols := [Color(0.95, 0.42, 0.5), Color(1.0, 0.6, 0.28), Color(0.66, 0.42, 0.88), Color(0.98, 0.8, 0.5)]
+			var n := 0
+			for c in [Vector3(-6.9, 0, -2.6), Vector3(6.85, 0, -3.0), Vector3(-6.8, 0, 2.9), Vector3(7.0, 0, 1.6), Vector3(-7.4, 0, 0.6), Vector3(7.5, 0, -0.8)]:
+				var cm := mat(cols[n % cols.size()], 0.7)
+				for q in 6:
+					var a := q * 1.1 + n
+					var twig := _cone((c as Vector3) + Vector3(cos(a) * 0.16, 0, sin(a) * 0.16), 0.07, 0.3 + (q % 3) * 0.14, cm, 6, 0.045)
+					twig.rotation = Vector3(cos(a) * 0.4, 0, -sin(a) * 0.4)
+				_blob((c as Vector3) + Vector3(0.3, 0.05, 0.2), Vector3(0.36, 0.2, 0.3), mat(cols[(n + 2) % cols.size()], 0.8))
+				n += 1
+			if not lite:
+				var fishes := [[Vector3(-3.3, 0.02, -3.45), 0.5, 0.55, Color(0.95, 0.5, 0.12)], [Vector3(3.6, 0.02, 3.5), 0.6, -0.45, Color(0.15, 0.3, 0.5)],
+					[Vector3(6.6, 0.02, 0.2), 0.45, 0.7, Color(0.95, 0.5, 0.12)], [Vector3(-6.5, 0.02, -0.4), 0.5, -0.6, Color(0.9, 0.85, 0.3)], [Vector3(0.0, 0.02, -3.6), 0.4, 0.5, Color(0.15, 0.3, 0.5)]]
+				for f in fishes:
+					var pivot := Node3D.new()
+					pivot.position = f[0]
+					pivot.set_meta("spin", float(f[2]))
+					add_child(pivot)
+					_spin.append(pivot)
+					for q in 2:
+						var body := MeshInstance3D.new()
+						var sm2 := SphereMesh.new()
+						sm2.radius = 0.5
+						sm2.height = 1.0
+						sm2.radial_segments = 8
+						sm2.rings = 4
+						body.mesh = sm2
+						body.material_override = mat(f[3], 0.4)
+						body.scale = Vector3(0.09, 0.03, 0.26)
+						body.position = Vector3(float(f[1]) * (1.0 if q == 0 else -0.8), 0, 0.15 * q)
+						body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						pivot.add_child(body)
+						var tail := MeshInstance3D.new()
+						var pr := PrismMesh.new()
+						pr.size = Vector3(0.12, 0.1, 0.02)
+						tail.mesh = pr
+						tail.material_override = body.material_override
+						tail.rotation = Vector3(PI / 2.0, 0, 0)
+						tail.position = body.position + Vector3(0, 0, signf(float(f[2])) * signf(body.position.x) * -0.17)
+						tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						pivot.add_child(tail)
+
+
+## In the Shadow Realm: candles burning at the points of the circle, chains running off the
+## corners of the field into the dark.
+func _shadow_place() -> void:
+	var wax := mat(Color(0.82, 0.78, 0.7), 0.6)
+	var k := 0
+	for c in [Vector3(-6.7, 0, -1.3), Vector3(6.7, 0, -1.3), Vector3(-6.7, 0, 1.3), Vector3(6.7, 0, 1.3), Vector3(-5.1, 0, -2.4), Vector3(5.1, 0, 2.4), Vector3(-5.1, 0, 1.7), Vector3(5.1, 0, -1.7)]:
+		var h := 0.2 + (k % 3) * 0.08
+		cyl(0.05, 0.06, h, c + Vector3(0, h / 2.0, 0), wax, null, 8)
+		cyl(0.0, 0.035, 0.12, c + Vector3(0, h + 0.07, 0), glow_mat(Color(0.8, 0.5, 1.0), 4.0), null, 6)
+		if k < 4:
+			var l := OmniLight3D.new()
+			l.light_color = Color(0.7, 0.4, 1.0)
+			l.light_energy = 1.4
+			l.omni_range = 3.2
+			l.position = c + Vector3(0, h + 0.4, 0)
+			add_child(l)
+		k += 1
+	var iron := mat(Color(0.2, 0.18, 0.24), 0.45, 0.8)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			for q in 9:
+				var link := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.07
+				tm.outer_radius = 0.12
+				tm.rings = 10
+				tm.ring_segments = 6
+				link.mesh = tm
+				link.material_override = iron
+				link.position = Vector3(sx * (5.95 + q * 0.2), 0.12 - q * 0.05, sz * (3.75 + q * 0.16))
+				link.rotation = Vector3(PI / 2.0 if q % 2 == 0 else 0.0, atan2(sx, sz) + PI / 2.0, 0)
+				add_child(link)
 
 
 func _void() -> void:

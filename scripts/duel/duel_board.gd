@@ -271,6 +271,7 @@ uniform vec3 stone : source_color = vec3(0.5, 0.5, 0.47);
 uniform vec3 cover_c : source_color = vec3(0.24, 0.38, 0.12);
 uniform float cover_k = 0.6;
 uniform float gloss = 0.0;
+uniform float lift = 0.0;
 uniform sampler2D det : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 wp;
 varying vec3 wn;
@@ -291,6 +292,7 @@ void fragment() {
 	ALBEDO = mix(c, cover_c * (0.72 + 0.56 * d), cov);
 	ROUGHNESS = mix(mix(0.92, 0.25, gloss), 0.95, cov);
 	SPECULAR = mix(0.3, 0.6, gloss) * (1.0 - cov);
+	EMISSION = ALBEDO * lift;      // (on a bright floor under a dark sky the slabs would go dull without it)
 }
 """
 
@@ -390,6 +392,7 @@ func _dio_material() -> ShaderMaterial:
 	m.set_shader_parameter("cover_c", _dio.get("cover", Color.WHITE))
 	m.set_shader_parameter("cover_k", float(_dio.get("cover_k", 0.5)))
 	m.set_shader_parameter("gloss", float(_dio.get("gloss", 0.0)))
+	m.set_shader_parameter("lift", float(_dio.get("lift", 0.0)))
 	var tp := "res://assets/ground/%s.png" % str(_dio.get("tex", "grit"))
 	if ResourceLoader.exists(tp):
 		m.set_shader_parameter("det", load(tp))
@@ -451,16 +454,20 @@ func _build_dio() -> void:
 		return
 	var spots: Array = []
 	var step := 0.8 if not (Device.mobile() or Settings.device_lite()) else 1.5
+	# (a field with a place of its own keeps fewer of them, and none along a side where the place
+	# has something there: a brook, a channel. "rim_open": L, R, F(ar), N(ear).)
+	var keep := 0.4 if FieldThemes.has_place(FieldThemes.place_key) else 0.82
+	var open := str(_dio.get("rim_open", ""))
 	var x := -6.0
 	while x <= 6.0:
 		for zz in [-3.98, 3.98]:
-			if rng.randf() < 0.82:
+			if rng.randf() < keep and not open.contains("F" if zz < 0.0 else "N"):
 				spots.append(Vector3(x + rng.randf_range(-0.2, 0.2), 0, zz + signf(zz) * rng.randf_range(-0.05, 0.3)))
 		x += step * rng.randf_range(0.7, 1.4)
 	var z := -3.4
 	while z <= 3.4:
 		for xx in [-6.22, 6.22]:
-			if rng.randf() < 0.82:
+			if rng.randf() < keep and not open.contains("L" if xx < 0.0 else "R"):
 				spots.append(Vector3(xx + signf(xx) * rng.randf_range(-0.05, 0.3), 0, z + rng.randf_range(-0.2, 0.2)))
 		z += step * rng.randf_range(0.7, 1.4)
 	for sp0 in spots.duplicate():
@@ -468,7 +475,8 @@ func _build_dio() -> void:
 			spots.append((sp0 as Vector3) + Vector3(rng.randf_range(-0.4, 0.4), -1.0, rng.randf_range(-0.3, 0.3)))
 	for sx in [-1, 1]:
 		for sz2 in [-1, 1]:
-			spots.append(Vector3(sx * 6.25, 9.0, sz2 * 4.02))      # (y 9: a corner piece; y -1: a small one)
+			if not open.contains("L" if sx < 0 else "R"):
+				spots.append(Vector3(sx * 6.25, 9.0, sz2 * 4.02))      # (y 9: a corner piece; y -1: a small one)
 	var shapes: Array = []
 	for k in 3:
 		shapes.append([_rock_mesh(rng), []])

@@ -507,17 +507,17 @@ const DAPPLE := {1: 0.92, 13: 0.8, 17: 1.0, 26: 0.92}
 ##   wobble: how uneven their outline is      ink: the colour of the signs cut into them
 ##   rim: [colour, cover colour] of the pieces round the edge      crystals: colour of tall shards at the corners (or absent)
 const DIO := {
-	"meadow": {"gap": 26, "tex": "grit", "stone": Color(0.66, 0.64, 0.58), "cover": Color(0.3, 0.45, 0.15), "cover_k": 0.3, "wobble": 0.03,
-		"ink": Color(1.0, 0.96, 0.82), "gloss": 0.0},
+	"meadow": {"gap": 26, "tex": "grit", "stone": Color(0.66, 0.64, 0.58), "cover": Color(0.2, 0.33, 0.1), "cover_k": 0.3, "wobble": 0.03,
+		"ink": Color(1.0, 0.96, 0.82), "gloss": 0.0, "rim_open": "L"},
 	"peak": {"gap": 25, "tex": "grit", "stone": Color(0.3, 0.42, 0.56), "cover": Color(0.95, 0.97, 1.0), "cover_k": 0.3, "wobble": 0.012,
 		"ink": Color(0.85, 0.97, 1.0), "gloss": 0.55, "crystals": Color(0.35, 0.75, 1.0)},
 	# (the rest take their own ground as the ground between the slabs. rim false: no rocks round the
 	# edge, for floors laid by people; those keep their four corner lights)
-	"campus": {"gap": 26, "tex": "grit", "stone": Color(0.74, 0.72, 0.66), "cover": Color(0.3, 0.45, 0.15), "cover_k": 0.22, "wobble": 0.012, "ink": Color(1.0, 0.96, 0.82)},
-	"reddorm": {"gap": 26, "tex": "grit", "stone": Color(0.62, 0.52, 0.42), "cover": Color(0.36, 0.44, 0.14), "cover_k": 0.3, "wobble": 0.035, "ink": Color(1.0, 0.94, 0.8)},
+	"campus": {"gap": 26, "tex": "grit", "stone": Color(0.74, 0.72, 0.66), "cover": Color(0.2, 0.33, 0.1), "cover_k": 0.22, "wobble": 0.012, "ink": Color(1.0, 0.96, 0.82), "rim": false},
+	"reddorm": {"gap": 26, "tex": "grit", "stone": Color(0.62, 0.52, 0.42), "cover": Color(0.22, 0.3, 0.1), "cover_k": 0.3, "wobble": 0.035, "ink": Color(1.0, 0.94, 0.8)},
 	"pier": {"tex": "wood", "stone": Color(0.42, 0.29, 0.18), "cover": Color(0.16, 0.11, 0.08), "cover_k": 0.14, "wobble": 0.006, "ink": Color(1.0, 0.9, 0.7), "rim": false},
-	"ruins": {"tex": "sand", "stone": Color(0.5, 0.42, 0.33), "cover": Color(0.74, 0.66, 0.5), "cover_k": 0.34, "wobble": 0.03, "ink": Color(1.0, 0.93, 0.75)},
-	"tide": {"tex": "sand", "stone": Color(0.3, 0.4, 0.46), "cover": Color(0.88, 0.82, 0.68), "cover_k": 0.26, "wobble": 0.025, "ink": Color(0.9, 1.0, 1.0), "gloss": 0.35},
+	"ruins": {"tex": "sand", "stone": Color(0.5, 0.42, 0.33), "cover": Color(0.74, 0.66, 0.5), "cover_k": 0.34, "wobble": 0.03, "ink": Color(1.0, 0.93, 0.75), "rim_open": "LR"},
+	"tide": {"tex": "sand", "stone": Color(0.3, 0.4, 0.46), "cover": Color(0.88, 0.82, 0.68), "cover_k": 0.26, "wobble": 0.025, "ink": Color(0.9, 1.0, 1.0), "gloss": 0.35, "rim": false},
 	"volcano": {"tex": "grit", "stone": Color(0.2, 0.17, 0.17), "cover": Color(0.42, 0.36, 0.34), "cover_k": 0.3, "wobble": 0.035, "ink": Color(1.0, 0.72, 0.3), "gloss": 0.25},
 	"shadow": {"tex": "grit", "stone": Color(0.2, 0.14, 0.3), "cover": Color(0.5, 0.2, 0.7), "cover_k": 0.18, "wobble": 0.02, "ink": Color(0.9, 0.7, 1.0), "gloss": 0.6},
 	"satellite": {"tex": "metal", "stone": Color(0.42, 0.33, 0.27), "cover": Color(0.5, 0.26, 0.12), "cover_k": 0.4, "wobble": 0.008, "ink": Color(1.0, 0.8, 0.5), "gloss": 0.3, "rim": false},
@@ -526,8 +526,8 @@ const DIO := {
 	"crossroads": {"tex": "grit", "stone": Color(0.34, 0.37, 0.46), "cover": Color(0.2, 0.6, 0.66), "cover_k": 0.12, "wobble": 0.012, "ink": Color(0.6, 1.0, 1.0), "gloss": 0.25, "rim": false},
 	"kaibacorp": {"tex": "metal", "stone": Color(0.3, 0.38, 0.52), "cover": Color(0.5, 0.75, 1.0), "cover_k": 0.08, "wobble": 0.0, "ink": Color(0.75, 0.92, 1.0), "gloss": 0.7, "rim": false},
 	"academy": {"tex": "wood", "stone": Color(0.62, 0.42, 0.24), "cover": Color(0.8, 0.6, 0.34), "cover_k": 0.1, "wobble": 0.0, "ink": Color(1.0, 0.92, 0.7), "gloss": 0.45, "rim": false},
-	"bluehall": {"tex": "metal", "stone": Color(0.86, 0.88, 0.94), "cover": Color(0.85, 0.7, 0.4), "cover_k": 0.1, "wobble": 0.0, "ink": Color(1.0, 0.9, 0.62), "gloss": 0.75, "rim": false},
-	"heartland": {"tex": "metal", "stone": Color(0.6, 0.48, 0.58), "cover": Color(1.0, 0.6, 0.8), "cover_k": 0.12, "wobble": 0.0, "ink": Color(1.0, 0.95, 0.98), "gloss": 0.7, "rim": false},
+	"bluehall": {"tex": "metal", "stone": Color(0.92, 0.93, 0.97), "cover": Color(0.85, 0.7, 0.4), "cover_k": 0.1, "wobble": 0.0, "ink": Color(0.08, 0.14, 0.4), "gloss": 0.75, "lift": 0.4, "rim": false},
+	"heartland": {"tex": "metal", "stone": Color(0.96, 0.92, 0.97), "cover": Color(1.0, 0.5, 0.75), "cover_k": 0.12, "wobble": 0.0, "ink": Color(0.6, 0.1, 0.4), "gloss": 0.7, "lift": 0.55, "rim": false},
 }
 
 
