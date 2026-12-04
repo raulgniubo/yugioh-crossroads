@@ -3127,3 +3127,13 @@ stand in the corner (one in play in front, partner behind in shade), like Duel L
   (wait 90 frames). The pictures taken before with 40 frames under Vulkan were mid fly-in, too close.
 - `--no-places` turns the art and the place pieces off. `FieldThemes.shader_for(code)`: one Shader per text.
 - Not done: Meshy props, the menu sweep (note 16), the lava Field Spell keeps the field's own grain.
+
+## RULE (Raul, Dec 4 2026): every build that is sent gets its own version number
+
+- "No me des la misma versión": he keeps builds and passes them to his brother, so two different builds
+  must never carry the same number. Any build sent after a fix bumps at least the last digit
+  (0.99.0 -> 0.99.1 -> 0.99.2 ...): `config/version` in project.godot and the five version lines in
+  export_presets.cfg (make_mobile.sh works out Android's version/code from it).
+- 0.99.1 (Dec 4): everything after the last 0.99.0 build: fields as places, menu sweep, effect lines,
+  Tag turn fix, Graveyard cards inside the slabs, pre-duel banners, Free Duel panels on touch screens,
+  Settings from the duel's pause (the pause overlay took its clicks since 0.98.3), Side Deck screen likewise.
