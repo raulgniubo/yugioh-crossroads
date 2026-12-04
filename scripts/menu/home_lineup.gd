@@ -10,6 +10,7 @@ const ERAS := ["Duel Monsters", "GX", "5D's", "ZEXAL"]
 var _slots: Array = []       # {key, next, tex, tag, pool, at, cx}
 var _feet := 900.0
 var _ppm := 265.0
+var _top := 0.0      # nobody's picture reaches above this line (the Continue card's lower edge)
 var _turn := 0
 var paused := Callable()      # true while nobody can see them (a panel is over the menu)
 
@@ -24,9 +25,10 @@ static func still() -> bool:
 
 
 ## `centers`: where each of the four stands (x); `feet`: the line their feet are on; `ppm`: pixels to the metre.
-func setup(centers: Array, feet: float, ppm: float) -> void:
+func setup(centers: Array, feet: float, ppm: float, top := 0.0) -> void:
 	_feet = feet
 	_ppm = ppm
+	_top = top
 	var pools: Array = [[], [], [], []]
 	var spare: Array = []
 	for key in Characters.ORDER:
@@ -125,7 +127,9 @@ func _bring(s: Dictionary, key: String, t: Texture2D) -> void:
 	tw.tween_callback(func():
 		s["key"] = key
 		tex.texture = t
-		var h := Avatars.full_view(key) * _ppm
+		# (a tall duelist is drawn a little smaller, so that his head never goes behind the card above;
+		# the top tenth of every picture is air over the head)
+		var h := minf(Avatars.full_view(key) * _ppm, (_feet - _top) / 0.9) if _top > 0.0 else Avatars.full_view(key) * _ppm
 		var fs := Avatars.full_size()
 		var w := h * float(fs.x) / float(fs.y)
 		tex.size = Vector2(w, h)

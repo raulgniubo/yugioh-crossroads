@@ -19,7 +19,9 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			# --field-look=sea: a Field Spell's place spread over this field, in a second picture
 			if arg.begins_with("--field-look=") and FieldLooks.LOOKS.has(arg.trim_prefix("--field-look=")):
-				board.set_field_look(FieldLooks.LOOKS[arg.trim_prefix("--field-look=")], board.field_pos(0))
+				var lk: Dictionary = (FieldLooks.LOOKS[arg.trim_prefix("--field-look=")] as Dictionary).duplicate()
+				lk["key"] = arg.trim_prefix("--field-look=")
+				board.set_field_look(lk, board.field_pos(0))
 				for i in 200:
 					await get_tree().process_frame
 				await RenderingServer.frame_post_draw

@@ -729,7 +729,7 @@ func _build_featured() -> void:
 	lu.paused = func(): return _panel_open or TouchPad.menu_up()
 	add_child(lu)
 	move_child(lu, 3)
-	lu.setup([mid - gap * 1.5, mid - gap * 0.5, mid + gap * 0.5, mid + gap * 1.5], vs.y - 172.0, 272.0)
+	lu.setup([mid - gap * 1.5, mid - gap * 0.5, mid + gap * 0.5, mid + gap * 1.5], vs.y - 172.0, 272.0, 150.0 + 262.0 + 8.0)
 
 
 ## The profile bar in the top left: your face, name and title, your Duel Points and how far
