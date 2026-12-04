@@ -393,6 +393,8 @@ func _ready() -> void:
 					await get_tree().create_timer(0.35).timeout)
 		elif arg.begins_with("--fd-shots="):      # dev: pictures of each panel of the screen, one after another
 			_dev_shots(arg.trim_prefix("--fd-shots="))
+		elif arg == "--fd-touch":      # dev: a real finger on the Field and Rules chips (touch, and the click made from it)
+			_dev_touch()
 		elif arg.begins_with("--fd-pick=") and versus.is_empty():      # dev: ... and choosing for that seat (mate, opp2)
 			var seat_pick := arg.trim_prefix("--fd-pick=")
 			get_tree().create_timer(0.9).timeout.connect(func():
@@ -409,6 +411,25 @@ func _ready() -> void:
 						if str(t.get_meta("key", "")) == k:
 							(t as Button).pressed.emit()
 					print("VS PICK NOW ", _me)
+
+
+func _dev_touch() -> void:
+	await get_tree().create_timer(8.0).timeout
+	for chip: Control in [_field_chip, _rules_chip]:
+		var at: Vector2 = get_viewport().get_final_transform() * (chip.get_global_transform() * (chip.size / 2.0))
+		for down in [true, false]:
+			var t := InputEventScreenTouch.new()
+			t.index = 0
+			t.position = at
+			t.pressed = down
+			Input.parse_input_event(t)
+			await get_tree().create_timer(0.09).timeout
+		await get_tree().create_timer(1.2).timeout
+		print("FD TOUCH on ", chip.name, " at ", at.round(), ": panel open = ", _pop_layer.visible and _pop_layer.modulate.a > 0.9)
+		get_viewport().get_texture().get_image().save_png("/tmp/fd_touch.png")
+		_close_pop()
+		await get_tree().create_timer(0.8).timeout
+	get_tree().quit()
 
 
 func _dev_shots(prefix: String) -> void:
@@ -2320,6 +2341,7 @@ const POP_CYAN := Color("3fd0e0")
 var _pop_icon: TextureRect
 var _pop_head: HBoxContainer
 var _pop_layer: Control
+var _pop_opened := 0      # when the panel last opened (ms)
 var _pop_panel: PanelContainer
 var _pop_title: Label
 var _pop_pages := {}
@@ -2342,7 +2364,14 @@ func _build_pop() -> void:
 	dim.position = Vector2(-2000, -2000)
 	dim.size = Vector2(W + 4000, H + 4000)
 	dim.gui_input.connect(func(e):
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed or e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed:
+		# (0.99.0, later, Raul on the iPad: "the menu starts to come out and closes by itself".) A
+		# finger arrives twice, as the click Godot makes from it and then as the touch itself. The
+		# click opened this panel (buttons answer on the press); the touch, a moment later, fell on
+		# this dark layer, which now really lies on top, and closed it. So: a touch counts only
+		# where no click is made from it, and nothing closes the panel in the instant it opens.
+		if Time.get_ticks_msec() - _pop_opened < 350:
+			return
+		if (e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or Device.own_touch(e):
 			_close_pop())
 	_pop_layer.add_child(dim)
 	_pop_panel = PanelContainer.new()
@@ -2422,6 +2451,7 @@ func _open_pop(page: String, title: String) -> void:
 	# z_index only decides what is drawn on top; a press goes to whatever comes last among its
 	# siblings, and the roster is built after this layer. So the layer goes to the very end.
 	_root.move_child(_pop_layer, _root.get_child_count() - 1)
+	_pop_opened = Time.get_ticks_msec()
 	_pop_layer.visible = true
 	_pop_layer.modulate.a = 0.0
 	_pop_panel.scale = Vector2(0.96, 0.96)
