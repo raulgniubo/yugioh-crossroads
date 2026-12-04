@@ -211,6 +211,10 @@ func _build_field(t: Dictionary) -> void:
 	var key := str(t.get("key", "crossroads"))
 	match key:
 		"battlecity":
+			if FieldThemes.has_place("battlecity"):
+				_street()
+				_light_windows(1.0)
+				return
 			_land(Vector2(34, 28))
 			_rooftop()
 			_rooftop_extras()
@@ -274,15 +278,14 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 """ + FieldThemes.GROUND_GLSL + """
 void fragment() {
 	vec2 p = (UV - 0.5) * size + shift;
-	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
+	vec3 col = ground_sun(ground_art(ground_detail(ground_color(p, surface, TIME), p), p, TIME), p, TIME) * 0.92;
 	col *= 1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15)));
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * haze_amount);
 }
 """
-	sh.code = FieldThemes.with_shadows(sh.code)
 	var gm := ShaderMaterial.new()
-	gm.shader = sh
+	gm.shader = FieldThemes.shader_for(FieldThemes.with_shadows(sh.code))
 	FieldThemes.detail_into(gm, int(theme.get("surface", 1)))
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gm.set_shader_parameter("surface", int(theme.get("surface", 1)))
@@ -706,10 +709,22 @@ func _highway() -> void:
 ## An old wooden pier at sunset: planks over the water, mooring posts and rope, crates and
 ## barrels, a boat tied up, warehouses and cranes across the harbor.
 func _pier() -> void:
-	_land(Vector2(34, 24), Vector3(0, -0.03, 0), 0.0)
 	var wood := surf("wood", Color(0.42, 0.3, 0.2))
 	var dark := surf("wood", Color(0.28, 0.2, 0.14))
-	box(Vector3(34, 0.5, 24), Vector3(0, -0.3, 0), dark, false)
+	# (0.99.0) The duel is fought on a jetty with a boat slip either side: water inside the
+	# picture, not only far off. [size, middle] of every piece of deck round the two slips.
+	var slips := FieldThemes.has_place("pier")
+	var decks: Array = [[Vector2(34, 24), Vector2.ZERO]]
+	if slips:
+		decks = [[Vector2(12.6, 24), Vector2.ZERO], [Vector2(9.0, 24), Vector2(-12.5, 0)], [Vector2(9.0, 24), Vector2(12.5, 0)]]
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				decks.append([Vector2(1.7, 3.0), Vector2(sx * 7.15, sz * 10.5)])
+	for dk in decks:
+		var dsz: Vector2 = dk[0]
+		var dat: Vector2 = dk[1]
+		_land(dsz, Vector3(dat.x, -0.03, dat.y), 0.0)
+		box(Vector3(dsz.x, 0.5, dsz.y), Vector3(dat.x, -0.3, dat.y), dark, false)
 	var sea := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(1400, 1400)
@@ -720,6 +735,8 @@ func _pier() -> void:
 	sea.material_override = wm
 	sea.position = Vector3(0, -2.2, 0)
 	add_child(sea)
+	if slips:
+		_pier_slips(wm, wood, dark)
 	# Piles under the deck and mooring posts with rope along the edges.
 	for ix in 8:
 		for iz in 4:
@@ -764,7 +781,7 @@ func _pier() -> void:
 	# Lamps at the corners of the field, warm against the dusk.
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
-			var lp := Vector3(sx * 7.6, 0, sz * 5.2)
+			var lp := Vector3(sx * (5.9 if slips else 7.6), 0, sz * 5.2)
 			cyl(0.07, 0.1, 3.4, lp + Vector3(0, 1.7, 0), mat(Color(0.14, 0.15, 0.18), 0.45, 0.7), null, 8)
 			box(Vector3(0.34, 0.42, 0.34), lp + Vector3(0, 3.6, 0), glow_mat(Color(1.0, 0.8, 0.5), 2.2), false)
 			var l := OmniLight3D.new()
@@ -801,6 +818,280 @@ func _pier() -> void:
 	_fan_row(Vector3(-10.6, 0, -4.4), Vector3(-10.9, 0, -0.8), 4, 91)
 	_fan_row(Vector3(10.6, 0, 0.2), Vector3(11.0, 0, 3.0), 3, 92)
 	_fan_row(Vector3(-11.2, 0, 2.4), Vector3(-11.0, 0, 5.0), 3, 93)
+
+
+## What is inside the picture at the pier: the water in the two slips, mooring posts and rope
+## along the jetty, a rowing boat tied up, a buoy, and a few things left lying on the boards.
+func _pier_slips(water: Material, wood: Material, dark: Material) -> void:
+	var rope_m := mat(Color(0.74, 0.64, 0.46), 0.95)
+	for sx: float in [-1.0, 1.0]:
+		var w := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.7, 18.0)
+		w.mesh = pm
+		w.material_override = water
+		w.position = Vector3(sx * 7.15, -0.62, 0)
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(w)
+		# the slip's walls: piles close together under both edges
+		for k in 13:
+			var z := -9.0 + k * 1.5
+			cyl(0.11, 0.12, 1.2, Vector3(sx * 6.36, -0.6, z + 0.4), dark, null, 8)
+			cyl(0.11, 0.12, 1.2, Vector3(sx * 7.94, -0.6, z), dark, null, 8)
+		# mooring posts on the jetty's edge, a rope hanging from one to the next
+		var prev := Vector3.ZERO
+		for k in 5:
+			var at := Vector3(sx * 6.12, 0, -4.8 + k * 2.4)
+			cyl(0.1, 0.12, 0.62, at + Vector3(0, 0.31, 0), dark, null, 9)
+			cyl(0.135, 0.135, 0.06, at + Vector3(0, 0.63, 0), wood, null, 9)
+			if k > 0:
+				_rope(prev + Vector3(0, 0.5, 0), at + Vector3(0, 0.5, 0), 0.22, rope_m)
+			prev = at
+	# a rowing boat tied up in the left slip, a buoy and a floating crate in the right one
+	var boat := _rowboat(Vector3(-7.15, -0.5, -1.3), 0.06)
+	_bob.append([boat, -0.5, 0.7])
+	_rope(Vector3(-6.12, 0.5, -2.4), Vector3(-6.85, -0.3, -2.3), 0.12, rope_m, 0.018)
+	var buoy := Node3D.new()
+	buoy.position = Vector3(7.2, -0.56, 2.2)
+	add_child(buoy)
+	var ball := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.24
+	sm.height = 0.48
+	sm.radial_segments = 14
+	sm.rings = 7
+	ball.mesh = sm
+	ball.material_override = mat(Color(0.9, 0.34, 0.12), 0.5)
+	buoy.add_child(ball)
+	cyl(0.245, 0.245, 0.1, Vector3(0, 0.02, 0), mat(Color(0.92, 0.9, 0.84), 0.5), buoy, 14)
+	cyl(0.02, 0.02, 0.3, Vector3(0, 0.36, 0), mat(Color(0.2, 0.2, 0.22), 0.4, 0.6), buoy, 6)
+	_bob.append([buoy, -0.56, 1.1])
+	var crate_m := surf("wood", Color(0.6, 0.46, 0.3))
+	var fl := box(Vector3(0.5, 0.36, 0.5), Vector3(7.25, -0.56, -2.6), crate_m, false)
+	fl.rotation = Vector3(0.14, 0.5, 0.08)
+	_bob.append([fl, -0.56, 0.9])
+	# left lying on the boards, in the corners no card ever goes: a coil of rope, a life ring,
+	# a crate with a lantern on it, a fish bucket
+	for k in 3:
+		var coil := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.2 - k * 0.02
+		tm.outer_radius = 0.31 - k * 0.02
+		tm.rings = 18
+		tm.ring_segments = 8
+		coil.mesh = tm
+		coil.material_override = rope_m
+		coil.position = Vector3(-5.1, 0.05 + k * 0.085, 2.42)
+		add_child(coil)
+	var ring := MeshInstance3D.new()
+	var rt := TorusMesh.new()
+	rt.inner_radius = 0.2
+	rt.outer_radius = 0.34
+	rt.rings = 20
+	rt.ring_segments = 8
+	ring.mesh = rt
+	ring.material_override = mat(Color(0.92, 0.9, 0.86), 0.6)
+	ring.position = Vector3(5.1, 0.07, -2.4)
+	add_child(ring)
+	for k in 4:
+		var band := box(Vector3(0.16, 0.15, 0.16), Vector3(5.1 + cos(k * PI / 2.0 + 0.5) * 0.27, 0.07, -2.4 + sin(k * PI / 2.0 + 0.5) * 0.27), mat(Color(0.82, 0.16, 0.12), 0.6), false)
+		band.rotation.y = -(k * PI / 2.0 + 0.5)
+	var cr := box(Vector3(0.52, 0.4, 0.52), Vector3(5.12, 0.2, -1.02), crate_m, false)
+	cr.rotation.y = 0.3
+	box(Vector3(0.13, 0.2, 0.13), Vector3(5.12, 0.5, -1.02), glow_mat(Color(1.0, 0.78, 0.45), 2.4), false)
+	box(Vector3(0.17, 0.03, 0.17), Vector3(5.12, 0.61, -1.02), mat(Color(0.14, 0.14, 0.16), 0.5, 0.6), false)
+	var lant := OmniLight3D.new()
+	lant.light_color = Color(1.0, 0.72, 0.4)
+	lant.light_energy = 1.3
+	lant.omni_range = 2.6
+	lant.position = Vector3(5.12, 0.75, -1.02)
+	add_child(lant)
+	cyl(0.17, 0.13, 0.26, Vector3(-5.12, 0.13, 1.0), mat(Color(0.42, 0.46, 0.5), 0.4, 0.7), null, 12)
+	cyl(0.15, 0.15, 0.02, Vector3(-5.12, 0.22, 1.0), mat(Color(0.1, 0.2, 0.3), 0.15), null, 12)
+
+
+## A rope hanging between two points: a few straight pieces along a sagging line.
+func _rope(a: Vector3, b: Vector3, sag: float, m: Material, r := 0.026) -> void:
+	var prev := a
+	for i in range(1, 7):
+		var t := i / 6.0
+		var q := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+		var seg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = prev.distance_to(q) + r
+		cm.radial_segments = 5
+		cm.rings = 0
+		seg.mesh = cm
+		seg.material_override = m
+		add_child(seg)
+		seg.position = (prev + q) / 2.0
+		seg.basis = Basis(Quaternion(Vector3.UP, (q - prev).normalized()))
+		prev = q
+
+
+## A small open boat: a bowl of a hull, a pale rim, two benches, a pair of oars shipped.
+func _rowboat(at: Vector3, yaw: float) -> Node3D:
+	var boat := Node3D.new()
+	boat.position = at
+	boat.rotation.y = yaw
+	add_child(boat)
+	var paint := mat(Color(0.2, 0.38, 0.5), 0.7)
+	var hull := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 0.5
+	sm.is_hemisphere = true
+	sm.radial_segments = 16
+	sm.rings = 6
+	hull.mesh = sm
+	hull.material_override = paint
+	hull.scale = Vector3(1.05, 0.72, 2.7)
+	hull.rotation.x = PI
+	boat.add_child(hull)
+	# (seen from above: the hull's flat top is the boat's inside, so its boards are laid on it)
+	var floor_m := surf("wood", Color(0.36, 0.25, 0.16))
+	var bench_m := surf("wood", Color(0.62, 0.47, 0.3))
+	var deck := cyl(0.455, 0.455, 0.02, Vector3(0, 0.005, 0), floor_m, boat, 18)
+	deck.scale = Vector3(1.05, 1.0, 2.7)
+	var rim := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.45
+	tm.outer_radius = 0.52
+	tm.rings = 24
+	tm.ring_segments = 6
+	rim.mesh = tm
+	rim.material_override = mat(Color(0.86, 0.8, 0.66), 0.7)
+	rim.scale = Vector3(1.05, 1.2, 2.7)
+	rim.position.y = 0.02
+	boat.add_child(rim)
+	for bz: float in [-0.6, 0.05, 0.7]:
+		box(Vector3(0.9 - absf(bz) * 0.3, 0.05, 0.2), Vector3(0, 0.05, bz), bench_m, false, boat)
+	for ox: float in [-0.22, 0.22]:
+		var oar := cyl(0.022, 0.022, 1.7, Vector3(ox, 0.1, 0.05), bench_m, boat, 6)
+		oar.rotation = Vector3(PI / 2.0, ox * 0.5, 0)
+		box(Vector3(0.13, 0.02, 0.36), Vector3(ox * 1.5, 0.1, 0.98), bench_m, false, boat)
+	return boat
+
+
+## Battle City at street level (0.99.0): the duel is fought on a crossing downtown. The road
+## runs from one duelist to the other; pavements, lamps, a hydrant, shops and their signs to
+## both sides; the towers of the city behind. (The crossing itself, the arrows and the puddles
+## are the place's painted art: tools/dev/bake_places.py.)
+func _street() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	_land(Vector2(150, 150), Vector3(0, -0.03, 0), 0.9)
+	var pave := _tile_material(Color(0.2, 0.2, 0.23), 1.0)
+	var kerb := mat(Color(0.3, 0.3, 0.33), 0.8)
+	var iron := mat(Color(0.1, 0.1, 0.12), 0.5, 0.6)
+	for sx: float in [-1.0, 1.0]:
+		box(Vector3(6.0, 0.17, 64.0), Vector3(sx * 9.5, 0.055, 0), pave, false)
+		box(Vector3(0.2, 0.2, 64.0), Vector3(sx * 6.42, 0.05, 0), kerb, false)
+		# shops along the pavement, towers behind them
+		var z := -30.0
+		while z < 30.0:
+			var d := rng.randf_range(10.0, 15.0)
+			building(Vector3(sx * 17.5, 0, z + d / 2.0), Vector3(10.0, rng.randf_range(9.0, 20.0), d - 0.6), rng)
+			z += d
+		for k in 5:
+			building(Vector3(sx * rng.randf_range(31.0, 38.0), 0, -44.0 + k * 22.0), Vector3(14.0, rng.randf_range(30.0, 64.0), 16.0), rng)
+		# lamps along the kerb, their light on the road
+		for lz: float in [-9.6, -3.2, 3.2, 9.6]:
+			var lp := Vector3(sx * 6.95, 0.14, lz)
+			if prop("street_lamp", lp, PI / 2 if sx < 0 else -PI / 2, 4.6, true) == null:
+				cyl(0.05, 0.08, 4.2, lp + Vector3(0, 2.1, 0), iron, null, 8)
+				box(Vector3(0.5, 0.1, 0.2), lp + Vector3(-sx * 0.3, 4.2, 0), glow_mat(Color(1.0, 0.82, 0.55), 2.4), false)
+			if absf(lz) < 5.0:
+				var l := OmniLight3D.new()
+				l.light_color = Color(1.0, 0.8, 0.55)
+				l.light_energy = 2.4
+				l.omni_range = 7.5
+				l.position = lp + Vector3(-sx * 0.7, 4.0, 0)
+				add_child(l)
+	# on the pavements: a hydrant, a bin, a vending machine, a bench, a bus stop, a parked bike
+	var red := mat(Color(0.74, 0.12, 0.1), 0.45, 0.2)
+	var hy := Vector3(-6.85, 0.14, -1.5)
+	cyl(0.09, 0.11, 0.4, hy + Vector3(0, 0.2, 0), red, null, 10)
+	cyl(0.0, 0.1, 0.1, hy + Vector3(0, 0.45, 0), red, null, 10)
+	cyl(0.13, 0.13, 0.04, hy + Vector3(0, 0.02, 0), red, null, 10)
+	box(Vector3(0.3, 0.07, 0.07), hy + Vector3(0, 0.28, 0), red, false)
+	var bin := Vector3(6.9, 0.14, 1.1)
+	cyl(0.2, 0.17, 0.52, bin + Vector3(0, 0.26, 0), mat(Color(0.12, 0.3, 0.22), 0.6, 0.3), null, 12)
+	cyl(0.21, 0.21, 0.04, bin + Vector3(0, 0.54, 0), iron, null, 12)
+	prop("vending", Vector3(-8.3, 0.14, 2.2), PI / 2, 1.95, true)
+	prop("vending", Vector3(-8.3, 0.14, 3.3), PI / 2, 1.95, true)
+	prop("bench", Vector3(8.2, 0.14, -2.4), -PI / 2, 1.9)
+	prop("bus_stop", Vector3(-9.0, 0.14, -5.2), PI / 2, 4.2)
+	prop("motorcycle", Vector3(5.86, 0, -1.7), 0.12, 1.75)
+	# two cones and a striped board where the road is closed for the duel, far left and near right
+	var orange := mat(Color(0.95, 0.42, 0.08), 0.6)
+	var white := mat(Color(0.9, 0.9, 0.88), 0.6)
+	for c in [Vector3(-5.8, 0, -3.45), Vector3(-5.1, 0, -3.62), Vector3(5.75, 0, 3.4)]:
+		cyl(0.02, 0.11, 0.34, c + Vector3(0, 0.17, 0), orange, null, 10)
+		cyl(0.052, 0.07, 0.08, c + Vector3(0, 0.2, 0), white, null, 10)
+		box(Vector3(0.28, 0.025, 0.28), c + Vector3(0, 0.012, 0), orange, false)
+	# steam off the manhole (not on a phone)
+	if not Device.mobile() and not Settings.device_lite():
+		var steam := CPUParticles3D.new()
+		steam.amount = 14
+		steam.lifetime = 3.2
+		steam.position = Vector3(5.07, 0.06, 2.38)
+		steam.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		steam.emission_sphere_radius = 0.22
+		steam.direction = Vector3(0.25, 1, 0)
+		steam.spread = 14.0
+		steam.gravity = Vector3.ZERO
+		steam.initial_velocity_min = 0.2
+		steam.initial_velocity_max = 0.42
+		steam.scale_amount_min = 0.5
+		steam.scale_amount_max = 1.1
+		var grow := Curve.new()
+		grow.add_point(Vector2(0, 0.35))
+		grow.add_point(Vector2(1, 1.0))
+		steam.scale_amount_curve = grow
+		var fade := Gradient.new()
+		fade.set_color(0, Color(0.8, 0.82, 0.9, 0.0))
+		fade.add_point(0.25, Color(0.8, 0.82, 0.9, 0.13))
+		fade.set_color(fade.get_point_count() - 1, Color(0.8, 0.82, 0.9, 0.0))
+		steam.color_ramp = fade
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.9, 0.9)
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.vertex_color_use_as_albedo = true
+		sm.albedo_texture = _soft_dot()
+		sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		sm.billboard_keep_scale = true
+		qm.material = sm
+		steam.mesh = qm
+		steam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(steam)
+	# the city's tallest tower and the blimp over it, as from the roofs
+	var tower := window_material(Color(0.3, 0.36, 0.5), 7.0, Color("7cc4ff"))
+	tower.set_shader_parameter("style", 1.0)
+	box(Vector3(16, 110, 16), Vector3(-10, 55, -78), tower, false)
+	neon_sign("KC", Vector3(-10, 96, -69.9), Color("7cc4ff"), 1400, 0.0, false)
+	var blimp := Node3D.new()
+	blimp.position = Vector3(14, 30, -46)
+	add_child(blimp)
+	var body := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 3.0
+	cap.height = 14.0
+	body.mesh = cap
+	body.material_override = mat(Color(0.85, 0.86, 0.9), 0.4, 0.2)
+	body.rotation.z = PI / 2
+	blimp.add_child(body)
+	box(Vector3(6, 2.2, 0.1), Vector3(0, 0, 3.0), glow_mat(theme["accent"], 2.0), false, blimp)
+	_bob.append([blimp, 30.0, 0.3])
+	# people on the pavements
+	_fan_row(Vector3(-7.6, 0.14, 5.4), Vector3(-10.6, 0.14, 3.6), 4, 41)
+	_fan_row(Vector3(7.6, 0.14, -5.4), Vector3(10.6, 0.14, -3.6), 4, 42)
+	_fan_row(Vector3(8.0, 0.14, 3.4), Vector3(10.4, 0.14, 6.2), 3, 43)
+	_fan_row(Vector3(-8.2, 0.14, -2.6), Vector3(-10.8, 0.14, -0.6), 3, 44)
 
 
 func _light_windows(strength: float) -> void:
@@ -1912,7 +2203,7 @@ uniform vec3 haze : source_color = vec3(0.8, 0.9, 1.0);
 """ + FieldThemes.GROUND_GLSL + """
 void fragment() {
 	vec2 p = (UV - 0.5) * 260.0;
-	vec3 col = ground_sun(ground_detail(ground_color(p, surface, TIME), p), p, TIME) * 0.92;
+	vec3 col = ground_sun(ground_art(ground_detail(ground_color(p, surface, TIME), p), p, TIME), p, TIME) * 0.92;
 	col *= 1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15)));
 	float far = smoothstep(26.0, 120.0, length(p));
 	ALBEDO = mix(col, haze, far * 0.85);

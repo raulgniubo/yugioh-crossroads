@@ -14,12 +14,12 @@ const THEMES := {
 	"kaibacorp": {"name": "Kaiba Corp Dome", "base": Color("06101f"), "accent": Color("7cc4ff"), "accent2": Color("e6f4ff"),
 		"pattern": 1, "sky_top": Color("030a1c"), "sky_horizon": Color("1b4d96"), "fog": Color("0c2244"), "surface": 8,
 		"blurb": "A steel arena floor under stadium lights and a full house."},
-	"battlecity": {"name": "Battle City Rooftop", "base": Color("0f0a18"), "accent": Color("c08cff"), "accent2": Color("ffcf5a"),
-		"pattern": 3, "sky_top": Color("0a0618"), "sky_horizon": Color("5a2a6a"), "fog": Color("24123a"), "surface": 9,
-		"blurb": "Wet concrete high over the city at night."},
+	"battlecity": {"name": "Battle City Streets", "base": Color("0f0a18"), "accent": Color("c08cff"), "accent2": Color("ffcf5a"),
+		"pattern": 3, "sky_top": Color("0a0618"), "sky_horizon": Color("5a2a6a"), "fog": Color("24123a"), "surface": 27,
+		"blurb": "A street crossing downtown, wet and lit by the signs."},
 	"pier": {"name": "Domino Pier", "base": Color("2a1c10"), "accent": Color("ffd9a0"), "accent2": Color("ffffff"),
 		"pattern": 0, "sky_top": Color("3a4a8c"), "sky_horizon": Color("ffab6a"), "fog": Color("f0b488"), "surface": 16, "day": true,
-		"blurb": "Old planks over the harbor at sunset."},
+		"blurb": "A jetty between two boat slips, the harbor at sunset."},
 	"academy": {"name": "Duel Academy Arena", "base": Color("170809"), "accent": Color("ff4d5e"), "accent2": Color("ffd166"),
 		"pattern": 4, "sky_top": Color("120406"), "sky_horizon": Color("6a1f22"), "fog": Color("2c0c0e"), "surface": 10,
 		"blurb": "The school's duel hall: a varnished court ringed in dorm colors."},
@@ -103,6 +103,16 @@ vec2 g_voro(vec2 p) {
 	return vec2(md2 - md, id);
 }
 vec3 ground_color(vec2 p, int kind, float t) {
+	if (kind == 27) {
+		// A city street at night: worn asphalt, tar poured along some of its cracks, a shine
+		// where the tyres run. (Its crossing, arrows and puddles are the place's own art.)
+		float n = g_fbm(p * 0.9 + 3.0);
+		vec3 c = mix(vec3(0.085, 0.088, 0.1), vec3(0.15, 0.15, 0.165), n) * (0.85 + 0.3 * g_noise(p * 21.0));
+		vec2 v = g_voro(p * 0.55 + 2.0);
+		c *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.035, v.x)) * step(0.35, g_noise(p * 0.4 + 9.0));
+		c *= 0.86 + 0.2 * smoothstep(0.3, 0.7, g_fbm(vec2(p.x * 1.6, p.y * 0.12) + 5.0));
+		return c;
+	}
 	if (kind == 25) {
 		// (0.99.0) A frozen pool: deep blue ice with pale cracks, darker where the water is deep,
 		// snow blown across it in drifts.
@@ -441,6 +451,38 @@ vec3 ground_sun(vec3 c, vec2 p, float t) {
 	sun *= smoothstep(0.018, 0.045, tr);
 	return c * mix(vec3(1.0), mix(vec3(0.34, 0.45, 0.6), vec3(1.42, 1.26, 0.86), sun), g_dapple);
 }
+// (0.99.0) What makes a field a place and not only a floor: what is painted, laid and spilled on
+// its ground. Two pictures per field (assets/places, baked by tools/dev/bake_places.py), 16 x 10
+// units, centred on the field: the colours, and a second one saying what they are. Its blue is
+// how much of the colour covers the ground; its red is water, which moves and catches the light;
+// its green is light itself (a sign in a puddle, a lamp's pool, a line of energy), which breathes.
+uniform sampler2D g_art : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D g_art_k : filter_linear_mipmap, repeat_disable;
+uniform float g_art_on = 0.0;
+vec3 ground_art(vec3 c, vec2 p, float t) {
+	if (g_art_on <= 0.0) { return c; }
+	vec2 uv = p / vec2(16.0, 10.0) + 0.5;
+	vec2 e = min(uv, 1.0 - uv);
+	if (min(e.x, e.y) <= 0.0) { return c; }
+	vec3 k = texture(g_art_k, uv).rgb;
+	if (k.r + k.g + k.b < 0.012) { return c; }
+	vec3 a = texture(g_art, uv).rgb;
+	float fade = smoothstep(0.0, 0.03, min(e.x, e.y)) * g_art_on;
+	// paint takes the grain of what it lies on
+	float grit = mix(1.0, ground_detail(vec3(1.0), p).r, 0.75);
+	vec3 o = mix(c, a * grit, k.b * fade);
+	if (k.r > 0.01) {
+		float n = g_fbm(p * 1.7 + vec2(t * 0.11, t * 0.07));
+		float n2 = g_fbm(p * 3.1 - vec2(t * 0.09, t * 0.13) + 9.0);
+		float rip = 1.0 - smoothstep(0.0, 0.06, abs(n - n2));
+		vec3 w = a * (0.72 + 0.56 * n) + vec3(1.0, 0.96, 0.9) * rip * 0.16 * (0.4 + dot(a, vec3(0.6)));
+		o = mix(o, w, smoothstep(0.02, 0.5, k.r) * fade);
+	}
+	if (k.g > 0.01) {
+		o += a * k.g * fade * (0.8 + 0.2 * sin(t * 1.7 + p.x * 1.3 + p.y * 0.7));
+	}
+	return o;
+}
 """
 
 ## Which detail picture goes with each painted ground: [file, how strong, tiles per metre, turned 90°].
@@ -448,7 +490,7 @@ const DETAIL := {
 	25: ["grit", 0.45, 0.36, 0.0], 26: ["grass", 0.8, 0.42, 0.0],
 	1: ["grass", 0.95, 0.42, 0.0], 13: ["grass", 0.95, 0.42, 0.0], 17: ["grass", 0.6, 0.42, 0.0],
 	2: ["grit", 0.8, 0.36, 0.0], 7: ["grit", 0.75, 0.33, 0.0], 9: ["grit", 0.8, 0.33, 0.0], 11: ["grit", 0.9, 0.36, 0.0],
-	15: ["grit", 0.85, 0.4, 0.0], 19: ["grit", 0.8, 0.33, 0.0],
+	15: ["grit", 0.85, 0.4, 0.0], 19: ["grit", 0.8, 0.33, 0.0], 27: ["grit", 0.9, 0.42, 0.0],
 	3: ["sand", 0.7, 0.45, 0.0], 4: ["sand", 0.85, 0.45, 0.0], 5: ["sand", 0.45, 0.45, 0.0],
 	8: ["metal", 0.7, 0.4, 0.0], 12: ["metal", 0.45, 0.4, 0.0], 14: ["metal", 0.4, 0.4, 0.0], 23: ["metal", 0.7, 0.4, 0.0], 24: ["metal", 0.4, 0.4, 0.0],
 	10: ["wood", 0.8, 0.4, 0.0], 16: ["wood", 0.85, 0.4, 1.0],
@@ -469,6 +511,23 @@ const DIO := {
 		"ink": Color(1.0, 0.96, 0.82), "gloss": 0.0},
 	"peak": {"gap": 25, "tex": "grit", "stone": Color(0.3, 0.42, 0.56), "cover": Color(0.95, 0.97, 1.0), "cover_k": 0.3, "wobble": 0.012,
 		"ink": Color(0.85, 0.97, 1.0), "gloss": 0.55, "crystals": Color(0.35, 0.75, 1.0)},
+	# (the rest take their own ground as the ground between the slabs. rim false: no rocks round the
+	# edge, for floors laid by people; those keep their four corner lights)
+	"campus": {"gap": 26, "tex": "grit", "stone": Color(0.74, 0.72, 0.66), "cover": Color(0.3, 0.45, 0.15), "cover_k": 0.22, "wobble": 0.012, "ink": Color(1.0, 0.96, 0.82)},
+	"reddorm": {"gap": 26, "tex": "grit", "stone": Color(0.62, 0.52, 0.42), "cover": Color(0.36, 0.44, 0.14), "cover_k": 0.3, "wobble": 0.035, "ink": Color(1.0, 0.94, 0.8)},
+	"pier": {"tex": "wood", "stone": Color(0.42, 0.29, 0.18), "cover": Color(0.16, 0.11, 0.08), "cover_k": 0.14, "wobble": 0.006, "ink": Color(1.0, 0.9, 0.7), "rim": false},
+	"ruins": {"tex": "sand", "stone": Color(0.5, 0.42, 0.33), "cover": Color(0.74, 0.66, 0.5), "cover_k": 0.34, "wobble": 0.03, "ink": Color(1.0, 0.93, 0.75)},
+	"tide": {"tex": "sand", "stone": Color(0.3, 0.4, 0.46), "cover": Color(0.88, 0.82, 0.68), "cover_k": 0.26, "wobble": 0.025, "ink": Color(0.9, 1.0, 1.0), "gloss": 0.35},
+	"volcano": {"tex": "grit", "stone": Color(0.2, 0.17, 0.17), "cover": Color(0.42, 0.36, 0.34), "cover_k": 0.3, "wobble": 0.035, "ink": Color(1.0, 0.72, 0.3), "gloss": 0.25},
+	"shadow": {"tex": "grit", "stone": Color(0.2, 0.14, 0.3), "cover": Color(0.5, 0.2, 0.7), "cover_k": 0.18, "wobble": 0.02, "ink": Color(0.9, 0.7, 1.0), "gloss": 0.6},
+	"satellite": {"tex": "metal", "stone": Color(0.42, 0.33, 0.27), "cover": Color(0.5, 0.26, 0.12), "cover_k": 0.4, "wobble": 0.008, "ink": Color(1.0, 0.8, 0.5), "gloss": 0.3, "rim": false},
+	"battlecity": {"tex": "grit", "stone": Color(0.4, 0.4, 0.46), "cover": Color(0.2, 0.2, 0.26), "cover_k": 0.2, "wobble": 0.006, "ink": Color(0.9, 0.8, 1.0), "gloss": 0.2, "rim": false},
+	"highway": {"tex": "grit", "stone": Color(0.26, 0.27, 0.3), "cover": Color(0.9, 0.78, 0.2), "cover_k": 0.1, "wobble": 0.005, "ink": Color(1.0, 0.9, 0.5), "gloss": 0.15, "rim": false},
+	"crossroads": {"tex": "grit", "stone": Color(0.34, 0.37, 0.46), "cover": Color(0.2, 0.6, 0.66), "cover_k": 0.12, "wobble": 0.012, "ink": Color(0.6, 1.0, 1.0), "gloss": 0.25, "rim": false},
+	"kaibacorp": {"tex": "metal", "stone": Color(0.3, 0.38, 0.52), "cover": Color(0.5, 0.75, 1.0), "cover_k": 0.08, "wobble": 0.0, "ink": Color(0.75, 0.92, 1.0), "gloss": 0.7, "rim": false},
+	"academy": {"tex": "wood", "stone": Color(0.62, 0.42, 0.24), "cover": Color(0.8, 0.6, 0.34), "cover_k": 0.1, "wobble": 0.0, "ink": Color(1.0, 0.92, 0.7), "gloss": 0.45, "rim": false},
+	"bluehall": {"tex": "metal", "stone": Color(0.86, 0.88, 0.94), "cover": Color(0.85, 0.7, 0.4), "cover_k": 0.1, "wobble": 0.0, "ink": Color(1.0, 0.9, 0.62), "gloss": 0.75, "rim": false},
+	"heartland": {"tex": "metal", "stone": Color(0.6, 0.48, 0.58), "cover": Color(1.0, 0.6, 0.8), "cover_k": 0.12, "wobble": 0.0, "ink": Color(1.0, 0.95, 0.98), "gloss": 0.7, "rim": false},
 }
 
 
@@ -523,6 +582,7 @@ static var _det_tex := {}
 
 ## Give a ground material its detail picture (none for clouds, light, plasma, mist).
 static func detail_into(m: ShaderMaterial, kind: int) -> void:
+	art_into(m)
 	m.set_shader_parameter("g_dapple", 0.0 if Settings.device_lite() else float(DAPPLE.get(kind, 0.0)))
 	var d: Array = DETAIL.get(kind, [])
 	if d.is_empty():
@@ -538,6 +598,49 @@ static func detail_into(m: ShaderMaterial, kind: int) -> void:
 	m.set_shader_parameter("g_det_k", float(d[1]))
 	m.set_shader_parameter("g_det_s", float(d[2]))
 	m.set_shader_parameter("g_det_rot", float(d[3]))
+
+
+## The field whose place is being built ("" outside a duel, and for a Turbo Duel): every ground
+## material made meanwhile is given that place's art (see ground_art in GROUND_GLSL).
+static var place_key := ""
+static var _art_tex := {}
+
+
+static func has_place(key: String) -> bool:
+	return key != "" and ResourceLoader.exists("res://assets/places/%s.jpg" % key) and not ("--no-places" in OS.get_cmdline_user_args())
+
+
+static func art_into(m: ShaderMaterial) -> void:
+	if not has_place(place_key):
+		m.set_shader_parameter("g_art_on", 0.0)
+		return
+	# (half size on phones and on the lower presets)
+	var small := Device.mobile() or Settings.device_lite() or int(Settings.gfx.get("detail", 2)) < 2
+	var base := "res://assets/places/%s%s" % [place_key, "_m" if small else ""]
+	for suffix in [".jpg", "_k.jpg"]:
+		if not _art_tex.has(base + suffix):
+			_art_tex[base + suffix] = load(base + suffix) if ResourceLoader.exists(base + suffix) else null
+	if _art_tex[base + ".jpg"] == null or _art_tex[base + "_k.jpg"] == null:
+		m.set_shader_parameter("g_art_on", 0.0)
+		return
+	m.set_shader_parameter("g_art", _art_tex[base + ".jpg"])
+	m.set_shader_parameter("g_art_k", _art_tex[base + "_k.jpg"])
+	m.set_shader_parameter("g_art_on", 1.0)
+
+
+## One Shader per text: a place made of several pieces of the same ground (a jetty and the decks
+## round it) compiles that ground once, not once a piece.
+static var _shaders := {}
+
+
+static func shader_for(code: String) -> Shader:
+	var h := code.hash()
+	var sh: Shader = _shaders.get(h)
+	if sh == null:
+		sh = Shader.new()
+		sh.code = code
+		_shaders[h] = sh
+	return sh
 
 
 ## (0.99.0) The painted grounds take real shadows: where the level draws shadows at all, the ground

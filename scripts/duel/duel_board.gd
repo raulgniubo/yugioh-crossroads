@@ -61,6 +61,7 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.randomize()
 	_dio = {} if turbo else FieldThemes.dio(theme)
+	FieldThemes.place_key = "" if (turbo or _dio.is_empty()) else str(theme.get("key", ""))
 	if not _dio.is_empty():
 		table_y = 0.05
 	_build_environment()
@@ -77,6 +78,10 @@ func _ready() -> void:
 	if not _dio.is_empty():
 		_build_dio()
 	_build_decks()
+
+
+func _exit_tree() -> void:
+	FieldThemes.place_key = ""
 
 
 # ------------------------------------------------------------------ layout
@@ -429,7 +434,21 @@ func _build_dio() -> void:
 	shade.resize(384, 244, Image.INTERPOLATE_CUBIC)
 	_mat_m.set_shader_parameter("slab_shade", ImageTexture.create_from_image(shade))
 	# Round the edge: rocks of the same stone, in three lumpy shapes, some alone, some in twos and
-	# threes, bigger at the corners; fewer on a phone.
+	# threes, bigger at the corners; fewer on a phone. (Not on a floor laid by people: "rim" false.
+	# There a low kerb of the same material runs round the field instead.)
+	if not bool(_dio.get("rim", true)):
+		if FieldThemes.has_place(FieldThemes.place_key):
+			return      # (a place brings its own edges: kerbs, the lip of a jetty, a rail)
+		var kst := SurfaceTool.new()
+		kst.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for side in [-1.0, 1.0]:
+			_slab_into(kst, Vector3(0, 0, side * 3.9), Vector2(12.3, 0.2), 0.07, 0.0, rng)
+			_slab_into(kst, Vector3(side * 6.05, 0, 0), Vector2(0.2, 7.6), 0.07, 0.0, rng)
+		var kerb := MeshInstance3D.new()
+		kerb.mesh = kst.commit()
+		kerb.material_override = mat
+		add_child(kerb)
+		return
 	var spots: Array = []
 	var step := 0.8 if not (Device.mobile() or Settings.device_lite()) else 1.5
 	var x := -6.0
@@ -596,7 +615,7 @@ void fragment() {
 	float wild = step(0.5, float(surface));
 	if (surface > 0) {
 		// Open-air fields: the ground is the mat, the markings are painted on it.
-		col = ground_sun(ground_detail(ground_lit(p, surface, TIME), p), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));      // (level with the land around it; darker toward the edges of the picture)
+		col = ground_sun(ground_art(ground_detail(ground_lit(p, surface, TIME), p), p, TIME), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));      // (level with the land around it; darker toward the edges of the picture)
 	}
 	float dark_p = dark_paint;
 	if (field_surface > 0 && field_r > 0.01) {
@@ -634,13 +653,13 @@ void fragment() {
 		// its own ground gives way to the land round it along a ragged edge, not a ruled line
 		float edge = smoothstep(-0.55, 0.0, max(abs(p.x) - 5.9, abs(p.y) - 3.72) + (g_fbm(p * 1.3 + 2.0) - 0.5) * 1.1);
 		if (edge > 0.0) {
-			vec3 outc = ground_sun(ground_detail(ground_lit(p, surface_out, TIME), p), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));
+			vec3 outc = ground_sun(ground_art(ground_detail(ground_lit(p, surface_out, TIME), p), p, TIME), p, TIME) * 0.92 * (1.0 - 0.3 * smoothstep(5.0, 15.0, length(p * vec2(0.72, 1.15))));
 			col = mix(col, outc, edge);
 		}
 		float sh = texture(slab_shade, UV).r;
 		col *= 1.0 - 0.42 * smoothstep(0.05, 0.6, sh);
 		// the line between the two sides: a shallow groove
-		col *= 1.0 - 0.4 * line_aa(abs(p.y), 0.035) * (1.0 - smoothstep(5.3, 5.7, abs(p.x)));
+		col *= 1.0 - 0.4 * line_aa(abs(p.y), 0.035) * (1.0 - smoothstep(5.3, 5.7, abs(p.x))) * (1.0 - g_art_on);
 	}
 	if (wild > 0.0 && dio <= 0.0) {
 		// (0.99.0) On the ground: a fine double frame with a flourish at each corner, and a center
@@ -1345,7 +1364,7 @@ func _build_arena() -> void:
 	add_child(arena)
 	arena.build_arena(theme)
 	# (0.99.0: no corner pylons out in the open; the lit arenas keep their four lights)
-	for corner in ([] if (theme.get("day", false) or not _dio.is_empty()) else [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]):
+	for corner in ([] if (theme.get("day", false) or FieldThemes.has_place(FieldThemes.place_key)) else [Vector3(-6.4, 0, -4.1), Vector3(6.4, 0, -4.1), Vector3(-6.4, 0, 4.1), Vector3(6.4, 0, 4.1)]):
 		var col: Color = theme["accent"] if corner.z > 0 else theme["accent2"]
 		var pylon := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
@@ -1472,6 +1491,8 @@ void fragment() {
 	a = max(a, ic * 0.8 * wear);
 	if (engrave > 0.0) { a = max(line * 0.28, ic * 0.7); }      // (on a slab: only its sign and a hint of an edge)
 	vec3 lit = mix(color.rgb, vec3(1.0), 0.18 + 0.3 * max(line, ic));
+	// (a dark ink on a pale slab stays dark, and is laid on thicker so the sign still reads)
+	if (engrave > 0.0 && dot(color.rgb, vec3(0.333)) < 0.45) { lit = color.rgb * 0.85; a = max(line * 0.45, ic * 0.92); }
 	ALBEDO = mix(lit, mix(color.rgb * 0.3, vec3(0.05, 0.1, 0.3), 0.6), dark_paint);
 	ALPHA = a * clamp(0.62 + intensity * 0.38, 0.0, 1.0);
 }
